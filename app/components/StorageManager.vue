@@ -84,6 +84,16 @@ const save = async () => {
   }
 };
 
+const testHintKeys: Record<string, string> = {
+  credentials: "settings.testCredentials",
+  bucket: "settings.testBucket",
+  permission: "settings.testPermission",
+  cors: "settings.testCors",
+  unreachable: "settings.testUnreachable",
+};
+const testHint = (hint?: string) =>
+  t(testHintKeys[String(hint)] || "settings.testUnreachable");
+
 const testOne = async (id: string) => {
   try {
     const res = await $fetch<{ ok: boolean; message?: string }>(`/api/storages/${id}/test`, {
@@ -91,12 +101,16 @@ const testOne = async (id: string) => {
     });
     toast.add({
       title: res.ok ? t("settings.statusOk") : t("settings.statusError"),
-      description: res.message,
+      description: res.ok ? undefined : testHint(res.message),
       color: res.ok ? "success" : "error",
     });
     await refresh();
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch {
+    toast.add({
+      title: t("settings.statusError"),
+      description: t("settings.testUnreachable"),
+      color: "error",
+    });
   }
 };
 

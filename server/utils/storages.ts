@@ -42,6 +42,12 @@ export function toPublicStorage(rec: StorageRecord) {
   };
 }
 
+const LEGACY_PRIMARY_NAME = "Primary";
+
+export function displayStorageName(name: string | undefined, primaryName: string) {
+  return name === LEGACY_PRIMARY_NAME ? primaryName : name;
+}
+
 export function assertStorageEnabled(rec: StorageRecord) {
   if (rec.enabled === false) {
     throw createError({ status: 503, message: `Storage is disabled: ${rec.name || rec.id}` });

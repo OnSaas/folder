@@ -8,6 +8,7 @@ import {
   xmlLocals,
 } from "./http";
 import { assertSafeUrlSync, safeFetch, type LookupFn, type SafeUrlOptions } from "../../utils/ssrf";
+import { driverErrorHint } from "./errors";
 
 export type WebDavOptions = {
   endpoint: string;
@@ -236,7 +237,7 @@ export class WebDavDriver implements StorageDriver {
       await this.delete(probe);
       return { ok: true };
     } catch (err) {
-      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+      return { ok: false, message: driverErrorHint(err) };
     }
   }
 }

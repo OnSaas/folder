@@ -5,7 +5,7 @@ import { delKey, getJson, getList, setJson } from "../storage/kv";
 export const PRIMARY_STORAGE: StorageRecord = {
   schemaVersion: SCHEMA_VERSION,
   id: "primary",
-  name: "Primary",
+  name: "System",
   type: "r2",
   mountPath: "primary",
   readOnly: false,
@@ -64,7 +64,7 @@ export const storageRepository = {
 
   async delete(id: string): Promise<void> {
     if (id === "primary") {
-      throw createError({ status: 400, message: "Primary storage cannot be deleted" });
+      throw createError({ status: 400, message: "System storage cannot be deleted" });
     }
     const rec = await storageRepository.get(id);
     if (!rec) return;

@@ -86,6 +86,24 @@ function fakeBlob(): BlobBackend {
   };
 }
 
+function missingBlob(): BlobBackend {
+  const missing = () => {
+    const error = new Error("Blob not found") as Error & { statusCode: number };
+    error.statusCode = 404;
+    return error;
+  };
+  return {
+    async get() {
+      return null;
+    },
+    async put() {},
+    async del() {},
+    async head() {
+      throw missing();
+    },
+  };
+}
+
 describe("driver contract", () => {
   it("covers MemoryDriver", async () => {
     await runContract(new MemoryDriver());
@@ -93,6 +111,13 @@ describe("driver contract", () => {
 
   it("covers R2Driver with a fake blob backend", async () => {
     await runContract(new R2Driver("primary", fakeBlob()));
+  });
+
+  it("treats a missing blob as empty instead of an error", async () => {
+    const driver = new R2Driver("primary", missingBlob());
+    assert.equal(await driver.head("files/missing.txt"), null);
+    const probe = await driver.test();
+    assert.equal(probe.ok, true);
   });
 
   it("builds the live trash object key format", () => {
