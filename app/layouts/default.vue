@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { onClickOutside } from "@vueuse/core";
+import { onClickOutside, useMediaQuery } from "@vueuse/core";
 
 const route = useRoute();
 const { aside, close } = useAside();
 const { selected, resetSelected } = useSelected();
 const { open, opened } = usePreview();
 const asideRef = ref(null);
+const isDesktop = useMediaQuery("(min-width: 640px)");
 
-const shouldClose = () => aside.value;
+// The sidebar stays open on desktop until the toggle is pressed; only the
+// mobile drawer closes on an outside tap or on navigation.
+const shouldClose = () => aside.value && !isDesktop.value;
 
 onClickOutside(
   asideRef,

@@ -12,9 +12,7 @@ const { files, isEnd, loadMore, loading, onSort, onFilter, refresh } = useFiles(
 const { opened, limit } = usePreview();
 const { selected, toggleSelected, selectRange, resetSelected } = useSelected();
 const { openRename } = useRename();
-const { openMove } = useMove();
-const { openCopy } = useCopy();
-const { deleteFiles, deleting, downloadFile } = useFileActions();
+const { deleteFiles, deleting } = useFileActions();
 const view = useCookie<string>("folder_view", { default: () => "grid" });
 const toast = useToast();
 const { t } = useI18n();
@@ -50,12 +48,6 @@ const onSelect = (file: IFile, index: number, event: MouseEvent) => {
 const selectedFiles = computed(() =>
   files.value.filter((file) => selected.value.includes(file.id))
 );
-
-const downloadSelected = () => {
-  const first = selectedFiles.value[0];
-  if (!first) return;
-  window.open(downloadFile(first.id), "_blank");
-};
 
 defineShortcuts({
   meta_a: () => {
@@ -136,11 +128,4 @@ watch(deleting, (value) => {
       {{ $t("list.loadMore") }}
     </UButton>
   </AppMain>
-
-  <SelectionBar
-    @move="selectedFiles[0] && openMove(selectedFiles[0])"
-    @copy="selectedFiles[0] && openCopy(selectedFiles[0])"
-    @download="downloadSelected"
-    @delete="deleteFiles(selected)"
-  />
 </template>
