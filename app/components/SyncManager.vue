@@ -117,7 +117,15 @@ async function action(work: () => Promise<void>) {
   }
 }
 
+const formTouched = ref(false);
+const formError = computed(() => {
+  if (!formTouched.value) return "";
+  if (!String(editing.value.name || "").trim()) return t("create.nameRequired");
+  return "";
+});
 function save() {
+  formTouched.value = true;
+  if (formError.value) return;
   const form = editing.value;
   const schedule = form.scheduleKind === "interval"
     ? { kind: "interval", everyMinutes: Number(form.everyMinutes) }
@@ -239,8 +247,8 @@ function status(job: JobRow) {
     <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'operations.addSync')">
       <template #body>
         <form class="grid gap-3" @submit.prevent="save">
-          <UFormField :label="t('operations.name')">
-            <UInput v-model="editing.name" class="w-full" required />
+          <UFormField :label="t('operations.name')" :error="formError">
+            <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />
           </UFormField>
           <UFormField :label="t('settings.syncSource')">
             <USelect v-model="editing.sourceStorageId" :items="choices" class="w-full"

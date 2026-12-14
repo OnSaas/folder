@@ -33,17 +33,25 @@ const items = computed(() => [
     },
   ],
 ]);
+const issueText = (issue) => {
+  if (issue === "empty") return t("create.nameRequired");
+  if (issue === "slash") return t("create.noSlash");
+  if (issue === "extension") return t("create.needExtension");
+  return "";
+};
+const touched = ref(false);
+watch(
+  () => [form.value.name, form.value.type],
+  () => {
+    if (!touched.value) return;
+    error.value = issueText(nameIssue(form.value.name, form.value.type));
+  }
+);
 const onSubmit = async () => {
-  if (!form.value.name) {
-    error.value = t("create.nameRequired");
-    return;
-  }
-  if (form.value.type === "file" && !form.value.name.includes(".")) {
-    error.value = t("create.needExtension");
-    return;
-  }
-  if (form.value.name.includes("/")) {
-    error.value = t("create.noSlash");
+  touched.value = true;
+  const issue = nameIssue(form.value.name, form.value.type);
+  if (issue) {
+    error.value = issueText(issue);
     return;
   }
   loading.value = true;
@@ -90,6 +98,7 @@ const onSubmit = async () => {
           <UInput
             :label="$t('sort.name')"
             v-model="form.name"
+            @input="touched = true"
             :placeholder="$t('create.placeholder', { type: form.type })"
             size="xl"
             class="w-full"

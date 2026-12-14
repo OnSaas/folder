@@ -1,6 +1,7 @@
 import type { DriverCaps, ObjectMeta, QuotaInfo, StorageDriver, UploadPlan } from "./types";
 import { driverError, formBody, joinKey, toBytes } from "./http";
 import { safeFetch } from "../../utils/ssrf";
+import { driverErrorHint } from "./errors";
 
 export type GDriveOptions = {
   clientId: string;
@@ -268,7 +269,7 @@ export class GDriveDriver implements StorageDriver {
       await this.delete(probe);
       return { ok: true };
     } catch (err) {
-      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+      return { ok: false, message: driverErrorHint(err) };
     }
   }
 }

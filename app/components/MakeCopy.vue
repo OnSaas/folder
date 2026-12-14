@@ -4,9 +4,20 @@ const props = defineProps<{
   loading: boolean;
   error: string;
 }>();
+const { t } = useI18n();
 const name = ref<string>("duplicate-" + props.file.name);
+const touched = ref(false);
 const emit = defineEmits(["submit"]);
+const localError = computed(() => {
+  if (!touched.value) return "";
+  const issue = nameIssue(name.value, "name");
+  if (issue === "empty") return t("create.nameRequired");
+  if (issue === "slash") return t("create.noSlash");
+  return "";
+});
 const onSubmit = () => {
+  touched.value = true;
+  if (localError.value) return;
   emit("submit", name.value);
 };
 </script>
@@ -25,12 +36,13 @@ const onSubmit = () => {
         icon="lucide:message-circle-warning"
         class="mb-4"
       />
-      <UFormField :label="$t('rename.newName', { type: file.type })" class="w-full">
-        <UInput v-model="name" class="w-full" />
+      <UFormField :label="$t('rename.newName', { type: file.type })" :error="localError" class="w-full">
+        <UInput v-model="name" class="w-full" @input="touched = true" />
       </UFormField>
     </template>
     <template #footer>
       <UButton
+        :disabled="Boolean(localError)"
         @click="onSubmit"
         :loading="loading"
         color="primary"

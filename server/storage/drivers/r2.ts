@@ -4,6 +4,7 @@ import type {
   StorageDriver,
   UploadPlan,
 } from "./types";
+import { driverErrorHint } from "./errors";
 
 export type BlobBackend = {
   get: (path: string) => Promise<Blob | ArrayBuffer | Uint8Array | null>;
@@ -42,6 +43,14 @@ function defaultBlob(): BlobBackend {
   return hubBlob() as unknown as BlobBackend;
 }
 
+function isMissingBlob(err: any) {
+  return (
+    err?.statusCode === 404 ||
+    err?.status === 404 ||
+    /^Blob not found$/i.test(String(err?.message ?? err))
+  );
+}
+
 async function toStream(body: Blob | ArrayBuffer | Uint8Array) {
   if (typeof Blob !== "undefined" && body instanceof Blob) {
     return body.stream();
@@ -74,7 +83,13 @@ export class R2Driver implements StorageDriver {
   }
 
   async head(path: string): Promise<ObjectMeta | null> {
-    const meta = await this.blob.head(path);
+    let meta: Awaited<ReturnType<BlobBackend["head"]>>;
+    try {
+      meta = await this.blob.head(path);
+    } catch (err) {
+      if (isMissingBlob(err)) return null;
+      throw err;
+    }
     if (!meta) return null;
     const uploaded = meta.uploadedAt
       ? new Date(meta.uploadedAt).getTime()
@@ -143,10 +158,10 @@ export class R2Driver implements StorageDriver {
 
   async test() {
     try {
-      await this.blob.head("__folder_probe__");
+      await this.head("__folder_probe__");
       return { ok: true };
-    } catch (err: any) {
-      return { ok: false, message: String(err?.message || err) };
+    } catch (err) {
+      return { ok: false, message: driverErrorHint(err) };
     }
   }
 

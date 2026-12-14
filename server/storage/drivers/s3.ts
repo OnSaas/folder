@@ -6,6 +6,7 @@ import type {
   UploadPlan,
 } from "./types";
 import { assertSafeUrlSync, safeFetch, type LookupFn, type SafeUrlOptions } from "../../utils/ssrf";
+import { driverErrorHint } from "./errors";
 
 export type S3Options = {
   endpoint: string;
@@ -268,14 +269,8 @@ export class S3Driver implements StorageDriver {
       await this.delete(probe);
       await this.list("");
       return { ok: true };
-    } catch (err: any) {
-      const message = String(err?.message || err);
-      let hint = message;
-      if (/SignatureDoesNotMatch|InvalidAccessKeyId|403/.test(message)) hint = "signature";
-      else if (/NoSuchBucket|404/.test(message)) hint = "bucket";
-      else if (/AccessDenied/.test(message)) hint = "permission";
-      else if (/CORS|Failed to fetch/i.test(message)) hint = "cors";
-      return { ok: false, message: hint };
+    } catch (err) {
+      return { ok: false, message: driverErrorHint(err) };
     }
   }
 }

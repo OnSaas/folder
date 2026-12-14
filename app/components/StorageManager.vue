@@ -68,7 +68,17 @@ function applyTemplate(name: string) {
   if (preset) Object.assign(editing.value, preset);
 }
 
+const formTouched = ref(false);
+const formError = computed(() => {
+  if (!formTouched.value || step.value !== 2) return "";
+  if (!String(editing.value.name || "").trim()) return t("create.nameRequired");
+  if (String(editing.value.name).includes("/")) return t("create.noSlash");
+  if (!String(editing.value.mountPath || "").trim()) return t("settings.mountPathRequired");
+  return "";
+});
 const save = async () => {
+  formTouched.value = true;
+  if (formError.value) return;
   saving.value = true;
   try {
     await $fetch(editingId.value ? `/api/storages/${editingId.value}` : "/api/storages", {
@@ -84,6 +94,16 @@ const save = async () => {
   }
 };
 
+const testHintKeys: Record<string, string> = {
+  credentials: "settings.testCredentials",
+  bucket: "settings.testBucket",
+  permission: "settings.testPermission",
+  cors: "settings.testCors",
+  unreachable: "settings.testUnreachable",
+};
+const testHint = (hint?: string) =>
+  t(testHintKeys[String(hint)] || "settings.testUnreachable");
+
 const testOne = async (id: string) => {
   try {
     const res = await $fetch<{ ok: boolean; message?: string }>(`/api/storages/${id}/test`, {
@@ -91,12 +111,16 @@ const testOne = async (id: string) => {
     });
     toast.add({
       title: res.ok ? t("settings.statusOk") : t("settings.statusError"),
-      description: res.message,
+      description: res.ok ? undefined : testHint(res.message),
       color: res.ok ? "success" : "error",
     });
     await refresh();
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch {
+    toast.add({
+      title: t("settings.statusError"),
+      description: t("settings.testUnreachable"),
+      color: "error",
+    });
   }
 };
 
@@ -183,8 +207,9 @@ function status(item: Row) {
           <UButton :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
         </div>
         <form v-else class="grid gap-3 [&_input]:w-full" @submit.prevent="save">
-          <UInput v-model="editing.name" :placeholder="t('operations.name')" :aria-label="t('operations.name')" required />
-          <UInput v-model="editing.mountPath" :placeholder="t('settings.mountPath')" :aria-label="t('settings.mountPath')" required />
+          <p v-if="formError" class="text-sm text-red-500">{{ formError }}</p>
+          <UInput v-model="editing.name" :placeholder="t('operations.name')" :aria-label="t('operations.name')" required @input="formTouched = true" />
+          <UInput v-model="editing.mountPath" :placeholder="t('settings.mountPath')" :aria-label="t('settings.mountPath')" required @input="formTouched = true" />
       <template v-if="editing.type === 's3'">
         <USelect
           v-model="editing.template" @update:model-value="applyTemplate"

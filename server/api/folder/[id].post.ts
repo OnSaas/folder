@@ -1,6 +1,7 @@
 import { getDriver } from "~~/server/storage/drivers";
 import { recordFileEvent } from "~~/server/utils/file-events";
 import { fileRepository } from "~~/server/repositories/file";
+import { tError } from "~~/server/utils/i18n";
 
 export default defineEventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event);
@@ -10,7 +11,7 @@ export default defineEventHandler(async (event) => {
   const { name, type } = await readBody(event);
   if (!name) {
     throw createError({
-      message: `${type} name is required`,
+      message: tError(event, "create.nameRequired"),
       status: 400,
     });
   }
@@ -20,7 +21,7 @@ export default defineEventHandler(async (event) => {
   const file = await getFile(bucket.name, fullPath);
   if (file) {
     throw createError({
-      message: `${type} already exists`,
+      message: tError(event, "errors.nameExists"),
       status: 400,
     });
   }
@@ -28,7 +29,7 @@ export default defineEventHandler(async (event) => {
     const fileName = fullPath.split("/").pop();
     if (!fileName) {
       throw createError({
-        message: "Invalid file name",
+        message: tError(event, "errors.invalidPath"),
         status: 400,
       });
     }
@@ -36,7 +37,7 @@ export default defineEventHandler(async (event) => {
     // If there's no extension (no dot or the dot is at the beginning)
     if (splitName.length < 2) {
       throw createError({
-        message: "Invalid file extension",
+        message: tError(event, "create.needExtension"),
         status: 400,
       });
     }
@@ -44,9 +45,7 @@ export default defineEventHandler(async (event) => {
     // Now check if it's a valid extension
     if (!Object.keys(validTextFiles).includes(ext)) {
       throw createError({
-        message: `Invalid file extension. Supported extensions are ${Object.keys(
-          validTextFiles
-        ).join(", ")}`,
+        message: tError(event, "errors.badExtension"),
         status: 400,
       });
     }

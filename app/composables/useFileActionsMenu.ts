@@ -1,0 +1,40 @@
+import type { Ref } from "vue";
+
+export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const { setFavorite, deleteFiles, restoreFiles } = useFileActions();
+  const { openPublish } = usePublish();
+  const { openMove } = useMove();
+  const { openCopy } = useCopy();
+  const { openRename } = useRename();
+  const crossOpen = ref(false);
+  const crossAction = ref<"copy" | "move">("copy");
+
+  const items = computed(() => {
+    const current = file.value;
+    if (!current) return [];
+    return fileMenuGroups(current, t, {
+      favorite: () => setFavorite(current.id, !current.isFavorite),
+      trash: () => deleteFiles([current.id]),
+      restore: () => restoreFiles([current.id]),
+      rename: () => openRename(current),
+      copy: () => openCopy(current),
+      move: () => openMove(current),
+      publish: () => openPublish(current),
+      crossCopy: () => {
+        crossAction.value = "copy";
+        crossOpen.value = true;
+      },
+      crossMove: () => {
+        crossAction.value = "move";
+        crossOpen.value = true;
+      },
+      addSync: () => {
+        router.push({ path: "/sync", query: { create: "1", source: "primary", path: current.path } });
+      },
+    });
+  });
+
+  return { items, crossOpen, crossAction };
+}

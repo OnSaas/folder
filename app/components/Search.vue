@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const route = useRoute();
 const { t } = useI18n();
-const open = ref(false);
+const open = useState("command-search-open", () => false);
 const searchTerm = ref("");
 
 defineShortcuts({

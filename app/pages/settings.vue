@@ -24,14 +24,6 @@ const select = (key: string) => {
   navigateTo({ hash: `#${key}` }, { replace: true });
 };
 
-const sectionLabel = computed(
-  () => sections.value.find((section) => section.key === active.value)?.label || t("settings.title")
-);
-const crumbs = computed(() => [
-  { label: t("settings.title"), to: "/settings#general" },
-  { label: sectionLabel.value, to: `/settings#${active.value}` },
-]);
-
 useSeoMeta({ title: t("settings.title") });
 
 const username = ref("");
@@ -124,16 +116,20 @@ onBeforeUnmount(() => {
   if (passTimer) clearTimeout(passTimer);
 });
 
+const davTouched = ref(false);
+const davIssue = () => {
+  if (!username.value.trim()) return t("settings.davUsernameRequired");
+  if (password.value.length < 8) return t("settings.davPasswordShort");
+  return "";
+};
+watch([username, password], () => {
+  if (!davTouched.value) return;
+  error.value = davIssue();
+});
 const saveDav = async () => {
-  error.value = "";
-  if (!username.value.trim()) {
-    error.value = t("settings.davUsernameRequired");
-    return;
-  }
-  if (password.value.length < 8) {
-    error.value = t("settings.davPasswordShort");
-    return;
-  }
+  davTouched.value = true;
+  error.value = davIssue();
+  if (error.value) return;
   saving.value = true;
   try {
     await $fetch("/api/user/dav-password", {
@@ -151,7 +147,7 @@ const saveDav = async () => {
 };
 </script>
 <template>
-  <AppMain :title="t('settings.title')" :crumbs="crumbs">
+  <AppMain :title="t('settings.title')">
     <div class="flex min-w-0 flex-col gap-8 md:flex-row md:gap-10">
       <nav class="shrink-0 md:w-44" :aria-label="t('settings.title')">
         <div class="hidden flex-col gap-1 md:flex">
@@ -244,8 +240,8 @@ const saveDav = async () => {
           <UModal v-model:open="davOpen" :title="t('settings.editDav')">
             <template #body>
               <form class="grid gap-3" @submit.prevent="saveDav">
-                <UFormField :label="t('settings.davUsername')">
-                  <UInput v-model="username" autocomplete="off" class="w-full">
+                <UFormField :label="t('settings.davUsername')" :error="error">
+                  <UInput v-model="username" autocomplete="off" class="w-full" @input="davTouched = true">
                     <template #trailing>
                       <UButton
                         :icon="copiedUser ? 'lucide:check' : 'lucide:copy'"
@@ -258,8 +254,8 @@ const saveDav = async () => {
                     </template>
                   </UInput>
                 </UFormField>
-                <UFormField :label="t('settings.davPassword')" :error="error">
-                  <UInput v-model="password" type="text" autocomplete="off" class="w-full">
+                <UFormField :label="t('settings.davPassword')">
+                  <UInput v-model="password" type="text" autocomplete="off" class="w-full" @input="davTouched = true">
                     <template #trailing>
                       <UButton
                         :icon="copiedPass ? 'lucide:check' : 'lucide:copy'"

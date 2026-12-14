@@ -1,0 +1,126 @@
+type MenuFile = {
+  id: string;
+  name: string;
+  path: string;
+  type: string;
+  isFavorite?: string;
+  deletedAt?: string | null;
+};
+
+type Translate = (key: string) => string;
+
+export type FileMenuHandlers = {
+  favorite: () => void;
+  trash: () => void;
+  restore: () => void;
+  rename: () => void;
+  copy: () => void;
+  move: () => void;
+  publish: () => void;
+  crossCopy: () => void;
+  crossMove: () => void;
+  addSync: () => void;
+};
+
+export function fileMenuGroups(file: MenuFile, t: Translate, handlers: FileMenuHandlers) {
+  if (file.deletedAt) {
+    return [
+      [
+        {
+          label: t("file.restore"),
+          icon: "lucide:undo-2",
+          onSelect: handlers.restore,
+        },
+      ],
+    ];
+  }
+
+  const folder = file.type === "folder";
+  return [
+    [
+      {
+        label: t("operations.copyAcross"),
+        icon: "lucide:copy",
+        disabled: folder,
+        onSelect: handlers.crossCopy,
+      },
+      {
+        label: t("operations.moveAcross"),
+        icon: "lucide:folder-input",
+        disabled: folder,
+        onSelect: handlers.crossMove,
+      },
+      {
+        label: t("operations.addSync"),
+        icon: "lucide:refresh-cw",
+        onSelect: handlers.addSync,
+      },
+    ],
+    [
+      {
+        label: t("file.open"),
+        icon: "lucide:eye",
+        type: "link",
+        href: `/preview/${file.path}`,
+        target: "_blank",
+        disabled: folder,
+      },
+      {
+        label: t("file.openWith"),
+        icon: "lucide:external-link",
+        children: [
+          {
+            label: t("file.editor"),
+            icon: "i-lucide-monitor",
+            disabled: true,
+          },
+        ],
+      },
+      {
+        label: file.isFavorite ? t("file.removeFavorite") : t("file.addFavorite"),
+        icon: "lucide:star",
+        color: file.isFavorite ? "error" : undefined,
+        onSelect: handlers.favorite,
+      },
+    ],
+    [
+      {
+        label: t("file.download"),
+        icon: "i-lucide-download",
+        href: `/api/files/download/${file.id}`,
+        target: "_blank",
+      },
+      {
+        label: t("file.rename"),
+        icon: "lucide:pencil",
+        kbds: ["meta", "R"],
+        onSelect: handlers.rename,
+      },
+      {
+        label: t("file.makeCopy"),
+        icon: "lucide:copy",
+        kbds: ["meta", "D"],
+        onSelect: handlers.copy,
+      },
+    ],
+    [
+      {
+        label: t("file.moveTo"),
+        icon: "lucide:folder-input",
+        onSelect: handlers.move,
+      },
+      {
+        label: t("file.publish"),
+        icon: "lucide:globe",
+        onSelect: handlers.publish,
+      },
+      { type: "separator" },
+      {
+        label: t("file.moveToTrash"),
+        icon: "lucide:trash",
+        kbds: ["meta", "backspace"],
+        onSelect: handlers.trash,
+      },
+    ],
+  ];
+}

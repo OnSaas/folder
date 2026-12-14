@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { encryptSecret, decryptSecret } from "../../utils/storage-secret";
 import { sanitizeObjectPath, assertMountPath, pathToId, idToPath } from "../../utils/object-path";
 import { S3Driver } from "./s3";
-import { toPublicStorage } from "../../utils/storages";
+import { displayStorageName, toPublicStorage } from "../../utils/storages";
 import { SCHEMA_VERSION } from "../types";
+import { PRIMARY_STORAGE } from "../../repositories/storage";
+import { driverErrorHint } from "./errors";
 
 describe("storage secrets", () => {
   it("round-trips encryption", async () => {
@@ -25,6 +27,30 @@ describe("object path", () => {
     assert.throws(() => assertMountPath("Primary"));
     const id = pathToId("docs/a.txt");
     assert.equal(idToPath(id), "docs/a.txt");
+  });
+});
+
+describe("default storage", () => {
+  it("displays as System while keeping its internal id", () => {
+    assert.equal(PRIMARY_STORAGE.name, "System");
+    assert.equal(PRIMARY_STORAGE.id, "primary");
+    assert.equal(PRIMARY_STORAGE.mountPath, "primary");
+    assert.equal(toPublicStorage(PRIMARY_STORAGE).name, "System");
+  });
+
+  it("maps the legacy Primary label at display time only", () => {
+    assert.equal(displayStorageName("Primary", "System"), "System");
+    assert.equal(displayStorageName("Backup", "System"), "Backup");
+    assert.equal(displayStorageName(undefined, "System"), undefined);
+  });
+});
+
+describe("driver test hints", () => {
+  it("never returns raw internal error strings", () => {
+    assert.equal(driverErrorHint(new Error("Blob not found")), "unreachable");
+    assert.equal(driverErrorHint(new Error("SignatureDoesNotMatch")), "credentials");
+    assert.equal(driverErrorHint(new Error("NoSuchBucket")), "bucket");
+    assert.equal(driverErrorHint(new Error("AccessDenied")), "permission");
   });
 });
 

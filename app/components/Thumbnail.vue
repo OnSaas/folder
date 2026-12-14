@@ -24,11 +24,11 @@ const gridItems = computed(() => {
 </script>
 <template>
   <template v-if="file.type === 'folder' && file.preview">
-    <div class="grid grid-cols-2 grid-rows-2 gap-0.5 p-0.5">
+    <div class="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-0.5 p-0.5">
       <div
         v-for="(preview, index) in gridItems"
         :key="index"
-        class="w-full aspect-square bg-center bg-cover bg-neutral-200 dark:bg-neutral-700"
+        class="h-full w-full min-h-0 bg-center bg-cover bg-neutral-200 dark:bg-neutral-700"
         :style="
           preview && {
             backgroundImage: `url(${getPreviewUrl(preview, file.deletedAt)})`,
@@ -43,7 +43,7 @@ const gridItems = computed(() => {
             file.count > folderPreviews.length
           "
           :class="[
-            'w-full aspect-square flex justify-center items-center font-light bg-black/50 text-white',
+            'flex h-full w-full items-center justify-center bg-black/50 font-light text-white',
             layout === 'col' ? 'text-3xl' : 'text-lg',
           ]"
         >

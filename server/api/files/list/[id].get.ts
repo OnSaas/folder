@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
   if (id !== "root") {
     const folder = await getFolder(id);
     if (folder && folder.path) {
-      breadcrumb = await getBreadcrumb(bucket.name, folder.path);
+      breadcrumb = await getBreadcrumb(bucket.name, folder.objectPath || folder.path);
     }
   }
   //@ts-ignore

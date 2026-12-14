@@ -12,10 +12,31 @@ const { files, isEnd, loadMore, loading, onSort, onFilter, refresh } = useFiles(
 const { opened, limit } = usePreview();
 const { selected, toggleSelected, selectRange, resetSelected } = useSelected();
 const { openRename } = useRename();
-const { deleteFiles, deleting } = useFileActions();
+const { deleteFiles, deleting, restoring, settingFavorite } = useFileActions();
 const view = useCookie<string>("folder_view", { default: () => "grid" });
+const filesTick = useState("files-refresh-tick", () => 0);
 const toast = useToast();
 const { t } = useI18n();
+
+const inFolder = computed(() => {
+  const id = route.params.id;
+  if (Array.isArray(id)) return id.length > 0;
+  return Boolean(id);
+});
+
+const heading = computed(() => {
+  if (props.title) return props.title;
+  if (inFolder.value) return folder.value?.name || "";
+  return "";
+});
+
+const parentLink = computed(() => {
+  if (props.endpoint || !inFolder.value || !folder.value) return null;
+  return parentFromBreadcrumb(folder.value.breadcrumb, {
+    label: t("navigation.home"),
+    to: "/",
+  });
+});
 
 watch(files, () => {
   if (files.value && files.value.length >= 0) {
@@ -58,10 +79,26 @@ defineShortcuts({
     }
   },
   delete: () => {
-    if (selected.value.length) deleteFiles(selected.value);
+    if (!selected.value.length) return;
+    if (props.endpoint === "trash") {
+      toast.clear();
+      toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
+      return;
+    }
+    deleteFiles(selected.value);
   },
   backspace: () => {
-    if (selected.value.length) deleteFiles(selected.value);
+    if (!selected.value.length) return;
+    if (props.endpoint === "trash") {
+      toast.clear();
+      toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
+      return;
+    }
+    deleteFiles(selected.value);
+  },
+  meta_backspace: () => {
+    if (!selected.value.length || props.endpoint === "trash") return;
+    deleteFiles(selected.value);
   },
   f2: () => {
     if (selected.value.length === 1) openRename(selectedFiles.value[0]);
@@ -74,16 +111,17 @@ defineShortcuts({
   },
 });
 
-watch(deleting, (value) => {
-  if (!value) refresh();
+watch([deleting, restoring, settingFavorite], (flags) => {
+  if (flags.every((flag) => !flag)) refresh();
 });
+watch(filesTick, () => refresh());
 </script>
 <template>
   <Title v-if="title">{{ title }}</Title>
   <Title v-else-if="folder">{{ folder.name }}</Title>
   <Title v-else>{{ folder?.name || "/" }}</Title>
   <FilePreview v-if="files" :files="files" />
-  <AppMain :title="title">
+  <AppMain :title="heading" :parent="parentLink">
     <template #actions>
       <Upload v-if="!endpoint" type="folder" @success="refresh" />
       <NewFile v-if="!endpoint" />
@@ -93,7 +131,7 @@ watch(deleting, (value) => {
         <ToggleButton v-model="view" />
       </div>
     </template>
-    <AppView :name="view" v-slot="{ dir }" :loading="loading">
+    <AppView :name="view" v-slot="{ dir }" :loading="loading && files.length === 0">
       <DropTarget
         v-for="(file, index) in files"
         :key="file.id"
@@ -116,9 +154,6 @@ watch(deleting, (value) => {
     >
       <Icon name="lucide:hard-drive" class="size-16 *:stroke-[1px]" />
       <div class="text-lg">{{ $t("empty.noFiles") }}</div>
-    </div>
-    <div v-if="loading && files.length === 0" class="flex justify-center py-8">
-      <UButton variant="ghost" loading>{{ $t("search.placeholder") }}</UButton>
     </div>
     <UButton
       v-if="!isEnd && !loading"

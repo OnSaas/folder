@@ -4,11 +4,17 @@ const { fetch: fetchSession } = useUserSession();
 const colorMode = useColorMode();
 const password = ref("");
 const error = ref("");
+const touched = ref(false);
 const loading = ref(false);
+const localError = computed(() =>
+  touched.value && !password.value ? t("auth.passwordRequired") : ""
+);
 const isDark = computed(() => colorMode.value === "dark");
 
 const submit = async () => {
+  touched.value = true;
   error.value = "";
+  if (!password.value) return;
   loading.value = true;
   try {
     await $fetch("/api/auth/login", {
@@ -29,10 +35,11 @@ const submit = async () => {
     <img :src="isDark ? '/logo-dark.png' : '/logo.png'" class="w-30 mx-auto" />
     <UCard class="w-full">
       <form class="flex flex-col gap-4" @submit.prevent="submit">
-        <UFormField :label="$t('auth.password')" :error="error">
+        <UFormField :label="$t('auth.password')" :error="error || localError">
           <UInput
             v-model="password"
             type="password"
+            @input="touched = true"
             :placeholder="$t('auth.passwordPlaceholder')"
             autocomplete="current-password"
             class="w-full"
