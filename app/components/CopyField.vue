@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useClipboard } from "@vueuse/core";
+
 const props = defineProps<{
   label: string;
   value: string;
