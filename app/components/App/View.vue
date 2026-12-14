@@ -14,7 +14,7 @@ const dir = computed(() =>
 );
 </script>
 <template>
-  <div :class="['grid w-full', gridLayout[name as keyof typeof gridLayout]]">
+  <div :class="['grid w-full items-stretch', gridLayout[name as keyof typeof gridLayout]]">
     <slot :dir="dir" />
     <template v-if="loading">
       <FileSkeleton v-for="i of 12" :key="i" :dir="dir" />

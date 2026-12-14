@@ -17,6 +17,26 @@ const view = useCookie<string>("folder_view", { default: () => "grid" });
 const toast = useToast();
 const { t } = useI18n();
 
+const inFolder = computed(() => {
+  const id = route.params.id;
+  if (Array.isArray(id)) return id.length > 0;
+  return Boolean(id);
+});
+
+const heading = computed(() => {
+  if (props.title) return props.title;
+  if (inFolder.value) return folder.value?.name || "";
+  return "";
+});
+
+const parentLink = computed(() => {
+  if (props.endpoint || !inFolder.value || !folder.value) return null;
+  return parentFromBreadcrumb(folder.value.breadcrumb, {
+    label: t("navigation.home"),
+    to: "/",
+  });
+});
+
 watch(files, () => {
   if (files.value && files.value.length >= 0) {
     limit.value = 0;
@@ -83,7 +103,7 @@ watch(deleting, (value) => {
   <Title v-else-if="folder">{{ folder.name }}</Title>
   <Title v-else>{{ folder?.name || "/" }}</Title>
   <FilePreview v-if="files" :files="files" />
-  <AppMain :title="title">
+  <AppMain :title="heading" :parent="parentLink">
     <template #actions>
       <Upload v-if="!endpoint" type="folder" @success="refresh" />
       <NewFile v-if="!endpoint" />

@@ -13,7 +13,7 @@ const visibilityIcons = {
     <Icon
       v-if="visibilityIcons[visibility]"
       :name="visibilityIcons[visibility]"
-      class="opacity-70 ml-auto min-w-4"
+      class="size-4 shrink-0 opacity-70"
     />
   </UTooltip>
 </template>

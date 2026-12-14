@@ -8,7 +8,7 @@ export type MountItem = {
   path: string;
 };
 
-export const useMountFiles = (mountPath: MaybeRefOrGetter<string>) => {
+export const useMountFiles = () => {
   const route = useRoute();
   const items = ref<MountItem[]>([]);
   const cursor = ref<string | undefined>();
@@ -16,13 +16,11 @@ export const useMountFiles = (mountPath: MaybeRefOrGetter<string>) => {
   const error = ref("");
   const storage = ref<any>(null);
 
-  const restPath = computed(() => {
-    const raw = route.params.path;
-    if (Array.isArray(raw)) return raw.join("/");
-    return String(raw || "");
-  });
+  const segments = computed(() => mountSegments(route.params));
+  const mountPath = computed(() => segments.value[0] || "");
+  const restPath = computed(() => segments.value.slice(1).join("/"));
 
-  const base = () => toValue(mountPath);
+  const base = () => mountPath.value;
   const api = (suffix: string) => `/api/mounts/${base()}${suffix}`;
 
   const fetchList = async (reset = true) => {
@@ -52,7 +50,7 @@ export const useMountFiles = (mountPath: MaybeRefOrGetter<string>) => {
 
   const refresh = () => fetchList(true);
 
-  watch(restPath, () => refresh());
+  watch([mountPath, restPath], () => refresh());
   onMounted(async () => {
     await refresh();
     try {
@@ -72,6 +70,7 @@ export const useMountFiles = (mountPath: MaybeRefOrGetter<string>) => {
     loading,
     error,
     cursor,
+    mountPath,
     restPath,
     storage,
     readonly,

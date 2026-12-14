@@ -24,7 +24,8 @@
     "groupStorage": "存储",
     "groupSync": "同步",
     "groupSystem": "系统",
-    "sync": "备份"
+    "sync": "备份",
+    "upTo": "返回 {name}"
   },
   "pages": {
     "recent": "最近添加或修改",

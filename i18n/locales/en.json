@@ -24,7 +24,8 @@
     "groupStorage": "Storage",
     "groupSync": "Sync",
     "groupSystem": "System",
-    "sync": "Backup"
+    "sync": "Backup",
+    "upTo": "Back to {name}"
   },
   "pages": {
     "recent": "Recently Added or Modified",

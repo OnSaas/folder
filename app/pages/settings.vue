@@ -24,14 +24,6 @@ const select = (key: string) => {
   navigateTo({ hash: `#${key}` }, { replace: true });
 };
 
-const sectionLabel = computed(
-  () => sections.value.find((section) => section.key === active.value)?.label || t("settings.title")
-);
-const crumbs = computed(() => [
-  { label: t("settings.title"), to: "/settings#general" },
-  { label: sectionLabel.value, to: `/settings#${active.value}` },
-]);
-
 useSeoMeta({ title: t("settings.title") });
 
 const username = ref("");
@@ -151,7 +143,7 @@ const saveDav = async () => {
 };
 </script>
 <template>
-  <AppMain :title="t('settings.title')" :crumbs="crumbs">
+  <AppMain :title="t('settings.title')">
     <div class="flex min-w-0 flex-col gap-8 md:flex-row md:gap-10">
       <nav class="shrink-0 md:w-44" :aria-label="t('settings.title')">
         <div class="hidden flex-col gap-1 md:flex">

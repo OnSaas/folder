@@ -6,32 +6,29 @@ const { dir } = defineProps<{
 <template>
   <div
     :class="[
-      'flex w-full shadow shadow-neutral-400/20 dark:shadow-neutral-800/20',
-      dir === 'row' ? 'flex-row' : 'flex-col',
+      'flex w-full min-w-0 overflow-hidden shadow shadow-neutral-400/20 dark:shadow-neutral-800/20',
+      dir === 'row' ? 'h-24 flex-row' : 'flex-col',
     ]"
   >
     <div
       :class="[
-        'aspect-square relative',
-        'bg-neutral-50 dark:bg-neutral-800',
-        dir === 'row' ? 'w-24' : 'w-full',
+        'relative shrink-0 overflow-hidden bg-neutral-50 dark:bg-neutral-800',
+        dir === 'row' ? 'size-24' : 'aspect-square w-full',
       ]"
     >
-      <div class="bg-white dark:bg-neutral-950 p-2 w-ful h-full">
-        <USkeleton class="w-full h-full" />
-      </div>
+      <USkeleton class="absolute inset-0" />
     </div>
     <div
       :class="[
-        'p-4 flex items-center w-full',
-        'bg-white dark:bg-neutral-950 text-neutral-700 dark:text-neutral-200',
+        'flex min-w-0 shrink-0 items-center gap-2 bg-white dark:bg-neutral-950',
+        dir === 'row' ? 'h-24 flex-1 px-4' : 'h-16 w-full px-3',
       ]"
     >
-      <div class="grow w-full">
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
         <USkeleton class="h-4 w-2/3" />
-        <USkeleton class="h-3 w-1/3 mt-2" />
+        <USkeleton class="h-3 w-1/3" />
       </div>
-      <USkeleton class="size-6 rounded-full ml-auto" />
+      <USkeleton class="size-4 shrink-0 rounded-full" />
     </div>
   </div>
 </template>

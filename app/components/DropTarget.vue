@@ -36,7 +36,7 @@ const drop = async () => {
 <template>
   <div
     :class="[
-      'relative transition',
+      'relative h-full min-w-0 transition',
       over && canDrop ? 'ring-2 ring-primary-400' : '',
     ]"
     @dragenter.prevent="canDrop && (over = true)"

@@ -9,7 +9,10 @@ export default defineEventHandler(async (event) => {
     const folder = await getFolder(params.id);
     // @ts-ignore
     if (folder && folder.userId === user.id) {
-      const breadcrumb = await getBreadcrumb(bucket.name, folder.path);
+      const breadcrumb = await getBreadcrumb(
+        bucket.name,
+        folder.objectPath || folder.path
+      );
       return {
         id: folder.id,
         name: folder.name,

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 const { t } = useI18n();
-const route = useRoute();
-const mountPath = computed(() => String(route.params.mountPath || ""));
 const {
   items,
   loading,
   error,
   cursor,
+  mountPath,
   restPath,
   storage,
   readonly,
@@ -14,7 +13,7 @@ const {
   loadMore,
   joinPath,
   api,
-} = useMountFiles(mountPath);
+} = useMountFiles();
 
 const mkdirOpen = ref(false);
 const mkdirName = ref("");
@@ -22,16 +21,13 @@ const busy = ref(false);
 const uploading = ref(false);
 const toast = useToast();
 
-const crumbs = computed(() => {
-  const parts = restPath.value.split("/").filter(Boolean);
-  const list = [{ label: storage.value?.name || mountPath.value, to: `/mount/${mountPath.value}/` }];
-  let acc = "";
-  for (const part of parts) {
-    acc = acc ? `${acc}/${part}` : part;
-    list.push({ label: part, to: `/mount/${mountPath.value}/${acc}` });
-  }
-  return list;
-});
+const parent = computed(() =>
+  parentFromMountPath(
+    mountPath.value,
+    restPath.value,
+    storage.value?.name || mountPath.value
+  )
+);
 
 const open = (item: any) => {
   if (item.type === "folder") {
@@ -81,7 +77,7 @@ const onUpload = async (event: Event) => {
 };
 </script>
 <template>
-  <AppMain :title="storage?.name || mountPath" :crumbs="crumbs" :badge="storage?.type">
+  <AppMain :title="storage?.name || mountPath" :parent="parent" :badge="storage?.type">
     <div class="flex flex-col gap-6">
       <div v-if="readonly" class="text-sm opacity-70">{{ t("mount.readOnlyHint") }}</div>
 
