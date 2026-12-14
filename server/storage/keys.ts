@@ -32,4 +32,5 @@ export const keys = {
   fileEventIdem: (key: string) => `idx:events:idem:${key}`,
   syncD1Imported: () => `sync:d1:imported:v1`,
   syncScheduler: () => `sync:scheduler`,
+  backupDefaults: () => `settings:backup-defaults`,
 };

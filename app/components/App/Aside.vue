@@ -1,57 +1,73 @@
 <script setup lang="ts">
+import { isAsideItemActive } from "~/utils/aside";
+
 const route = useRoute();
 const { aside } = useAside();
 const { t } = useI18n();
 
 const { data: storages } = await useFetch("/api/storages");
 
-
 const statusColor = (status?: string) =>
   status === "ok" ? "bg-green-500" : status === "error" ? "bg-red-500" : "bg-neutral-400";
 
+type NavItem = {
+  label: string;
+  icon: string;
+  to: string;
+  status?: string;
+  readOnly?: boolean;
+};
+
 const mounts = computed(() =>
-  (storages.value || []).filter((item: any) => item.id !== "primary" && item.enabled)
+  (storages.value || []).filter((item) => item.id !== "primary" && item.enabled)
 );
 
-const groups = computed(() => [
-  {
+const groups = computed(() => {
+  const files = {
     key: "files",
     title: t("navigation.groupFiles"),
     items: [
-      { label: t("navigation.home"), icon: "lucide:home", to: `/` },
-      { label: t("navigation.recent"), icon: "lucide:clock", to: `/recent` },
-      { label: t("navigation.favorites"), icon: "lucide:star", to: `/favorites` },
-      { label: t("navigation.published"), icon: "lucide:globe", to: `/published` },
-    ],
-  },
-  {
-    key: "storage",
-    title: t("navigation.groupStorage"),
-    items: [
-      { label: t("settings.storages"), icon: "lucide:hard-drive", to: `/settings#storage` },
-    ],
-  },
-  {
+      { label: t("navigation.home"), icon: "lucide:home", to: "/" },
+      { label: t("navigation.recent"), icon: "lucide:clock", to: "/recent" },
+      { label: t("navigation.favorites"), icon: "lucide:star", to: "/favorites" },
+      { label: t("navigation.published"), icon: "lucide:globe", to: "/published" },
+    ] as NavItem[],
+  };
+  const sync = {
     key: "sync",
     title: t("navigation.groupSync"),
     items: [
       { label: t("operations.sync"), icon: "lucide:refresh-cw", to: "/sync" },
       { label: t("operations.transfers"), icon: "lucide:arrow-left-right", to: "/transfers" },
-    ],
-  },
-  {
+    ] as NavItem[],
+  };
+  const system = {
     key: "system",
     title: t("navigation.groupSystem"),
     items: [
-      { label: t("navigation.trash"), icon: "lucide:trash", to: `/trash` },
-      { label: t("navigation.settings"), icon: "lucide:settings", to: `/settings` },
-    ],
-  },
-]);
-const isActive = (to: string) => {
-  const [path, hash] = to.split("#");
-  return route.path === path && (hash ? route.hash === `#${hash}` : to !== "/settings" || route.hash !== "#storage");
-};
+      { label: t("navigation.trash"), icon: "lucide:trash", to: "/trash" },
+      { label: t("navigation.settings"), icon: "lucide:settings", to: "/settings#general" },
+    ] as NavItem[],
+  };
+  const list = [files];
+  if (mounts.value.length) {
+    list.push({
+      key: "storage",
+      title: t("navigation.groupStorage"),
+      items: mounts.value.map((mount) => ({
+        label: mount.name,
+        icon: "lucide:hard-drive",
+        to: `/mount/${mount.mountPath}/`,
+        status: mount.status,
+        readOnly: mount.readOnly,
+      })),
+    });
+  }
+  list.push(sync, system);
+  return list;
+});
+
+const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
 </script>
 
 <template>
@@ -70,25 +86,17 @@ const isActive = (to: string) => {
           :key="item.to"
           :to="item.to"
           :aria-current="isActive(item.to) ? 'page' : undefined"
-          class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-elevated"
+          class="flex h-9 min-w-0 items-center gap-2 rounded-md px-2 text-sm hover:bg-elevated"
           :class="{ 'bg-elevated font-medium': isActive(item.to) }"
         >
           <Icon :name="item.icon" class="size-4 shrink-0" />
-          {{ item.label }}
+          <span
+            v-if="item.status"
+            :class="['size-1.5 shrink-0 rounded-full', statusColor(item.status)]"
+          />
+          <span class="truncate">{{ item.label }}</span>
+          <span v-if="item.readOnly" class="ml-auto shrink-0 text-xs opacity-50">{{ t("settings.readOnly") }}</span>
         </NuxtLink>
-        <ul v-if="group.key === 'storage' && mounts.length" class="flex flex-col">
-          <li v-for="mount in mounts" :key="mount.id">
-            <NuxtLink
-              :to="`/mount/${mount.mountPath}/`"
-              class="flex items-center gap-2.5 px-2 py-1.5 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
-            >
-              <Icon name="lucide:hard-drive" class="size-4 opacity-70" />
-              <span :class="['size-1.5 rounded-full shrink-0', statusColor(mount.status)]" />
-              <span class="truncate">{{ mount.name }}</span>
-              <span v-if="mount.readOnly" class="ml-auto text-xs opacity-50">{{ t("settings.readOnly") }}</span>
-            </NuxtLink>
-          </li>
-        </ul>
       </div>
 
       <div class="pt-2">

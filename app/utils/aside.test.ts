@@ -4,6 +4,7 @@ import {
   ASIDE_CLOSED,
   ASIDE_OPEN,
   defaultAsideOpen,
+  isAsideItemActive,
   parseAsidePreference,
   resolveAsideOpen,
 } from "./aside";
@@ -35,5 +36,28 @@ describe("aside preferences", () => {
     assert.equal(resolveAsideOpen("garbage", false), false);
     assert.equal(resolveAsideOpen(null, true), true);
     assert.equal(resolveAsideOpen(null, false), false);
+  });
+
+  it("keeps a single settings highlight for every in-page hash", () => {
+    for (const hash of ["", "#general", "#dav", "#storage", "#backup"]) {
+      assert.equal(isAsideItemActive("/settings#general", "/settings", hash), true);
+      assert.equal(isAsideItemActive("/sync", "/settings", hash), false);
+      assert.equal(isAsideItemActive("/", "/settings", hash), false);
+    }
+  });
+
+  it("matches mounted storage by prefix without crossing names", () => {
+    assert.equal(isAsideItemActive("/mount/b2/", "/mount/b2", ""), true);
+    assert.equal(isAsideItemActive("/mount/b2/", "/mount/b2/docs", ""), true);
+    assert.equal(isAsideItemActive("/mount/b2/", "/mount/b2-backup", ""), false);
+    assert.equal(isAsideItemActive("/mount/b2/", "/", ""), false);
+    assert.equal(isAsideItemActive("/", "/mount/b2", ""), false);
+  });
+
+  it("matches file and sync routes exactly", () => {
+    assert.equal(isAsideItemActive("/", "/", ""), true);
+    assert.equal(isAsideItemActive("/", "/recent", ""), false);
+    assert.equal(isAsideItemActive("/sync", "/sync", ""), true);
+    assert.equal(isAsideItemActive("/sync", "/transfers", ""), false);
   });
 });

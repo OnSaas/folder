@@ -7,7 +7,6 @@ const toast = useToast();
 const { data: jobs, refresh } = await useFetch("/api/sync/jobs");
 type JobRow = NonNullable<typeof jobs.value>[number];
 const { data: storages } = await useFetch("/api/storages");
-const props = defineProps<{ settings?: boolean }>();
 const formOpen = ref(false);
 const historyOpen = ref(false);
 const deleteOpen = ref(false);
@@ -35,9 +34,6 @@ const editing = ref(defaults());
 const modes: Record<string, string> = {
   incremental: "settings.syncIncremental", full: "settings.syncFull", transfer: "operations.transferMode",
 };
-const visibleJobs = computed(() => (jobs.value || []).filter(job =>
-  !props.settings || ((job.sourceStorageId || "primary") === "primary" && job.mode !== "transfer")
-));
 let poll: ReturnType<typeof setInterval>;
 onMounted(() => { poll = setInterval(() => { if (!document.hidden && !busy.value) void refresh(); }, 5000); });
 onBeforeUnmount(() => clearInterval(poll));
@@ -52,7 +48,7 @@ const storagePath = (id: string, path: string) => {
 };
 const formatWhen = (value?: number) => value ? new Date(value).toLocaleString() : "—";
 
-function openForm(job?: SyncJob) {
+async function openForm(job?: SyncJob) {
   editingId.value = job?.id || "";
   const form = defaults();
   if (job) {
@@ -68,6 +64,30 @@ function openForm(job?: SyncJob) {
       form.tz = job.schedule.tz || "UTC";
     }
   } else {
+    try {
+      const policy = await $fetch<{
+        mode: string;
+        deletePolicy: string;
+        conflict: string;
+        excludes: string;
+        scheduleKind: string;
+        everyMinutes: number;
+        cronExpr: string;
+        tz: string;
+      }>("/api/user/backup-defaults");
+      Object.assign(form, {
+        mode: policy.mode,
+        deletePolicy: policy.deletePolicy,
+        conflict: policy.conflict,
+        excludes: policy.excludes,
+        scheduleKind: policy.scheduleKind,
+        everyMinutes: policy.everyMinutes,
+        cronExpr: policy.cronExpr,
+        tz: policy.tz || form.tz,
+      });
+    } catch {
+      // keep the factory defaults already on the form
+    }
     if (typeof route.query.source === "string" && choices.value.some(item => item.value === route.query.source)) {
       form.sourceStorageId = route.query.source;
     }
@@ -78,10 +98,10 @@ function openForm(job?: SyncJob) {
 }
 
 watch(() => [route.query.create, route.query.source, route.query.path], () => {
-  if (!props.settings && route.query.create === "1") openForm();
+  if (route.query.create === "1") openForm();
 });
 onMounted(() => {
-  if (!props.settings && route.query.create === "1") openForm();
+  if (route.query.create === "1") openForm();
 });
 
 async function action(work: () => Promise<void>) {
@@ -164,14 +184,13 @@ function status(job: JobRow) {
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 v-if="settings" class="text-lg font-medium">{{ t("settings.sectionSync") }}</h3>
-      <UButton icon="lucide:plus" @click="openForm()">{{ t(settings ? "settings.syncAdd" : "operations.addSync") }}</UButton>
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <UButton icon="lucide:plus" @click="openForm()">{{ t("operations.addSync") }}</UButton>
     </div>
 
-    <p v-if="!visibleJobs.length" class="text-sm text-muted">{{ t("operations.noJobs") }}</p>
+    <p v-if="!(jobs || []).length" class="text-sm text-muted">{{ t("operations.noJobs") }}</p>
     <ul v-else class="divide-y divide-default rounded-md border border-default">
-      <li v-for="job in visibleJobs" :key="job.id"
+      <li v-for="job in jobs || []" :key="job.id"
         class="grid h-16 grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:px-4">
         <div class="min-w-0">
           <div class="flex min-w-0 items-center gap-2">
@@ -217,7 +236,7 @@ function status(job: JobRow) {
         </ul>
       </template>
     </UModal>
-    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : settings ? 'settings.syncAdd' : 'operations.addSync')">
+    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'operations.addSync')">
       <template #body>
         <form class="grid gap-3" @submit.prevent="save">
           <UFormField :label="t('operations.name')">
@@ -225,7 +244,7 @@ function status(job: JobRow) {
           </UFormField>
           <UFormField :label="t('settings.syncSource')">
             <USelect v-model="editing.sourceStorageId" :items="choices" class="w-full"
-              :disabled="settings" @update:model-value="editing.targetStorageId = ''" />
+              @update:model-value="editing.targetStorageId = ''" />
             <UInput v-model="editing.sourcePrefix" placeholder="/" :aria-label="t('operations.sourcePath')" class="mt-1 w-full" />
           </UFormField>
           <UFormField :label="t('settings.syncTarget')">
