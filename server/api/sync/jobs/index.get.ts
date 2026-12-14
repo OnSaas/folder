@@ -7,7 +7,7 @@ export default defineEventHandler(async () => {
   const store = getSyncStore();
   const latest = new Map<string, SyncRun>();
   if (store) {
-    for (const run of await store.listRecentRuns(100)) {
+    for (const run of await store.listRecentRuns(100, true)) {
       if ((latest.get(run.jobId)?.startedAt ?? -1) < run.startedAt) latest.set(run.jobId, run);
     }
   } else {

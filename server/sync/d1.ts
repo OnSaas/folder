@@ -306,9 +306,10 @@ export class D1SyncStore implements SyncStore {
     return rows.length ? runFromRow(rows[0]!) : null;
   }
 
-  async listRecentRuns(limit: number) {
+  async listRecentRuns(limit: number, syncOnly = false) {
     const rows = await this.rows(
-      `SELECT * FROM sync_runs ORDER BY (status IN ('running', 'queued')) DESC, started_at DESC LIMIT ?`,
+      `SELECT * FROM sync_runs ${syncOnly ? "WHERE trigger != 'immediate'" : ""}
+       ORDER BY (status IN ('running', 'queued')) DESC, started_at DESC LIMIT ?`,
       limit
     );
     return rows.map(runFromRow);
@@ -371,10 +372,20 @@ export class D1SyncStore implements SyncStore {
     return run;
   }
 
+  async beginImmediateCompletion(id: string) {
+    const result = await this.run(
+      `UPDATE sync_runs SET phase = 'cleanup' WHERE id = ? AND trigger = 'immediate'
+       AND phase = 'transfer' AND status = 'running' AND stop_requested IS NULL`,
+      id
+    );
+    return Boolean(result.meta?.changes);
+  }
+
   async requestStop(id: string, operation: SyncStopRequest) {
     const result = await this.run(
-      "UPDATE sync_runs SET stop_requested = ? WHERE id = ? AND status IN ('queued', 'running')",
-      operation, id
+      `UPDATE sync_runs SET stop_requested = ? WHERE id = ? AND status IN ('queued', 'running')
+       AND (trigger != 'immediate' OR (phase = 'transfer' AND ? = 'cancel'))`,
+      operation, id, operation
     );
     return Boolean(result.meta?.changes);
   }

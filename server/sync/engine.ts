@@ -307,7 +307,7 @@ export async function startSyncRun(
     mode,
     status: "running",
     phase: "scan",
-    startedAt: now,
+    startedAt: Math.max(now, (job.lastRunAt ?? now - 1) + 1),
     leaseUntil: now + SYNC_LEASE_MS,
     stats: emptyStats(),
     errors: [],
@@ -316,7 +316,7 @@ export async function startSyncRun(
   await store.saveJob({
     ...job,
     pausedReason: null,
-    lastRunAt: now,
+    lastRunAt: run.startedAt,
     nextRunAt: job.schedule.kind === "manual" ? undefined : nextRunAt(job.schedule, now),
     updatedAt: now,
   });
@@ -819,7 +819,7 @@ export async function finalizeRun(
     .slice(0, 500);
   const updated: SyncJob = {
     ...job,
-    lastRunAt: now,
+    lastRunAt: run.startedAt,
     lastSuccessStartedAt:
       run.status === "success" ? now : job.lastSuccessStartedAt ?? undefined,
     failedPaths,

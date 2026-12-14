@@ -20,7 +20,7 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
   }
   if (message.type === "scan" || message.type === "batch") {
     const run = await store.getRun(message.runId);
-    if (!run || !["running", "queued"].includes(run.status)) return;
+    if (!run || run.trigger === "immediate" || !["running", "queued"].includes(run.status)) return;
     const token = crypto.randomUUID();
     const now = Date.now();
     if (!await store.tryClaimRun(run.id, token, now, now + 15 * 60_000)) {

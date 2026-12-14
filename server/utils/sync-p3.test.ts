@@ -42,6 +42,8 @@ import {
 } from "../sync/queue";
 import { handleSyncMessage, handleSyncQueueBatch } from "../sync/dispatch";
 import { parseJobBody } from "./sync";
+import { executeImmediateTransfer, immediateJournal } from "./immediate-transfer";
+import { transferObject } from "./transfer";
 
 const OWNER = "owner";
 
@@ -336,6 +338,48 @@ describe("P3 sync engine", () => {
     }
   });
 
+  it("exposes a live API move in the transfer center and cancels it without enqueuing sync work", async () => {
+    Object.assign(globalThis, {
+      defineEventHandler: (handler: unknown) => handler,
+      readBody: async (event: { body: unknown }) => event.body,
+      getRouterParam: (event: { id: string }) => event.id,
+    });
+    const { default: postTransfer } = await import("../api/transfer.post");
+    const { default: getTransfers } = await import("../api/transfers/index.get");
+    const { default: postStop } = await import("../api/transfers/[id].post");
+    const sourcePath = "docs/a.txt";
+    const targetPath = "live/中文.txt";
+    let runId = "";
+    class CancellingDriver extends MemoryDriver {
+      async put(...args: Parameters<MemoryDriver["put"]>) {
+        const runs = await getTransfers({} as any);
+        const live = runs.find(run => run.trigger === "immediate" && run.currentPath === sourcePath);
+        assert.equal(live?.status, "running");
+        assert.equal(live?.canStop, true);
+        runId = live!.id;
+        assert.deepEqual(await postStop({ id: runId, body: { operation: "cancel" } } as any), { ok: true });
+        return super.put(...args);
+      }
+    }
+    const target = new CancellingDriver("dest");
+    setDriverOverride("dest", target);
+    const queueLength = queueMessages.length;
+    try {
+      await assert.rejects(postTransfer({
+        body: { fromPath: sourcePath, toPath: targetPath, toStorageId: "dest", action: "move" },
+      } as any), { statusCode: 409, message: "Transfer cancelled" });
+      const stopped = (await getTransfers({} as any)).find(run => run.id === runId);
+      assert.equal(stopped?.status, "cancelled");
+      assert.equal(stopped?.canStop, false);
+      assert.equal(stopped?.stats.bytes, 3);
+      assert.equal(queueMessages.length, queueLength);
+      assert.ok(await primary.head(`files/${sourcePath}`));
+      assert.ok(await target.head(targetPath));
+    } finally {
+      setDriverOverride("dest", dest);
+    }
+  });
+
   it("cancels a queued scan before it writes, even after redelivery", async () => {
     const target = new MemoryDriver("cancel-dest");
     setDriverOverride("cancel-dest", target);
@@ -612,6 +656,102 @@ describe("P3 sync engine", () => {
   });
 });
 
+describe("Immediate transfer journal", () => {
+  const path = "文档.txt";
+  const target = "archive/文档.txt";
+
+  it("records the active file and completes a copy with verified bytes", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new MemoryDriver("target");
+    await src.put(path, new Uint8Array([1, 2, 3]), {});
+    const response = await executeImmediateTransfer(immediateJournal(store), {
+      mode: "copy", sourcePath: path, targetPath: target,
+    }, async (id, copied) => {
+      const [run] = await store.listRecentRuns(1);
+      assert.equal(run?.id, id);
+      assert.equal(run?.status, "running");
+      assert.equal(run?.currentPath, path);
+      assert.equal(run?.stats.scanned, 1);
+      assert.equal((await store.listItems(id))[0]?.status, "pending");
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      return { result };
+    });
+    const run = await store.getRun(response.transferId);
+    assert.equal(run?.status, "success");
+    assert.equal(run?.stats.copied, 1);
+    assert.equal(run?.stats.bytes, 3);
+    assert.equal((await store.getItem(response.transferId))?.status, "done");
+    assert.ok(await src.head(path));
+  });
+
+  it("cancels a move after verification and keeps both copies", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new MemoryDriver("target");
+    await src.put(path, new Uint8Array([1]), {});
+    const response = await executeImmediateTransfer(immediateJournal(store), {
+      mode: "move", sourcePath: path, targetPath: target,
+    }, async (id, copied) => {
+      assert.equal(await store.requestStop(id, "pause"), false);
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      assert.equal(await store.requestStop(id, "cancel"), true);
+      return { result, removeSource: () => src.delete(path) };
+    });
+    assert.equal(response.cancelled, true);
+    assert.equal(response.sourceDeleted, false);
+    assert.equal((await store.getRun(response.transferId))?.status, "cancelled");
+    assert.ok(await src.head(path));
+    assert.ok(await dst.head(target));
+  });
+
+  it("records destination verification failure without attempting source deletion", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new LyingDriver("target");
+    await src.put(path, new Uint8Array([1]), {});
+    await assert.rejects(executeImmediateTransfer(immediateJournal(store), {
+      mode: "move", sourcePath: path, targetPath: target,
+    }, async (_id, copied) => {
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      return { result, removeSource: () => src.delete(path) };
+    }), /size mismatch/);
+    const [run] = await store.listRecentRuns(1);
+    assert.equal(run?.status, "failed");
+    assert.equal(run?.stats.failed, 1);
+    assert.match(run?.errors[0]?.message || "", /size mismatch/);
+    assert.equal((await store.getItem(run!.id))?.status, "failed");
+    assert.ok(await src.head(path));
+  });
+
+  it("stops accepting cancellation after committing a verified move", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new MemoryDriver("target");
+    await src.put(path, new Uint8Array([1]), {});
+    const response = await executeImmediateTransfer(immediateJournal(store), {
+      mode: "move", sourcePath: path, targetPath: target,
+    }, async (id, copied) => {
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      return {
+        result,
+        async removeSource() {
+          assert.equal(await store.requestStop(id, "cancel"), false);
+          await src.delete(path);
+        },
+      };
+    });
+    assert.equal(response.sourceDeleted, true);
+    assert.equal((await store.getRun(response.transferId))?.stats.deleted, 1);
+    assert.equal(await src.head(path), null);
+    assert.ok(await dst.head(target));
+  });
+});
+
 describe("P3 D1 migrations", () => {
   it("applies the migration and round-trips jobs, locks, items and snapshots", async () => {
     const { DatabaseSync } = await import("node:sqlite");
@@ -719,6 +859,19 @@ describe("P3 D1 migrations", () => {
     await d1.saveRun(existingRun);
     assert.equal((await d1.getRun(existingRun.id))?.stopRequested, "cancel");
     assert.equal((await d1.getRun(existingRun.id))?.currentPath, "a/中文.txt");
+
+    const immediateRun = {
+      ...existingRun, id: "immediate", jobId: "immediate", trigger: "immediate" as const,
+      mode: "move" as const, phase: "transfer" as const,
+    };
+    await d1.saveRun(immediateRun);
+    assert.equal((await d1.getRun("immediate"))?.mode, "move");
+    assert.equal(await d1.requestStop("immediate", "pause"), false);
+    assert.equal(await d1.requestStop("immediate", "cancel"), true);
+    assert.equal(await d1.beginImmediateCompletion("immediate"), false);
+    await d1.saveRun({ ...immediateRun, id: "uncancelled" });
+    assert.equal(await d1.beginImmediateCompletion("uncancelled"), true);
+    assert.equal(await d1.requestStop("uncancelled", "cancel"), false);
 
     db.exec(rollbackControl);
     assert.equal((await d1.getRun(existingRun.id))?.stopRequested, undefined);

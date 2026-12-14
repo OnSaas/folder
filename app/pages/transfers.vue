@@ -37,10 +37,10 @@ async function operate(run: NonNullable<typeof runs.value>[number], operation: "
 
 function actions(run: NonNullable<typeof runs.value>[number]) {
   if (run.canStop && !run.stopRequested) return [
-    { label: t("operations.pause"), onSelect: () => operate(run, "pause") },
+    ...(run.trigger !== "immediate" ? [{ label: t("operations.pause"), onSelect: () => operate(run, "pause") }] : []),
     { label: t("operations.cancel"), onSelect: () => operate(run, "cancel") },
   ];
-  if (retryable(run.status) && runs.value?.find(entry => entry.jobId === run.jobId)?.id === run.id) {
+  if (run.trigger !== "immediate" && retryable(run.status) && runs.value?.find(entry => entry.jobId === run.jobId)?.id === run.id) {
     return [{ label: t("operations.retry"), onSelect: () => operate(run, "retry") }];
   }
   return [];
@@ -67,15 +67,15 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
                     class="size-2 shrink-0 rounded-full"
                     :class="active(run.status) ? 'bg-primary' : run.status === 'success' ? 'bg-success' : run.status === 'cancelled' ? 'bg-neutral-400' : 'bg-error'" />
                 </UTooltip>
-                <span class="truncate text-sm font-medium">{{ run.name }}</span>
+                <span class="truncate text-sm font-medium">{{ run.trigger === "immediate" ? t(run.mode === "move" ? "operations.moveAcross" : "operations.copyAcross") : run.name }}</span>
               </div>
-              <p class="truncate text-xs text-muted">{{ t("operations.files", { count: run.stats.copied }) }} · {{ formatBytes(run.stats.bytes) }} · {{ formatWhen(run.startedAt) }}</p>
+              <p class="truncate text-xs text-muted">{{ run.trigger === "immediate" ? t("operations.immediateFiles", { copied: run.stats.copied, total: run.stats.scanned }) : t("operations.files", { count: run.stats.copied }) }} · {{ formatBytes(run.stats.bytes) }} · {{ formatWhen(run.startedAt) }}</p>
             </div>
             <UDropdownMenu v-if="actions(run).length" :items="actions(run)">
               <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :aria-label="t('operations.actions')" />
             </UDropdownMenu>
           </div>
-          <UProgress v-if="active(run.status)" size="xs" :aria-label="t('operations.status.running')" />
+          <UProgress v-if="active(run.status)" :model-value="run.trigger === 'immediate' && run.stats.copied ? 100 : undefined" size="xs" :aria-label="t('operations.status.running')" />
           <p v-if="active(run.status) && run.stopRequested" class="text-xs text-muted">{{ t("operations.stopPending") }}</p>
           <p v-if="active(run.status) && !run.canStop" class="text-xs text-muted">{{ t("operations.controlUnavailable") }}</p>
           <p v-if="run.currentPath" class="truncate text-xs text-muted" :title="run.currentPath">{{ run.currentPath }}</p>

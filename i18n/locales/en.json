@@ -275,6 +275,7 @@
     "readOnlyHint": "This mount is read-only."
   },
   "operations": {
+    "immediateFiles": "{copied} of {total} files copied",
     "addSync": "Create sync task",
     "transferTab": "Transfers",
     "sync": "Sync tasks",

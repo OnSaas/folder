@@ -18,9 +18,10 @@ export type SyncStore = {
   renewRunLease(runId: string, jobId: string, until: number): Promise<boolean>;
 
   getRun(id: string): Promise<SyncRun | null>;
-  listRecentRuns(limit: number): Promise<SyncRun[]>;
+  listRecentRuns(limit: number, syncOnly?: boolean): Promise<SyncRun[]>;
   listRuns(jobId: string, limit?: number): Promise<SyncRun[]>;
   saveRun(run: SyncRun): Promise<SyncRun>;
+  beginImmediateCompletion(id: string): Promise<boolean>;
   requestStop(id: string, operation: SyncStopRequest): Promise<boolean>;
   setCurrentPath(id: string, path: string | null): Promise<void>;
   tryClaimRun(id: string, token: string, now: number, until: number): Promise<boolean>;
@@ -112,8 +113,10 @@ export class MemorySyncStore implements SyncStore {
     return run ? clone(run) : null;
   }
 
-  async listRecentRuns(limit: number) {
-    return [...this.runs.values()].sort((a, b) => b.startedAt - a.startedAt).slice(0, limit).map(clone);
+  async listRecentRuns(limit: number, syncOnly = false) {
+    return [...this.runs.values()]
+      .filter(run => !syncOnly || run.trigger !== "immediate")
+      .sort((a, b) => b.startedAt - a.startedAt).slice(0, limit).map(clone);
   }
 
   async listRuns(jobId: string, limit = 30) {
@@ -127,14 +130,24 @@ export class MemorySyncStore implements SyncStore {
   async saveRun(run: SyncRun) {
     const previous = this.runs.get(run.id);
     this.runs.set(run.id, clone({
-      ...run, stopRequested: previous?.stopRequested, currentPath: previous?.currentPath,
+      ...run, stopRequested: previous?.stopRequested, currentPath: previous?.currentPath ?? run.currentPath,
     }));
     return clone(run);
+  }
+
+  async beginImmediateCompletion(id: string) {
+    const run = this.runs.get(id);
+    if (run?.trigger !== "immediate" || run.status !== "running" || run.phase !== "transfer" || run.stopRequested) {
+      return false;
+    }
+    run.phase = "cleanup";
+    return true;
   }
 
   async requestStop(id: string, operation: SyncStopRequest) {
     const run = this.runs.get(id);
     if (!run || !["running", "queued"].includes(run.status)) return false;
+    if (run.trigger === "immediate" && (operation !== "cancel" || run.phase !== "transfer")) return false;
     run.stopRequested = operation;
     return true;
   }

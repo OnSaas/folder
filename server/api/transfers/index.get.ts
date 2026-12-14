@@ -1,5 +1,6 @@
 import { listSyncJobs, listSyncRuns } from "~~/server/sync/service";
 import { getSyncStore } from "~~/server/sync/runtime";
+import { listLegacyImmediateRuns } from "~~/server/utils/immediate-transfer";
 
 export default defineEventHandler(async () => {
   const jobs = await listSyncJobs();
@@ -7,11 +8,12 @@ export default defineEventHandler(async () => {
   const store = getSyncStore();
   const runs = store
     ? await store.listRecentRuns(100)
-    : (await Promise.all(jobs.map(job => listSyncRuns(job.id)))).flat()
+    : (await Promise.all([...jobs.map(job => listSyncRuns(job.id)), listLegacyImmediateRuns()])).flat()
         .sort((a, b) => b.startedAt - a.startedAt).slice(0, 100);
   return runs.map(run => ({
     ...run,
     name: names.get(run.jobId) || "",
-    canStop: Boolean(store) && (run.status === "running" || run.status === "queued"),
+    canStop: Boolean(store) && (run.status === "running" || run.status === "queued") &&
+      (run.trigger !== "immediate" || run.phase === "transfer"),
   }));
 });

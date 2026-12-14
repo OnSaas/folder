@@ -275,6 +275,7 @@
     "readOnlyHint": "该挂载为只读。"
   },
   "operations": {
+    "immediateFiles": "已复制 {copied}/{total} 个文件",
     "addSync": "创建同步任务",
     "transferTab": "传输",
     "sync": "同步任务",
