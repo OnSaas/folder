@@ -261,6 +261,63 @@ describe("P3 sync engine", () => {
     assert.equal(denied.calls, 1);
   });
 
+  it("pauses after the in-flight file and retries the remaining Chinese file", async () => {
+    await addFile(primary, "checkpoint-cn", "files/checkpoint/中文.txt", new Uint8Array([5]));
+    await addFile(primary, "checkpoint-en", "files/checkpoint/a.txt", new Uint8Array([1, 2]));
+    const task = job({ id: "stop-checkpoint", sourcePrefix: "checkpoint", targetStorageId: "checkpoint-dest", targetPrefix: "out" });
+    await store.saveJob(task);
+    let activeRunId = "";
+    let requestPause = true;
+    class CheckpointDriver extends MemoryDriver {
+      async put(...args: Parameters<MemoryDriver["put"]>) {
+        if (requestPause) {
+          requestPause = false;
+          assert.equal((await store.getRun(activeRunId))?.currentPath, "checkpoint/a.txt");
+          assert.equal(await store.requestStop(activeRunId, "pause"), true);
+        }
+        return super.put(...args);
+      }
+    }
+    const target = new CheckpointDriver("checkpoint-dest");
+    setDriverOverride("checkpoint-dest", target);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    activeRunId = started.run.id;
+    await scanRunStep(store, activeRunId);
+    const ids = (await store.listItems(activeRunId)).map(item => item.id);
+    // Duplicate deliveries can happen while the first worker is still writing.
+    await Promise.all([
+      handleSyncMessage({ type: "batch", runId: activeRunId, itemIds: ids }),
+      handleSyncMessage({ type: "batch", runId: activeRunId, itemIds: ids }),
+    ]);
+    const paused = await store.getRun(activeRunId);
+    assert.equal(paused?.status, "paused");
+    assert.equal(paused?.currentPath, undefined);
+    assert.equal(paused?.stats.copied, 1);
+    assert.equal(await target.head("out/中文.txt"), null);
+
+    const retried = await startSyncRun(task.id, "manual", { store, inline: true, retry: true });
+    if (retried.skipped) assert.fail("Expected a retry");
+    assert.equal(retried.run.status, "success");
+    assert.equal(retried.run.stats.copied, 1);
+    assert.ok(await target.head("out/中文.txt"));
+  });
+
+  it("cancels a queued scan before it writes, even after redelivery", async () => {
+    const target = new MemoryDriver("cancel-dest");
+    setDriverOverride("cancel-dest", target);
+    const task = job({ id: "cancel-checkpoint", sourcePrefix: "docs", targetStorageId: "cancel-dest", targetPrefix: "out" });
+    await store.saveJob(task);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    assert.ok(await store.requestStop(started.run.id, "cancel"));
+    const scan = { type: "scan" as const, runId: started.run.id };
+    await handleSyncMessage(scan);
+    await handleSyncMessage(scan);
+    assert.equal(await target.head("out/a.txt"), null);
+    assert.equal((await store.getRun(started.run.id))?.status, "cancelled");
+  });
+
   it("does not propagate deletions by default", async () => {
     await dest.put("keep/extra.bin", new Uint8Array([5]), { contentType: "text/plain" });
     const j = job({ id: "keep", sourcePrefix: "docs", targetPrefix: "keep", deletePolicy: "keep" });
@@ -613,6 +670,31 @@ describe("P3 D1 migrations", () => {
     });
     assert.equal((await d1.getSnapshot("d1-job", "a/b.txt"))?.version, "v1");
     assert.equal((await d1.listRuns("d1-job")).length, 1);
+    const applyControl = readFileSync(new URL("../../migrations/0002_sync_run_control.sql", import.meta.url), "utf8");
+    const rollbackControl = readFileSync(new URL("../../migrations/0002_sync_run_control.rollback.sql.example", import.meta.url), "utf8");
+    db.exec(applyControl);
+    const [existingRun] = await d1.listRecentRuns(1);
+    assert.ok(existingRun);
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker1", 10, 100), true);
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 11, 100), false);
+    await d1.releaseRun(existingRun.id, "worker2");
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 12, 100), false);
+    await d1.releaseRun(existingRun.id, "worker1");
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 13, 100), true);
+    await d1.setCurrentPath(existingRun.id, "a/中文.txt");
+    assert.ok(await d1.requestStop(existingRun.id, "cancel"));
+    await d1.saveRun(existingRun);
+    assert.equal((await d1.getRun(existingRun.id))?.stopRequested, "cancel");
+    assert.equal((await d1.getRun(existingRun.id))?.currentPath, "a/中文.txt");
+
+    db.exec(rollbackControl);
+    assert.equal((await d1.getRun(existingRun.id))?.stopRequested, undefined);
+    assert.equal((await d1.getJob("d1-job"))?.id, j.id);
+    assert.equal((await d1.getSnapshot("d1-job", "a/b.txt"))?.version, "v1");
+    assert.equal((await d1.getItem(item.id))?.targetPath, "b/b.txt");
+    db.exec(applyControl);
+    assert.equal((await d1.getRun(existingRun.id))?.id, existingRun.id);
+    db.close();
   });
 });
 

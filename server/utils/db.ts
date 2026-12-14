@@ -340,8 +340,9 @@ export const isParentPublic = async (
   const parentPath = path.split("/").slice(0, -1).join("/");
   if (parentPath) {
     const parent = await fileRepository.getByPath(bucketName, parentPath);
-    if (parent && parent.visibility === "public") return true;
-    if (parent && parent.visibility === "inherit") {
+    if (parent?.deletedAt) return false;
+    if (parent?.visibility === "public") return true;
+    if (parent?.visibility === "inherit") {
       return await isParentPublic(bucketName, parentPath);
     }
   }

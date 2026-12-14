@@ -7,6 +7,7 @@ import {
   clearDriverCache,
   setDriverOverride,
 } from "../storage/drivers";
+import { fileRepository } from "../repositories/file";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { keys } from "../storage/keys";
@@ -165,6 +166,50 @@ describe("S1/P1 dual-path WebDAV", () => {
       assert.equal(res.headers["Allow"], "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND");
       assert.ok(!("WWW-Authenticate" in res.headers));
     }
+  });
+
+  it("serves identical DAV content and public visibility across both aliases", async () => {
+    const folder = "公开目录";
+    const enc = encodeURIComponent(folder);
+    const files = [["index.html", "public home"], ["继承.txt", "visible"], ["私有.txt", "secret"]];
+    await dav({ method: "MKCOL", path: `/dav/${enc}` });
+    for (const [name, content] of files) {
+      const file = encodeURIComponent(name!);
+      assert.equal((await dav({ method: "PUT", path: `/webdav/${enc}/${file}`, body: content })).status, 201);
+      const short = await dav({ method: "GET", path: `/dav/${enc}/${file}` });
+      const long = await dav({ method: "GET", path: `/webdav/${enc}/${file}` });
+      assert.equal(short.status, long.status);
+      assert.equal(short.headers["Content-Type"], long.headers["Content-Type"]);
+      assert.equal(text(await readBody(short)), content);
+      assert.equal(text(await readBody(long)), content);
+    }
+    const published = await fileRepository.getByPath("files", `files/${folder}`);
+    const privateFile = await fileRepository.getByPath("files", `files/${folder}/私有.txt`);
+    assert.ok(published && privateFile);
+    await fileRepository.update({ ...published, visibility: "public" }, published);
+    await fileRepository.update({ ...privateFile, visibility: "private" }, privateFile);
+
+    Object.assign(globalThis, {
+      defineEventHandler: (handler: unknown) => handler,
+      getRouterParams: (event: { path: string }) => ({ path: event.path }),
+      setHeader: (event: { resHeaders: Record<string, string> }, key: string, value: string) => {
+        event.resHeaders[key] = value;
+      },
+    });
+    const { default: publicPage } = await import("../routes/public/[...path]");
+    const readPublic = async (path: string) => {
+      const event = makeEvent({ method: "GET", path, auth: false });
+      const response = await publicPage(event as any);
+      return new Response(response as ReadableStream).text();
+    };
+    assert.equal(await readPublic(enc), "public home");
+    assert.equal(await readPublic(`${enc}/${encodeURIComponent("继承.txt")}`), "visible");
+    await assert.rejects(() => readPublic(`${enc}/${encodeURIComponent("私有.txt")}`), { statusCode: 404 });
+
+    const index = await fileRepository.getByPath("files", `files/${folder}/index.html`);
+    assert.ok(index);
+    await fileRepository.update({ ...index, visibility: "private" }, index);
+    await assert.rejects(() => readPublic(enc), { statusCode: 404 });
   });
 
   it("rejects unauthenticated requests with 401 + WWW-Authenticate", async () => {
