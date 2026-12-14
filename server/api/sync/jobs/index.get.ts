@@ -1,5 +1,5 @@
-import { syncJobRepository } from "~~/server/repositories/sync";
+import { listSyncJobs } from "~~/server/sync/service";
 
 export default defineEventHandler(async () => {
-  return syncJobRepository.list();
+  return listSyncJobs();
 });

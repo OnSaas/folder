@@ -1,0 +1,637 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+(globalThis as any).createError = (opts: { status?: number; message?: string }) => {
+  const err = new Error(opts.message || "error") as Error & { statusCode?: number };
+  err.statusCode = opts.status;
+  return err;
+};
+
+import { MemoryKv } from "../storage/memory";
+import { setKvOverride, getJson, setJson, delKey } from "../storage/kv";
+import { MemoryDriver } from "../storage/drivers/memory";
+import type { StorageDriver } from "../storage/drivers/types";
+import { setDriverOverride, clearDriverCache } from "../storage/drivers";
+import { fileRepository } from "../repositories/file";
+import { userRepository } from "../repositories/user";
+import { bucketRepository } from "../repositories/bucket";
+import { storageRepository } from "../repositories/storage";
+import { syncJobRepository } from "../repositories/sync";
+import { keys } from "../storage/keys";
+import { SCHEMA_VERSION, type SyncJob } from "../storage/types";
+import { recordFileEvent, listPendingFileEvents } from "./file-events";
+import {
+  assertNoJobConflicts,
+  consumeFileEvents,
+  finalizeRun,
+  importLegacyJobs,
+  previewMirrorDeletes,
+  processItemBatch,
+  runSchedulerTick,
+  scanRunStep,
+  startSyncRun,
+} from "../sync/engine";
+import { MemorySyncStore } from "../sync/store";
+import { D1SyncStore } from "../sync/d1";
+import { setSyncStoreOverride } from "../sync/runtime";
+import {
+  setSyncQueueOverride,
+  type SyncQueueMessage,
+  type SyncQueueMessageLike,
+} from "../sync/queue";
+import { handleSyncMessage, handleSyncQueueBatch } from "../sync/dispatch";
+import { parseJobBody } from "./sync";
+
+const OWNER = "owner";
+
+async function seedOwner() {
+  await setJson(keys.owner(), OWNER);
+  await userRepository.create({ id: OWNER, name: "Owner", createdAt: 1 });
+  await bucketRepository.create({
+    id: "bkt",
+    name: "files",
+    userId: OWNER,
+    size: 0,
+    count: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+}
+
+async function addFile(
+  driver: StorageDriver,
+  id: string,
+  path: string,
+  bytes: Uint8Array,
+  contentType = "application/octet-stream"
+) {
+  await driver.put(path, bytes, { contentType });
+  const now = Date.now();
+  await fileRepository.create({
+    id,
+    name: path.split("/").pop() || path,
+    contentType,
+    type: "document",
+    size: bytes.byteLength,
+    path,
+    visibility: "private",
+    count: 0,
+    parentId: "root",
+    bucketName: "files",
+    userId: OWNER,
+    sharedCount: 0,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  });
+}
+
+function job(overrides: Partial<SyncJob> = {}): SyncJob {
+  const now = Date.now();
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: "job1",
+    name: "Test",
+    enabled: true,
+    sourceStorageId: "primary",
+    sourcePrefix: "",
+    targetStorageId: "dest",
+    targetPrefix: "backup",
+    mode: "incremental",
+    deletePolicy: "keep",
+    conflict: "newer",
+    includes: ["*"],
+    excludes: ["*.tmp"],
+    schedule: { kind: "manual" },
+    eventTrigger: false,
+    retries: 3,
+    mirrorDeletes: false,
+    deleteThreshold: 100,
+    deleteSource: false,
+    failedPaths: [],
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+class FailingDriver extends MemoryDriver {
+  failures: string[];
+  calls = 0;
+
+  constructor(id: string, failures: string[]) {
+    super(id);
+    this.failures = failures;
+  }
+
+  async put(path: string, body: any, opts: any) {
+    this.calls += 1;
+    const failure = this.failures[0];
+    if (failure) {
+      this.failures = this.failures.slice(1);
+      throw new Error(failure);
+    }
+    return super.put(path, body, opts);
+  }
+}
+
+class LyingDriver extends MemoryDriver {
+  async head(path: string) {
+    const meta = await super.head(path);
+    return meta ? { ...meta, size: meta.size + 1 } : null;
+  }
+}
+
+describe("P3 sync engine", () => {
+  const kv = new MemoryKv();
+  const primary = new MemoryDriver("primary");
+  const dest = new MemoryDriver("dest");
+  let store: MemorySyncStore;
+  let queueMessages: { message: SyncQueueMessage; delaySeconds?: number }[] = [];
+
+  before(async () => {
+    setKvOverride(kv);
+    clearDriverCache();
+    setDriverOverride("primary", primary);
+    setDriverOverride("dest", dest);
+    store = new MemorySyncStore();
+    setSyncStoreOverride(store);
+    setSyncQueueOverride({
+      async send(message, opts) {
+        queueMessages.push({ message, delaySeconds: opts?.delaySeconds });
+      },
+    });
+    await seedOwner();
+    await storageRepository.create({
+      schemaVersion: SCHEMA_VERSION,
+      id: "dest",
+      name: "Dest",
+      type: "s3",
+      mountPath: "dest",
+      readOnly: false,
+      enabled: true,
+      config: {},
+      secret: null,
+      status: "ok",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await addFile(primary, "f1", "files/docs/a.txt", new Uint8Array([1, 2, 3]), "text/plain");
+    await addFile(primary, "f2", "files/docs/b.tmp", new Uint8Array([9]), "text/plain");
+  });
+
+  after(() => {
+    setSyncStoreOverride(null);
+    setSyncQueueOverride(null);
+    setKvOverride(null);
+    clearDriverCache();
+  });
+
+  it("syncs across drivers and records snapshots", async () => {
+    const j = job({ id: "cross", sourcePrefix: "docs" });
+    await store.saveJob(j);
+    const result = await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.equal(result.skipped, false);
+    if (result.skipped) return;
+    assert.equal(result.run.status, "success");
+    assert.ok(await dest.head("backup/a.txt"));
+    assert.equal(await dest.head("backup/b.tmp"), null);
+    const snapshot = await store.getSnapshot(j.id, "docs/a.txt");
+    assert.ok(snapshot);
+    assert.equal(snapshot?.targetPath, "backup/a.txt");
+  });
+
+  it("handles duplicate batch delivery idempotently", async () => {
+    const j = job({ id: "dup", sourcePrefix: "docs", targetPrefix: "dup" });
+    await store.saveJob(j);
+    const started = await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.equal(started.skipped, false);
+    if (started.skipped) return;
+    const items = await store.listItems(started.run.id);
+    const ids = items.map((item) => item.id);
+    const beforeStats = (await store.getRun(started.run.id))?.stats.copied;
+    await processItemBatch(store, started.run.id, [...ids, ...ids]);
+    const after = await store.getRun(started.run.id);
+    assert.equal(after?.stats.copied, beforeStats);
+    assert.ok(await dest.head("dup/a.txt"));
+  });
+
+  it("retries 429 with backoff and then succeeds", async () => {
+    const flaky = new FailingDriver("flaky", ["429 Too Many Requests"]);
+    setDriverOverride("flaky", flaky);
+    const j = job({
+      id: "retry",
+      sourcePrefix: "docs",
+      targetStorageId: "flaky",
+      targetPrefix: "retry",
+      retries: 2,
+    });
+    await store.saveJob(j);
+    const started = await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.equal(started.skipped, false);
+    if (started.skipped) return;
+    const items = await store.listItems(started.run.id, "pending");
+    const failedItem = items.find((item) => item.attempts === 1);
+    assert.ok(failedItem, "item should have been retried");
+    assert.ok((failedItem?.nextAttemptAt ?? 0) > Date.now());
+    await processItemBatch(store, started.run.id, items.map((item) => item.id), failedItem!.nextAttemptAt!);
+    await finalizeRun(store, started.run.id);
+    assert.ok(await flaky.head("retry/a.txt"));
+    assert.equal((await store.getItem(failedItem!.id))?.status, "done");
+  });
+
+  it("pauses on expired credentials instead of hammering", async () => {
+    const denied = new FailingDriver("denied", ["401 Unauthorized"]);
+    setDriverOverride("denied", denied);
+    const j = job({
+      id: "auth",
+      sourcePrefix: "docs",
+      targetStorageId: "denied",
+      targetPrefix: "auth",
+    });
+    await store.saveJob(j);
+    const started = await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.equal(started.skipped, false);
+    if (started.skipped) return;
+    const run = await store.getRun(started.run.id);
+    assert.equal(run?.status, "paused");
+    const saved = await store.getJob(j.id);
+    assert.match(saved?.pausedReason || "", /Authentication failed/i);
+    assert.equal(denied.calls, 1);
+  });
+
+  it("does not propagate deletions by default", async () => {
+    await dest.put("keep/extra.bin", new Uint8Array([5]), { contentType: "text/plain" });
+    const j = job({ id: "keep", sourcePrefix: "docs", targetPrefix: "keep", deletePolicy: "keep" });
+    await store.saveJob(j);
+    await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.ok(await dest.head("keep/extra.bin"));
+  });
+
+  it("guards mirror deletes behind the threshold", async () => {
+    const mirror = new MemoryDriver("mirror");
+    setDriverOverride("mirror", mirror);
+    await mirror.put("guard/extra1.bin", new Uint8Array([1]), {});
+    await mirror.put("guard/extra2.bin", new Uint8Array([2]), {});
+    const j = job({
+      id: "mirror-guard",
+      sourcePrefix: "docs",
+      targetStorageId: "mirror",
+      targetPrefix: "guard",
+      deletePolicy: "mirror",
+      mirrorDeletes: true,
+      deleteThreshold: 1,
+    });
+    await store.saveJob(j);
+    const started = await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.equal(started.skipped, false);
+    if (started.skipped) return;
+    assert.ok(await mirror.head("guard/extra1.bin"));
+    assert.ok(await mirror.head("guard/extra2.bin"));
+    const run = await store.getRun(started.run.id);
+    assert.ok(run?.errors.some((err) => /threshold/i.test(err.message)));
+    assert.equal(run?.stats.deleted, 0);
+  });
+
+  it("allows mirror deletes within the threshold and previews first", async () => {
+    const mirror = new MemoryDriver("mirror2");
+    setDriverOverride("mirror2", mirror);
+    await mirror.put("ok/extra.bin", new Uint8Array([1]), {});
+    const j = job({
+      id: "mirror-ok",
+      sourcePrefix: "docs",
+      targetStorageId: "mirror2",
+      targetPrefix: "ok",
+      deletePolicy: "mirror",
+      mirrorDeletes: true,
+      deleteThreshold: 10,
+    });
+    await store.saveJob(j);
+    const preview = await previewMirrorDeletes(j.id, store);
+    assert.ok(preview.allowed);
+    assert.deepEqual(preview.candidates, ["ok/extra.bin"]);
+    await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.equal(await mirror.head("ok/extra.bin"), null);
+  });
+
+  it("verifies transfer targets before deleting the source, and only when explicit", async () => {
+    const source = new MemoryDriver("source");
+    setDriverOverride("source", source);
+    const storeRec = {
+      schemaVersion: SCHEMA_VERSION,
+      id: "source",
+      name: "Source",
+      type: "s3" as const,
+      mountPath: "source",
+      readOnly: false,
+      enabled: true,
+      config: {},
+      secret: null,
+      status: "ok" as const,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    await storageRepository.create(storeRec);
+    await source.put("incoming/file.txt", new Uint8Array([7, 7]), {});
+
+    const keep = job({
+      id: "transfer-keep",
+      sourceStorageId: "source",
+      targetStorageId: "primary",
+      sourcePrefix: "incoming",
+      targetPrefix: "imported-keep",
+      mode: "transfer",
+      deleteSource: false,
+    });
+    await store.saveJob(keep);
+    await startSyncRun(keep.id, "manual", { store, inline: true });
+    assert.ok(await source.head("incoming/file.txt"));
+    assert.ok(await primary.head("files/imported-keep/file.txt"));
+
+    const move = job({
+      id: "transfer-move",
+      sourceStorageId: "source",
+      targetStorageId: "primary",
+      sourcePrefix: "incoming",
+      targetPrefix: "imported-move",
+      mode: "transfer",
+      deleteSource: true,
+    });
+    await store.saveJob(move);
+    await startSyncRun(move.id, "manual", { store, inline: true });
+    assert.equal(await source.head("incoming/file.txt"), null);
+    assert.ok(await primary.head("files/imported-move/file.txt"));
+  });
+
+  it("keeps the source when the transfer target fails verification", async () => {
+    const source = new MemoryDriver("source2");
+    const liar = new LyingDriver("liar");
+    setDriverOverride("source2", source);
+    setDriverOverride("liar", liar);
+    await storageRepository.create({
+      schemaVersion: SCHEMA_VERSION,
+      id: "source2",
+      name: "Source2",
+      type: "s3",
+      mountPath: "source2",
+      readOnly: false,
+      enabled: true,
+      config: {},
+      secret: null,
+      status: "ok",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await source.put("move/file.bin", new Uint8Array([1, 2]), {});
+    const j = job({
+      id: "transfer-unverified",
+      sourceStorageId: "source2",
+      targetStorageId: "liar",
+      sourcePrefix: "move",
+      targetPrefix: "moved",
+      mode: "transfer",
+      deleteSource: true,
+    });
+    await store.saveJob(j);
+    await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.ok(await source.head("move/file.bin"));
+  });
+
+  it("resumes from persisted checkpoints without re-copying", async () => {
+    const j = job({ id: "resume", sourcePrefix: "docs", targetPrefix: "resume" });
+    await store.saveJob(j);
+    const started = await startSyncRun(j.id, "manual", { store, inline: true });
+    assert.equal(started.skipped, false);
+    if (started.skipped) return;
+    const items = await store.listItems(started.run.id);
+    // Simulate a worker restart: the run row and item checkpoints are durable.
+    const persisted = await store.getRun(started.run.id);
+    assert.equal(persisted?.status, "success");
+    assert.ok((await store.listSnapshots(j.id)).length >= 1);
+    await processItemBatch(store, started.run.id, items.map((item) => item.id));
+    const stats = (await store.getRun(started.run.id))?.stats;
+    assert.equal(stats?.copied, 1);
+  });
+
+  it("debounces repeated file events and starts one run", async () => {
+    const j = job({
+      id: "events",
+      sourcePrefix: "watched",
+      targetPrefix: "watched-out",
+      eventTrigger: true,
+    });
+    await store.saveJob(j);
+    await setJson(keys.fileEvents(), []);
+    for (const version of ["v1", "v2", "v3"]) {
+      await recordFileEvent({
+        op: "put",
+        source: "web:api",
+        bucketName: "files",
+        path: "files/watched/a.txt",
+        version,
+      });
+    }
+    const result = await consumeFileEvents(store, Date.now() + 20_000);
+    assert.equal(result.merged, 2);
+    assert.equal(result.started.length, 1);
+    assert.equal((await store.listRuns(j.id)).length, 1);
+    assert.equal((await listPendingFileEvents()).length, 0);
+  });
+
+  it("does not schedule a tick when no jobs are enabled", async () => {
+    await delKey(keys.syncScheduler());
+    const empty = new MemorySyncStore();
+    queueMessages = [];
+    await runSchedulerTick({ store: empty, now: Date.now() });
+    assert.equal(queueMessages.filter((m) => m.message.type === "tick").length, 0);
+  });
+
+  it("backs off tick retries after consecutive failures", async () => {
+    await delKey(keys.syncScheduler());
+    await store.saveJob(job({ id: "healthy", enabled: true, schedule: { kind: "interval", everyMinutes: 60 } }));
+    const broken = Object.create(store) as MemorySyncStore;
+    (broken as any).listDueJobs = async () => {
+      throw new Error("429 rate limited");
+    };
+    queueMessages = [];
+    await assert.rejects(() => runSchedulerTick({ store: broken, now: Date.now() }));
+    const tick = queueMessages.find((m) => m.message.type === "tick");
+    assert.ok(tick);
+    assert.ok((tick?.delaySeconds ?? 0) >= 600);
+    const state = await getJson<{ failures: number }>(keys.syncScheduler());
+    assert.equal(state?.failures, 1);
+  });
+
+  it("imports legacy KV jobs with ids and paths preserved", async () => {
+    await delKey(keys.syncD1Imported());
+    const legacyStore = new MemorySyncStore();
+    const legacy = await syncJobRepository.save(
+      job({
+        id: "legacy-1",
+        name: "Legacy",
+        sourcePrefix: "old/docs",
+        targetPrefix: "old-backup",
+        deletePolicy: "mirror",
+        mirrorDeletes: true,
+      })
+    );
+    const first = await importLegacyJobs(legacyStore);
+    assert.equal(first.imported, 1);
+    const imported = await legacyStore.getJob("legacy-1");
+    assert.equal(imported?.id, legacy.id);
+    assert.equal(imported?.sourcePrefix, "old/docs");
+    assert.equal(imported?.targetPrefix, "old-backup");
+    const second = await importLegacyJobs(legacyStore);
+    assert.equal(second.imported, 0);
+    assert.equal((await legacyStore.listJobs()).length, 1);
+  });
+
+  it("executes through queued scan/batch messages and tolerates redelivery", async () => {
+    const qdest = new MemoryDriver("qdest");
+    setDriverOverride("qdest", qdest);
+    const j = job({ id: "queued", sourcePrefix: "docs", targetStorageId: "qdest", targetPrefix: "q" });
+    await store.saveJob(j);
+    queueMessages = [];
+    const started = await startSyncRun(j.id, "manual", { store, inline: false });
+    assert.equal(started.skipped, false);
+    if (started.skipped) return;
+    // Redeliver the scan message once to simulate at-least-once delivery.
+    queueMessages.push({ ...queueMessages[0]! });
+    for (let i = 0; i < 20 && queueMessages.length; i++) {
+      const next = queueMessages.shift()!;
+      await handleSyncMessage(next.message);
+    }
+    assert.ok(await qdest.head("q/a.txt"));
+    const run = await store.getRun(started.run.id);
+    assert.equal(run?.status, "success");
+    assert.equal(run?.stats.copied, 1);
+  });
+
+  it("rejects self-loops and reverse-write job conflicts", () => {
+    assert.throws(() => parseJobBody({ targetStorageId: "primary" }));
+    assert.throws(() => parseJobBody({ sourceStorageId: "dest", targetStorageId: "dest" }));
+    assert.throws(() =>
+      parseJobBody({ targetStorageId: "dest", deletePolicy: "mirror", mirrorDeletes: false })
+    );
+    const base = job({ id: "a", sourceStorageId: "s1", targetStorageId: "s2", sourcePrefix: "x", targetPrefix: "y" });
+    const clash = job({ id: "b", sourceStorageId: "s1", targetStorageId: "s2", targetPrefix: "y" });
+    assert.throws(() => assertNoJobConflicts(base, [clash]));
+    const reverse = job({ id: "c", sourceStorageId: "s2", targetStorageId: "s1", sourcePrefix: "y", targetPrefix: "x" });
+    assert.throws(() => assertNoJobConflicts(base, [reverse]));
+  });
+});
+
+describe("P3 D1 migrations", () => {
+  it("applies the migration and round-trips jobs, locks, items and snapshots", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    const sql = readFileSync(new URL("../../migrations/0001_sync.sql", import.meta.url), "utf8");
+    db.exec(sql);
+
+    const adapter = {
+      prepare(query: string) {
+        const stmt = db.prepare(query);
+        let bound: unknown[] = [];
+        const api = {
+          bind(...values: unknown[]) {
+            bound = values;
+            return api;
+          },
+          async all() {
+            return { results: stmt.all(...bound as any[]) as Record<string, unknown>[], success: true };
+          },
+          async first() {
+            return (stmt.get(...bound as any[]) as Record<string, unknown>) || null;
+          },
+          async run() {
+            const result = stmt.run(...bound as any[]);
+            return { success: true, meta: { changes: Number(result.changes) } };
+          },
+        };
+        return api;
+      },
+      async exec(query: string) {
+        db.exec(query);
+      },
+    };
+    const d1 = new D1SyncStore(adapter as any);
+    const j = job({ id: "d1-job", nextRunAt: 1000, schedule: { kind: "interval", everyMinutes: 60 } });
+    await d1.saveJob(j);
+    const loaded = await d1.getJob("d1-job");
+    assert.equal(loaded?.id, "d1-job");
+    assert.deepEqual(loaded?.includes, ["*"]);
+    assert.equal((await d1.listDueJobs(2000)).length, 1);
+    assert.equal(await d1.tryLockJob("d1-job", 5000, 3000), true);
+    assert.equal(await d1.tryLockJob("d1-job", 6000, 3000), false);
+    assert.equal((await d1.listJobs()).length, 1);
+
+    const run = {
+      schemaVersion: SCHEMA_VERSION,
+      id: "d1-run",
+      jobId: "d1-job",
+      trigger: "manual" as const,
+      mode: "incremental" as const,
+      status: "running" as const,
+      phase: "scan" as const,
+      startedAt: 1,
+      leaseUntil: 2,
+      stats: { scanned: 1, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 },
+      errors: [],
+    };
+    await d1.saveRun(run);
+    assert.equal((await d1.getRun("d1-run"))?.status, "running");
+
+    const item = {
+      id: "d1-item",
+      runId: "d1-run",
+      jobId: "d1-job",
+      sourcePath: "a/b.txt",
+      targetPath: "b/b.txt",
+      op: "put" as const,
+      status: "pending" as const,
+      size: 3,
+      sourceVersion: "v1",
+      attempts: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    await d1.upsertItems([item]);
+    await d1.updateItem({ ...item, status: "done", updatedAt: 2 });
+    await d1.upsertItems([{ ...item, targetPath: "changed", updatedAt: 3 }]);
+    const stored = await d1.getItem("d1-item");
+    assert.equal(stored?.status, "done");
+    assert.equal(stored?.targetPath, "b/b.txt");
+
+    await d1.saveSnapshot({
+      jobId: "d1-job",
+      sourcePath: "a/b.txt",
+      targetPath: "b/b.txt",
+      version: "v1",
+      size: 3,
+      syncedAt: 4,
+    });
+    assert.equal((await d1.getSnapshot("d1-job", "a/b.txt"))?.version, "v1");
+    assert.equal((await d1.listRuns("d1-job")).length, 1);
+  });
+});
+
+describe("P3 queue consumer", () => {
+  it("acks successful messages and retries failures", async () => {
+    const acks: string[] = [];
+    const retries: string[] = [];
+    const message = (id: string, body: unknown): SyncQueueMessageLike => ({
+      id,
+      attempts: 0,
+      body,
+      ack: () => acks.push(id),
+      retry: () => retries.push(id),
+    });
+    const result = await handleSyncQueueBatch({
+      messages: [message("bad", { type: "unknown" })],
+    });
+    assert.equal(result.retried, 1);
+    assert.deepEqual(retries, ["bad"]);
+    assert.deepEqual(acks, []);
+  });
+});

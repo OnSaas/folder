@@ -15,6 +15,30 @@ export function isExcluded(path: string, name: string, excludes: string[]) {
   });
 }
 
+export function isIncluded(path: string, name: string, includes?: string[]) {
+  if (!includes || includes.length === 0) return true;
+  return includes.some((raw) => {
+    const pattern = String(raw || "").trim();
+    if (!pattern) return false;
+    const re = globToRegExp(pattern);
+    return re.test(name) || re.test(path) || re.test(path.split("/").pop() || "");
+  });
+}
+
+export type CopySourceMeta = { size: number; updatedAt: number; etag?: string };
+
+export function shouldCopy(
+  conflict: "overwrite" | "skip" | "newer",
+  source: CopySourceMeta,
+  dest: { size: number; updatedAt: number; etag?: string } | null
+) {
+  if (!dest) return true;
+  if (conflict === "overwrite") return true;
+  if (conflict === "skip") return false;
+  if (source.etag && dest.etag && source.etag === dest.etag) return false;
+  return source.updatedAt > dest.updatedAt;
+}
+
 function fieldMatches(field: string, value: number) {
   if (field === "*") return true;
   return field.split(",").some((part) => {

@@ -1,7 +1,7 @@
-import { syncJobRepository, syncRunRepository } from "~~/server/repositories/sync";
+import { listSyncJobs, listSyncRuns } from "~~/server/sync/service";
 
 export default defineEventHandler(async () => {
-  const jobs = await syncJobRepository.list();
+  const jobs = await listSyncJobs();
   let failed = 0;
   let running = 0;
   let enabled = 0;
@@ -10,11 +10,8 @@ export default defineEventHandler(async () => {
     if (job.enabled) enabled += 1;
     if (job.failedPaths.length) failed += 1;
     if (job.nextRunAt && (!nextRunAt || job.nextRunAt < nextRunAt)) nextRunAt = job.nextRunAt;
-    const runs = await syncRunRepository.list(job.id);
-    for (const run of runs) {
-      if (run.status === "running" || run.status === "queued") running += 1;
-      break;
-    }
+    const runs = await listSyncRuns(job.id);
+    if (runs.some((run) => run.status === "running" || run.status === "queued")) running += 1;
   }
   return { total: jobs.length, enabled, failed, running, nextRunAt };
 });

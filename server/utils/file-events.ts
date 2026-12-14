@@ -41,6 +41,29 @@ export function fileEventIdempotencyKey(input: {
   return `${input.op}:${input.bucketName}:${input.path}:${input.version}`;
 }
 
+type FileEventListener = (event: FileEvent) => void | Promise<void>;
+
+const fileEventListeners = new Set<FileEventListener>();
+
+/**
+ * Register a best-effort observer for newly persisted file events. Listening
+ * must never make a successful write fail, so listener errors are swallowed.
+ */
+export function onFileEvent(listener: FileEventListener) {
+  fileEventListeners.add(listener);
+  return () => fileEventListeners.delete(listener);
+}
+
+async function notifyFileEvent(event: FileEvent) {
+  for (const listener of fileEventListeners) {
+    try {
+      await listener(event);
+    } catch {
+      // Observers are advisory; the event itself is already persisted.
+    }
+  }
+}
+
 /**
  * Persist a file change event after a successful write.
  * `version` must identify the concrete stored state (e.g. `fileId:updatedAt`
@@ -103,6 +126,7 @@ export async function recordFileEvent(input: {
     all = [...all, ...kept];
   }
   await setJson(keys.fileEvents(), all);
+  await notifyFileEvent(event);
   return event;
 }
 
