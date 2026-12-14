@@ -303,6 +303,39 @@ describe("P3 sync engine", () => {
     assert.ok(await target.head("out/中文.txt"));
   });
 
+  it("surfaces queued destination failure and expired credentials, then retries safely", async () => {
+    const failures = [
+      { status: "failed", message: "503 target unavailable" },
+      { status: "paused", message: "401 credentials expired" },
+    ];
+    for (const failure of failures) {
+      const storageId = `queued-${failure.status}`;
+      const driver = new FailingDriver(storageId, [failure.message]);
+      setDriverOverride(storageId, driver);
+      const task = job({ id: storageId, sourcePrefix: "docs", targetStorageId: storageId, targetPrefix: "out", retries: 0 });
+      await store.saveJob(task);
+      const started = await startSyncRun(task.id, "manual", { store, inline: false });
+      if (started.skipped) assert.fail("Expected a run");
+      const runId = started.run.id;
+      await handleSyncMessage({ type: "scan", runId });
+      const ids = (await store.listItems(runId, "pending")).map(item => item.id);
+      assert.equal(ids.length, 1);
+      const message = { type: "batch" as const, runId, itemIds: ids };
+      await handleSyncMessage(message);
+      await handleSyncMessage(message);
+      const failed = await store.getRun(runId);
+      assert.equal(failed?.status, failure.status);
+      assert.ok(failed?.errors.some(error => error.message.includes(failure.message)));
+      assert.equal(driver.calls, 1);
+      assert.ok(await primary.head("files/docs/a.txt"));
+
+      const retry = await startSyncRun(task.id, "manual", { store, inline: true, retry: true });
+      if (retry.skipped) assert.fail("Expected a retry");
+      assert.equal(retry.run.status, "success");
+      assert.ok(await driver.head("out/a.txt"));
+    }
+  });
+
   it("cancels a queued scan before it writes, even after redelivery", async () => {
     const target = new MemoryDriver("cancel-dest");
     setDriverOverride("cancel-dest", target);
