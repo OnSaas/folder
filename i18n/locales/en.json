@@ -34,6 +34,7 @@
   },
   "header": {
     "openSidebar": "Open Sidebar",
+    "closeSidebar": "Close Sidebar",
     "search": "Search"
   },
   "language": {

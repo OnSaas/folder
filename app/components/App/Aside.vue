@@ -56,6 +56,7 @@ const groups = computed(() => [
 
 <template>
   <div
+    id="app-aside"
     :class="[
       'border-r border-neutral-100 dark:border-neutral-700/50 h-screen px-4 pt-24 pb-12 fixed top-0 bottom-0 left-0 z-8 bg-white dark:bg-neutral-950 overflow-y-auto transition-all duration-200 ease-in-out w-60',
       aside ? 'translate-x-0' : '-translate-x-full',

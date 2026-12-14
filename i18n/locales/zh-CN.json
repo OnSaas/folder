@@ -34,6 +34,7 @@
   },
   "header": {
     "openSidebar": "打开侧栏",
+    "closeSidebar": "收起侧栏",
     "search": "搜索"
   },
   "language": {

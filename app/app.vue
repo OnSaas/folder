@@ -2,6 +2,11 @@
 const { locale, setLocale } = useI18n();
 const { user } = useUserSession();
 
+useHead({
+  titleTemplate: (title) =>
+    !title || title === "Folder" ? "Folder" : `${title} · Folder`,
+});
+
 const mapBrowser = (lang?: string) => {
   if (!lang) return null;
   const lower = lang.toLowerCase();

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useClipboard } from "@vueuse/core";
+
 const { t } = useI18n();
 const route = useRoute();
 useSeoMeta({ title: t("settings.title") });

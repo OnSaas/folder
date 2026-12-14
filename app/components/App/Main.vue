@@ -1,9 +1,13 @@
 <script setup lang="ts">
-defineProps<{
+const props = defineProps<{
   title?: string;
   crumbs?: { label: string; to: string }[];
   badge?: string;
 }>();
+
+useHead({
+  title: computed(() => props.title || "Folder"),
+});
 </script>
 <template>
   <div class="flex flex-col gap-6 pb-48">
