@@ -52,7 +52,7 @@ defineShortcuts({
       <AppAside ref="asideRef" />
       <div
         :class="[
-          'py-24 grow transition-all duration-200 ease-in-out',
+          'py-24 grow min-w-0 transition-all duration-200 ease-in-out',
           aside ? 'sm:ml-60' : 'ml-0',
         ]"
       >

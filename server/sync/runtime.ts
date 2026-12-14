@@ -1,6 +1,5 @@
 import type { SyncStore } from "./store";
 import { D1SyncStore, type D1Database } from "./d1";
-import { MemorySyncStore } from "./store";
 
 export function cloudflareEnv(): Record<string, unknown> | null {
   const env = (globalThis as { __env__?: Record<string, unknown> }).__env__;
@@ -36,8 +35,4 @@ export function requireSyncStore(): SyncStore {
     throw err;
   }
   return store;
-}
-
-export function isMemoryStore(store: SyncStore): boolean {
-  return store instanceof MemorySyncStore;
 }

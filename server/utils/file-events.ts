@@ -19,6 +19,7 @@ export type FileEvent = {
   idempotencyKey: string;
   op: FileEventOp;
   source: string;
+  storageName?: string;
   bucketName: string;
   path: string;
   previousPath?: string | null;
@@ -73,9 +74,11 @@ async function notifyFileEvent(event: FileEvent) {
 export async function recordFileEvent(input: {
   op: FileEventOp;
   source: string;
+  storageName?: string;
   bucketName: string;
   path: string;
   version: string | number;
+  activityOnly?: boolean;
   previousPath?: string | null;
   fileId?: string | null;
   size?: number | null;
@@ -96,6 +99,7 @@ export async function recordFileEvent(input: {
     idempotencyKey,
     op: input.op,
     source: input.source,
+    storageName: input.storageName,
     bucketName: input.bucketName,
     path: input.path,
     previousPath: input.previousPath ?? null,
@@ -103,7 +107,7 @@ export async function recordFileEvent(input: {
     size: input.size ?? null,
     userId: input.userId ?? null,
     createdAt: Date.now(),
-    status: "pending",
+    status: input.activityOnly ? "processed" : "pending",
     attempts: 0,
   };
   await setJson(keys.fileEvent(event.id), event);
@@ -126,7 +130,7 @@ export async function recordFileEvent(input: {
     all = [...all, ...kept];
   }
   await setJson(keys.fileEvents(), all);
-  await notifyFileEvent(event);
+  if (!input.activityOnly) await notifyFileEvent(event);
   return event;
 }
 
@@ -142,11 +146,14 @@ async function fetchEvents(ids: string[]): Promise<FileEvent[]> {
 export async function listFileEvents(opts?: {
   status?: FileEventStatus;
   limit?: number;
+  newestFirst?: boolean;
 }): Promise<FileEvent[]> {
   const ids = await getList(keys.fileEvents());
-  const events = (await fetchEvents(ids))
+  const selected = opts?.newestFirst && !opts.status && opts.limit ? ids.slice(0, opts.limit) : ids;
+  const events = (await fetchEvents(selected))
     .filter((event) => !opts?.status || event.status === opts.status)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (opts?.newestFirst) events.reverse();
   return opts?.limit ? events.slice(0, opts.limit) : events;
 }
 

@@ -1,17 +1,24 @@
 <script setup lang="ts">
+import type { SyncJob, SyncRun } from "~~/server/storage/types";
+
 const { t } = useI18n();
+const route = useRoute();
 const toast = useToast();
 const { data: jobs, refresh } = await useFetch("/api/sync/jobs");
+type JobRow = NonNullable<typeof jobs.value>[number];
 const { data: storages } = await useFetch("/api/storages");
-const targets = computed(() =>
-  (storages.value || []).filter((item: any) => item.id !== "primary")
-);
-const browserTz = import.meta.client
-  ? Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-  : "UTC";
-
-const editing = ref({
-  name: "Backup",
+const props = defineProps<{ settings?: boolean }>();
+const formOpen = ref(false);
+const historyOpen = ref(false);
+const deleteOpen = ref(false);
+const editingId = ref("");
+const historyJob = ref<SyncJob>();
+const deleting = ref<SyncJob>();
+const runs = ref<SyncRun[]>([]);
+const busy = ref(false);
+const defaults = () => ({
+  name: "",
+  sourceStorageId: "primary",
   sourcePrefix: "",
   targetStorageId: "",
   targetPrefix: "",
@@ -22,165 +29,219 @@ const editing = ref({
   scheduleKind: "manual",
   everyMinutes: 60,
   cronExpr: "0 3 * * *",
-  tz: browserTz,
+  tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
 });
-const saving = ref(false);
-const running = ref("");
-const history = ref<Record<string, any[]>>({});
-const openHistory = ref("");
-
-watch(
-  targets,
-  (list) => {
-    if (!editing.value.targetStorageId && list[0]) editing.value.targetStorageId = list[0].id;
-  },
-  { immediate: true }
-);
-
-const describeSchedule = (job: any) => {
-  if (job.schedule.kind === "manual") return t("settings.syncManual");
-  if (job.schedule.kind === "interval") {
-    return `${t("settings.syncEveryMinutes")}: ${job.schedule.everyMinutes}`;
-  }
-  return `${job.schedule.expr} (${job.schedule.tz || "UTC"})`;
+const editing = ref(defaults());
+const modes: Record<string, string> = {
+  incremental: "settings.syncIncremental", full: "settings.syncFull", transfer: "operations.transferMode",
 };
-
-const loadHistory = async (id: string) => {
-  if (openHistory.value === id) {
-    openHistory.value = "";
-    return;
-  }
-  openHistory.value = id;
-  try {
-    history.value[id] = await $fetch(`/api/sync/jobs/${id}/runs`);
-  } catch {
-    history.value[id] = [];
-  }
+const visibleJobs = computed(() => (jobs.value || []).filter(job =>
+  !props.settings || ((job.sourceStorageId || "primary") === "primary" && job.mode !== "transfer")
+));
+let poll: ReturnType<typeof setInterval>;
+onMounted(() => { poll = setInterval(() => { if (!document.hidden && !busy.value) void refresh(); }, 5000); });
+onBeforeUnmount(() => clearInterval(poll));
+const choices = computed(() => (storages.value || []).map(item => ({ label: item.name, value: item.id })));
+const targets = computed(() => choices.value.filter(item =>
+  item.value !== "primary" && item.value !== editing.value.sourceStorageId &&
+  storages.value?.some(storage => storage.id === item.value && !storage.readOnly && storage.enabled)
+));
+const storagePath = (id: string, path: string) => {
+  const name = choices.value.find(item => item.value === id)?.label || t("operations.missingStorage");
+  return `${name} · /${path}`;
 };
+const formatWhen = (value?: number) => value ? new Date(value).toLocaleString() : "—";
 
-const save = async () => {
-  saving.value = true;
+function openForm(job?: SyncJob) {
+  editingId.value = job?.id || "";
+  const form = defaults();
+  if (job) {
+    Object.assign(form, {
+      name: job.name, sourceStorageId: job.sourceStorageId || "primary",
+      sourcePrefix: job.sourcePrefix, targetStorageId: job.targetStorageId, targetPrefix: job.targetPrefix,
+      mode: job.mode, deletePolicy: job.deletePolicy, conflict: job.conflict,
+      excludes: job.excludes.join(", "), scheduleKind: job.schedule.kind,
+    });
+    if (job.schedule.kind === "interval") form.everyMinutes = job.schedule.everyMinutes;
+    if (job.schedule.kind === "cron") {
+      form.cronExpr = job.schedule.expr;
+      form.tz = job.schedule.tz || "UTC";
+    }
+  } else {
+    if (typeof route.query.source === "string" && choices.value.some(item => item.value === route.query.source)) {
+      form.sourceStorageId = route.query.source;
+    }
+    if (typeof route.query.path === "string") form.sourcePrefix = route.query.path;
+  }
+  editing.value = form;
+  formOpen.value = true;
+}
+
+watch(() => [route.query.create, route.query.source, route.query.path], () => {
+  if (!props.settings && route.query.create === "1") openForm();
+});
+onMounted(() => {
+  if (!props.settings && route.query.create === "1") openForm();
+});
+
+async function action(work: () => Promise<void>) {
+  if (busy.value) return;
+  busy.value = true;
   try {
-    const schedule =
-      editing.value.scheduleKind === "interval"
-        ? { kind: "interval", everyMinutes: Number(editing.value.everyMinutes) || 60 }
-        : editing.value.scheduleKind === "cron"
-          ? { kind: "cron", expr: editing.value.cronExpr, tz: editing.value.tz || "UTC" }
-          : { kind: "manual" };
-    await $fetch("/api/sync/jobs", {
-      method: "POST",
+    await work();
+    await refresh();
+  } catch (error: any) {
+    toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });
+  } finally {
+    busy.value = false;
+  }
+}
+
+function save() {
+  const form = editing.value;
+  const schedule = form.scheduleKind === "interval"
+    ? { kind: "interval", everyMinutes: Number(form.everyMinutes) }
+    : form.scheduleKind === "cron" ? { kind: "cron", expr: form.cronExpr, tz: form.tz } : { kind: "manual" };
+  return action(async () => {
+    await $fetch(editingId.value ? `/api/sync/jobs/${editingId.value}` : "/api/sync/jobs", {
+      method: editingId.value ? "PUT" : "POST",
       body: {
-        name: editing.value.name,
-        sourcePrefix: editing.value.sourcePrefix,
-        targetStorageId: editing.value.targetStorageId,
-        targetPrefix: editing.value.targetPrefix,
-        mode: editing.value.mode,
-        deletePolicy: editing.value.deletePolicy,
-        conflict: editing.value.conflict,
-        excludes: editing.value.excludes.split(",").map((item) => item.trim()).filter(Boolean),
-        schedule,
+        ...form, schedule,
+        mirrorDeletes: form.deletePolicy !== "keep",
+        excludes: form.excludes.split(",").map(item => item.trim()).filter(Boolean),
       },
     });
-    toast.add({ title: t("common.success"), color: "success" });
-    await refresh();
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
-  } finally {
-    saving.value = false;
-  }
-};
+    formOpen.value = false;
+  });
+}
 
-const run = async (id: string) => {
-  running.value = id;
-  try {
-    await $fetch(`/api/sync/jobs/${id}/run`, { method: "POST" });
-    toast.add({ title: t("settings.syncRan"), color: "success" });
-    await refresh();
-    if (openHistory.value === id) await loadHistory(id);
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
-  } finally {
-    running.value = "";
-  }
-};
+async function loadHistory(job: SyncJob) {
+  runs.value = await $fetch(`/api/sync/jobs/${job.id}/runs`);
+}
 
-const remove = async (id: string) => {
-  await $fetch(`/api/sync/jobs/${id}`, { method: "DELETE" });
-  await refresh();
-};
+function run(job: SyncJob, retry = false) {
+  return action(async () => {
+    const result = await $fetch(`/api/sync/jobs/${job.id}/run`, { method: "POST", body: { retry } });
+    toast.add({ title: t(result.skipped ? "operations.runSkipped" : "settings.syncRan") });
+    if (historyOpen.value) await loadHistory(job);
+  });
+}
 
-const formatWhen = (value?: number) =>
-  value ? new Date(value).toLocaleString() : "—";
+function actions(job: JobRow) {
+  return [
+    { label: t("settings.syncRun"), disabled: busy.value || !job.enabled || !!job.pausedReason || isRunning(job), onSelect: () => run(job) },
+    { label: t("operations.edit"), onSelect: () => openForm(job) },
+    {
+      label: t(job.enabled ? "operations.disable" : "operations.enable"),
+      onSelect: () => action(async () => {
+        await $fetch(`/api/sync/jobs/${job.id}`, { method: "PUT", body: { enabled: !job.enabled } });
+      }),
+    },
+    { label: t("settings.syncHistory"), onSelect: () => action(async () => {
+      await loadHistory(job);
+      historyJob.value = job;
+      historyOpen.value = true;
+    }) },
+    { label: t("common.delete"), onSelect: () => { deleting.value = job; deleteOpen.value = true; } },
+  ];
+}
+
+function remove() {
+  return action(async () => {
+    await $fetch(`/api/sync/jobs/${deleting.value?.id}`, { method: "DELETE" });
+    deleteOpen.value = false;
+  });
+}
+
+const isRunning = (job: JobRow) => job.runStatus === "running" || job.runStatus === "queued";
+
+function status(job: JobRow) {
+  if (job.pausedReason) return t("operations.status.paused");
+  if (!job.enabled) return t("operations.disabled");
+  return t(job.runStatus ? `operations.status.${job.runStatus}` : job.failedPaths?.length ? "operations.status.failed" : "operations.enabled");
+}
 </script>
+
 <template>
-  <div class="flex flex-col gap-4">
-    <h3 class="text-lg font-light">{{ t("settings.sync") }}</h3>
-    <p class="text-sm opacity-70">{{ t("settings.syncHint") }}</p>
-    <div
-      v-for="job in jobs || []"
-      :key="job.id"
-      class="border border-neutral-200 dark:border-neutral-700 p-3 flex flex-col gap-2"
-    >
-      <div class="flex items-center justify-between gap-2">
+  <div class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 v-if="settings" class="text-lg font-medium">{{ t("settings.sectionSync") }}</h3>
+      <UButton icon="lucide:plus" @click="openForm()">{{ t(settings ? "settings.syncAdd" : "operations.addSync") }}</UButton>
+    </div>
+
+    <p v-if="!visibleJobs.length" class="text-sm text-muted">{{ t("operations.noJobs") }}</p>
+    <ul v-else class="divide-y divide-default rounded-md border border-default">
+      <li v-for="job in visibleJobs" :key="job.id"
+        class="grid h-16 grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:px-4">
         <div class="min-w-0">
-          <p class="font-medium truncate">{{ job.name }}</p>
-          <p class="text-xs font-mono opacity-70">
-            {{ job.sourcePrefix || "/" }} → {{ job.targetStorageId }}/{{ job.targetPrefix || "" }}
+          <div class="flex min-w-0 items-center gap-2">
+            <UTooltip :text="status(job)">
+              <span tabindex="0" role="img" :aria-label="status(job)" class="size-2 shrink-0 rounded-full"
+                :class="isRunning(job) ? 'bg-primary' : job.pausedReason || job.failedPaths?.length || job.runStatus === 'failed' || job.runStatus === 'partial' ? 'bg-error' : job.enabled ? 'bg-success' : 'bg-neutral-400'" />
+            </UTooltip>
+            <span class="truncate text-sm font-medium" :title="job.name">{{ job.name }}</span>
+          </div>
+          <p class="truncate text-xs text-muted"
+            :title="`${storagePath(job.sourceStorageId || 'primary', job.sourcePrefix)} → ${storagePath(job.targetStorageId, job.targetPrefix)}`">
+            {{ storagePath(job.sourceStorageId || "primary", job.sourcePrefix) }} → {{ storagePath(job.targetStorageId, job.targetPrefix) }}
           </p>
         </div>
-        <UBadge
-          v-if="job.failedPaths?.length"
-          size="xs"
-          color="error"
-          variant="solid"
-        >
-          {{ job.failedPaths.length }}
-        </UBadge>
-      </div>
-      <p class="text-xs opacity-70">{{ describeSchedule(job) }}</p>
-      <p class="text-xs opacity-60">{{ t("settings.syncNext") }}: {{ formatWhen(job.nextRunAt) }}</p>
-      <div class="flex flex-wrap gap-2">
-        <UButton size="xs" variant="outline" :loading="running === job.id" @click="run(job.id)">
-          {{ t("settings.syncRun") }}
-        </UButton>
-        <UButton size="xs" variant="ghost" @click="loadHistory(job.id)">
-          {{ t("settings.syncHistory") }}
-        </UButton>
-        <UButton size="xs" color="error" variant="ghost" @click="remove(job.id)">
-          {{ t("common.delete") }}
-        </UButton>
-      </div>
-      <div v-if="openHistory === job.id" class="flex flex-col gap-1 border-t border-neutral-200 dark:border-neutral-700 pt-2">
-        <p v-if="!history[job.id]?.length" class="text-xs opacity-60">{{ t("settings.syncNoRuns") }}</p>
-        <div
-          v-for="entry in history[job.id] || []"
-          :key="entry.id"
-          class="text-xs flex flex-wrap gap-x-3 opacity-80"
-        >
-          <span>{{ formatWhen(entry.startedAt) }}</span>
-          <span>{{ entry.status }}</span>
-          <span>{{ t("settings.syncStats", { copied: entry.stats.copied, skipped: entry.stats.skipped, failed: entry.stats.failed }) }}</span>
+        <div class="min-w-0 text-xs text-muted">
+          <p class="truncate">{{ t(modes[job.mode]) }}</p>
+          <p class="truncate" :title="formatWhen(job.lastRunAt)">{{ formatWhen(job.lastRunAt) }}</p>
         </div>
-      </div>
-    </div>
-    <div class="flex flex-col gap-2">
-      <p class="font-medium">{{ t("settings.syncAdd") }}</p>
-      <UInput v-model="editing.name" :placeholder="t('settings.syncName')" />
-      <UInput v-model="editing.sourcePrefix" :placeholder="t('settings.syncSource')" />
+        <UDropdownMenu :items="actions(job)">
+          <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+        </UDropdownMenu>
+      </li>
+    </ul>
+
+    <UModal v-model:open="deleteOpen" :title="t('common.delete')" :description="deleting?.name">
+      <template #footer><UButton color="error" :loading="busy" @click="remove">{{ t("common.delete") }}</UButton></template>
+    </UModal>
+    <UModal v-model:open="historyOpen" :title="t('settings.syncHistory')" :description="historyJob?.name">
+      <template #body>
+        <p v-if="!runs.length" class="text-sm text-muted">{{ t("settings.syncNoRuns") }}</p>
+        <ul v-else class="divide-y divide-default">
+          <li v-for="entry in runs" :key="entry.id" class="space-y-1 py-3 text-sm">
+            <div class="flex flex-wrap justify-between gap-x-2">
+              <span>{{ formatWhen(entry.startedAt) }} · {{ t(`operations.status.${entry.status}`) }}</span>
+              <UButton v-if="historyJob && historyJob.enabled && ['failed', 'partial', 'paused', 'cancelled'].includes(entry.status) && entry.id === runs[0]?.id"
+                size="xs" variant="ghost" :loading="busy" @click="run(historyJob, true)">{{ t("operations.retry") }}</UButton>
+            </div>
+            <p class="text-muted">{{ t("settings.syncStats", entry.stats) }}</p>
+            <p v-for="(problem, index) in entry.errors" :key="index" class="break-words text-xs text-error">
+              {{ [problem.path, problem.message].filter(Boolean).join(" · ") }}
+            </p>
+          </li>
+        </ul>
+      </template>
+    </UModal>
+    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : settings ? 'settings.syncAdd' : 'operations.addSync')">
+      <template #body>
+        <form class="grid gap-3" @submit.prevent="save">
+          <UFormField :label="t('operations.name')">
+            <UInput v-model="editing.name" class="w-full" required />
+          </UFormField>
+          <UFormField :label="t('settings.syncSource')">
+            <USelect v-model="editing.sourceStorageId" :items="choices" class="w-full"
+              :disabled="settings" @update:model-value="editing.targetStorageId = ''" />
+            <UInput v-model="editing.sourcePrefix" placeholder="/" :aria-label="t('operations.sourcePath')" class="mt-1 w-full" />
+          </UFormField>
+          <UFormField :label="t('settings.syncTarget')">
+            <USelect v-model="editing.targetStorageId" :items="targets" class="w-full" />
+            <UInput v-model="editing.targetPrefix" placeholder="/" :aria-label="t('operations.targetPath')" class="mt-1 w-full" />
+          </UFormField>
       <USelect
-        v-model="editing.targetStorageId"
-        :items="targets.map((item: any) => ({ label: item.name, value: item.id }))"
-      />
-      <UInput v-model="editing.targetPrefix" :placeholder="t('settings.syncTarget')" />
-      <USelect
-        v-model="editing.mode"
+        v-model="editing.mode" :aria-label="t('operations.mode')"
         :items="[
           { label: t('settings.syncIncremental'), value: 'incremental' },
           { label: t('settings.syncFull'), value: 'full' },
+          { label: t('operations.transferMode'), value: 'transfer' },
         ]"
       />
       <USelect
-        v-model="editing.deletePolicy"
+        v-model="editing.deletePolicy" :aria-label="t('operations.deletePolicy')"
         :items="[
           { label: t('settings.syncKeep'), value: 'keep' },
           { label: t('settings.syncTrash'), value: 'trash' },
@@ -191,7 +252,7 @@ const formatWhen = (value?: number) =>
         {{ t("settings.syncMirrorWarn") }}
       </p>
       <USelect
-        v-model="editing.conflict"
+        v-model="editing.conflict" :aria-label="t('operations.conflict')"
         :items="[
           { label: t('settings.syncNewer'), value: 'newer' },
           { label: t('settings.syncOverwrite'), value: 'overwrite' },
@@ -199,7 +260,7 @@ const formatWhen = (value?: number) =>
         ]"
       />
       <USelect
-        v-model="editing.scheduleKind"
+        v-model="editing.scheduleKind" :aria-label="t('operations.schedule')"
         :items="[
           { label: t('settings.syncManual'), value: 'manual' },
           { label: t('settings.syncInterval'), value: 'interval' },
@@ -217,9 +278,11 @@ const formatWhen = (value?: number) =>
         <UInput v-model="editing.tz" :placeholder="t('settings.syncTimezone')" />
       </template>
       <UInput v-model="editing.excludes" :placeholder="t('settings.syncExcludes')" />
-      <UButton :loading="saving" :disabled="!editing.targetStorageId" @click="save">
-        {{ t("common.submit") }}
-      </UButton>
-    </div>
+          <UButton type="submit" :loading="busy" :disabled="!editing.targetStorageId || editing.targetStorageId === editing.sourceStorageId">
+            {{ t("common.submit") }}
+          </UButton>
+        </form>
+      </template>
+    </UModal>
   </div>
 </template>

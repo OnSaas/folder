@@ -2,11 +2,11 @@
 const { t } = useI18n();
 const toast = useToast();
 const { data: storages, refresh } = await useFetch("/api/storages");
-const editing = ref<any>({
+const defaults = () => ({
   name: "",
   mountPath: "",
-  type: "s3",
-  template: "b2",
+  type: "",
+  template: "",
   endpoint: "",
   region: "us-west-000",
   bucket: "",
@@ -21,7 +21,30 @@ const editing = ref<any>({
   refreshToken: "",
   rootFolderId: "",
 });
+const editing = ref<Record<string, any>>(defaults());
 const saving = ref(false);
+const formOpen = ref(false);
+const step = ref(1);
+const editingId = ref("");
+const deleting = ref("");
+const deleteOpen = ref(false);
+const { data: bucket } = await useFetch("/api/bucket");
+type Row = NonNullable<typeof storages.value>[number];
+function usage(item: Row) {
+  const bytes = item.id === "primary" ? bucket.value?.size : item.usedBytes;
+  return bytes == null ? "—" : formatBytes(bytes);
+}
+
+function openForm(item?: Row) {
+  editingId.value = item?.id || "";
+  editing.value = item ? { ...defaults(), ...item.config, type: item.type, name: item.name, mountPath: item.mountPath } : defaults();
+  step.value = item ? 2 : 1;
+  formOpen.value = true;
+}
+
+const reportError = (error: any) => toast.add({
+  title: error?.data?.message || t("errors.generic"), color: "error",
+});
 
 const templates: Record<string, { endpoint: string; region: string }> = {
   aws: { endpoint: "https://s3.amazonaws.com", region: "us-east-1" },
@@ -40,21 +63,18 @@ const types = [
   { label: t("settings.typeGdrive"), value: "gdrive" },
 ];
 
-watch(
-  () => editing.value.template,
-  (name) => {
-    if (editing.value.type !== "s3") return;
-    const preset = templates[name];
-    if (!preset) return;
-    editing.value.endpoint = preset.endpoint;
-    editing.value.region = preset.region;
-  }
-);
+function applyTemplate(name: string) {
+  const preset = templates[name];
+  if (preset) Object.assign(editing.value, preset);
+}
 
 const save = async () => {
   saving.value = true;
   try {
-    await $fetch("/api/storages", { method: "POST", body: editing.value });
+    await $fetch(editingId.value ? `/api/storages/${editingId.value}` : "/api/storages", {
+      method: editingId.value ? "PUT" : "POST", body: editing.value,
+    });
+    formOpen.value = false;
     toast.add({ title: t("common.success"), color: "success" });
     await refresh();
   } catch (e: any) {
@@ -80,69 +100,113 @@ const testOne = async (id: string) => {
   }
 };
 
-const remove = async (id: string) => {
-  if (id === "primary") return;
-  await $fetch(`/api/storages/${id}`, { method: "DELETE" });
-  await refresh();
-};
+async function toggle(item: Row) {
+  try {
+    await $fetch(`/api/storages/${item.id}`, { method: "PUT", body: { enabled: !item.enabled } });
+    await refresh();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+async function remove() {
+  try {
+    await $fetch(`/api/storages/${deleting.value}`, { method: "DELETE" });
+    deleteOpen.value = false;
+    await refresh();
+  } catch (error) {
+    reportError(error);
+  }
+}
+
+function actions(item: Row) {
+  const entries = [{ label: t("settings.testConnection"), onSelect: () => testOne(item.id) }];
+  if (item.id !== "primary") entries.push(
+    { label: t("operations.edit"), onSelect: () => openForm(item) },
+    { label: t(item.enabled ? "operations.disable" : "operations.enable"), onSelect: () => toggle(item) },
+    { label: t("common.delete"), onSelect: () => { deleting.value = item.id; deleteOpen.value = true; } },
+  );
+  return entries;
+}
+
+function status(item: Row) {
+  if (!item.enabled) return t("operations.disabled");
+  const key = item.status === "ok" ? "Ok" : item.status === "error" ? "Error" : "Unknown";
+  return t(`settings.status${key}`);
+}
 </script>
+
 <template>
-  <div class="flex flex-col gap-4">
-    <h3 class="text-lg font-light">{{ t("settings.storages") }}</h3>
-    <p class="text-sm opacity-70">{{ t("settings.sessionSecretHint") }}</p>
-    <p class="text-sm opacity-70">{{ t("settings.corsHint") }}</p>
-    <div
-      v-for="item in storages || []"
-      :key="item.id"
-      class="border border-neutral-200 dark:border-neutral-700 p-3 flex flex-col gap-2"
-    >
-      <div class="flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <p class="font-medium truncate">{{ item.name }}</p>
-          <p class="text-xs font-mono opacity-70">/{{ item.mountPath }} · {{ item.type }}</p>
-        </div>
-        <span class="text-xs">{{ t(`settings.status${item.status === "ok" ? "Ok" : item.status === "error" ? "Error" : "Unknown"}`) }}</span>
+  <div class="space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-1">
+        <h3 class="text-lg font-medium">{{ t("settings.storages") }}</h3>
+        <UPopover>
+          <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('operations.storageInfo')" />
+          <template #content>
+            <p class="max-w-72 p-3 text-sm">{{ t("operations.storageHelp") }}</p>
+          </template>
+        </UPopover>
       </div>
-      <div class="flex gap-2">
-        <UButton size="xs" variant="outline" @click="testOne(item.id)">{{ t("settings.testConnection") }}</UButton>
-        <UButton
-          v-if="item.id !== 'primary'"
-          size="xs"
-          color="error"
-          variant="ghost"
-          @click="remove(item.id)"
-        >
-          {{ t("settings.deleteStorage") }}
-        </UButton>
-      </div>
+      <UButton icon="lucide:plus" @click="openForm()">{{ t("settings.addStorage") }}</UButton>
     </div>
-    <div class="flex flex-col gap-2">
-      <p class="font-medium">{{ t("settings.addStorage") }}</p>
-      <UInput v-model="editing.name" :placeholder="t('settings.addStorage')" />
-      <UInput v-model="editing.mountPath" :placeholder="t('settings.mountPath')" />
-      <USelect v-model="editing.type" :items="types" />
+
+    <ul class="divide-y divide-default rounded-md border border-default">
+      <li v-for="item in storages || []" :key="item.id"
+        class="grid h-14 grid-cols-[minmax(0,1fr)_5rem_4rem_auto] items-center gap-1 px-2 sm:gap-3 sm:px-4">
+        <div class="flex min-w-0 items-center gap-2">
+          <UTooltip :text="status(item)">
+            <span tabindex="0" role="img" :aria-label="status(item)" class="size-2 shrink-0 rounded-full"
+              :class="!item.enabled ? 'bg-neutral-400' : item.status === 'ok' ? 'bg-success' : item.status === 'error' ? 'bg-error' : 'bg-neutral-400'" />
+          </UTooltip>
+          <span class="truncate text-sm font-medium" :title="item.name">{{ item.name }}</span>
+        </div>
+        <span class="truncate text-xs text-muted">{{ types.find(type => type.value === item.type)?.label || item.type.toUpperCase() }}</span>
+        <span class="truncate text-xs text-muted">{{ usage(item) }}</span>
+        <UDropdownMenu :items="actions(item)">
+          <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+        </UDropdownMenu>
+      </li>
+    </ul>
+
+    <UModal v-model:open="deleteOpen" :title="t('settings.deleteStorage')" :description="t('operations.confirmStorage')">
+      <template #footer>
+        <UButton color="error" @click="remove">{{ t("common.delete") }}</UButton>
+      </template>
+    </UModal>
+    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'settings.addStorage')">
+      <template #body>
+        <div v-if="step === 1" class="space-y-3">
+          <UFormField :label="t('operations.storageType')">
+            <USelect v-model="editing.type" :items="types" class="w-full" />
+          </UFormField>
+          <UButton :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
+        </div>
+        <form v-else class="grid gap-3 [&_input]:w-full" @submit.prevent="save">
+          <UInput v-model="editing.name" :placeholder="t('operations.name')" :aria-label="t('operations.name')" required />
+          <UInput v-model="editing.mountPath" :placeholder="t('settings.mountPath')" :aria-label="t('settings.mountPath')" required />
       <template v-if="editing.type === 's3'">
         <USelect
-          v-model="editing.template"
+          v-model="editing.template" @update:model-value="applyTemplate"
           :items="Object.keys(templates).map((key) => ({ label: key, value: key }))"
         />
         <UInput v-model="editing.endpoint" :placeholder="t('settings.endpoint')" />
         <UInput v-model="editing.region" :placeholder="t('settings.region')" />
         <UInput v-model="editing.bucket" :placeholder="t('settings.bucketName')" />
         <UInput v-model="editing.accessKeyId" :placeholder="t('settings.accessKey')" autocomplete="off" />
-        <UInput v-model="editing.secretAccessKey" :placeholder="t('settings.secretKey')" autocomplete="off" />
+        <UInput v-model="editing.secretAccessKey" type="password" :placeholder="t('settings.secretKey')" autocomplete="off" />
       </template>
       <template v-else-if="editing.type === 'webdav'">
         <UInput v-model="editing.endpoint" :placeholder="t('settings.endpoint')" />
         <UInput v-model="editing.username" :placeholder="t('settings.username')" autocomplete="off" />
-        <UInput v-model="editing.password" :placeholder="t('settings.davPassword')" autocomplete="off" />
+        <UInput v-model="editing.password" type="password" :placeholder="t('settings.davPassword')" autocomplete="off" />
         <UInput v-model="editing.rootPrefix" :placeholder="t('settings.rootPrefix')" />
       </template>
       <template v-else>
-        <p class="text-sm opacity-70">{{ t("settings.oauthHint") }}</p>
+
         <UInput v-model="editing.clientId" :placeholder="t('settings.clientId')" autocomplete="off" />
-        <UInput v-model="editing.clientSecret" :placeholder="t('settings.clientSecret')" autocomplete="off" />
-        <UInput v-model="editing.refreshToken" :placeholder="t('settings.refreshToken')" autocomplete="off" />
+        <UInput v-model="editing.clientSecret" type="password" :placeholder="t('settings.clientSecret')" autocomplete="off" />
+        <UInput v-model="editing.refreshToken" type="password" :placeholder="t('settings.refreshToken')" autocomplete="off" />
         <UInput v-model="editing.rootPrefix" :placeholder="t('settings.rootPrefix')" />
         <UInput
           v-if="editing.type === 'gdrive'"
@@ -150,7 +214,12 @@ const remove = async (id: string) => {
           :placeholder="t('settings.rootFolderId')"
         />
       </template>
-      <UButton :loading="saving" @click="save">{{ t("common.submit") }}</UButton>
-    </div>
+          <div class="flex gap-2">
+            <UButton v-if="!editingId" color="neutral" variant="outline" @click="step = 1">{{ t("operations.back") }}</UButton>
+            <UButton type="submit" :loading="saving">{{ t("common.submit") }}</UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
   </div>
 </template>

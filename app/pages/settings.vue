@@ -15,7 +15,7 @@ const sections = computed(() => [
 const active = ref("general");
 const applyHash = () => {
   const hash = (route.hash || "").replace(/^#/, "");
-  if (hash && sections.value.some((section) => section.key === hash)) active.value = hash;
+  active.value = sections.value.some((section) => section.key === hash) ? hash : "general";
 };
 onMounted(applyHash);
 watch(() => route.hash, applyHash);
@@ -173,7 +173,7 @@ const saveDav = async () => {
         </div>
       </nav>
 
-      <div class="flex flex-col gap-8 max-w-lg min-w-0 grow">
+      <div class="flex flex-col gap-8 max-w-3xl min-w-0 grow">
         <section v-show="active === 'general'" class="flex flex-col gap-6">
           <h3 class="text-lg font-light">{{ t("settings.sectionGeneral") }}</h3>
           <UFormField :label="t('settings.language')">
@@ -242,12 +242,12 @@ const saveDav = async () => {
           </details>
         </section>
 
-        <section v-show="active === 'storage'">
+        <section v-if="active === 'storage'">
           <StorageManager />
         </section>
 
-        <section v-show="active === 'sync'">
-          <SyncManager />
+        <section v-if="active === 'sync'">
+          <SyncManager settings />
         </section>
       </div>
     </div>

@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
     ...run,
     errors: run.errors.map((err) => ({
       ...err,
-      path: toDisplayPath(bucket.name, err.path),
+      path: run.phase ? err.path : toDisplayPath(bucket.name, err.path),
     })),
   }));
 });

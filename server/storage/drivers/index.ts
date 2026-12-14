@@ -22,15 +22,18 @@ export function getDriver(storageId = "primary"): StorageDriver {
   return driver;
 }
 
-export async function getStoredDriver(storageId = "primary"): Promise<StorageDriver> {
+export async function getStoredDriver(storageId = "primary", options?: { writable?: boolean; requireEnabled?: boolean }): Promise<StorageDriver> {
   const id = storageId || "primary";
   if (id === "primary") return getDriver("primary");
   const override = overrides.get(id);
   if (override) return override;
   const cached = cache.get(id);
-  if (cached) return cached;
+  if (cached && !options?.writable && !options?.requireEnabled) return cached;
   const rec = await storageRepository.get(id);
   if (!rec) throw createError({ status: 404, message: "Storage not found" });
+  if ((options?.requireEnabled || options?.writable) && rec.enabled === false) throw createError({ status: 503, message: "Storage is disabled" });
+  if (options?.writable && rec.readOnly) throw createError({ status: 403, message: "Storage is read-only" });
+  if (cached) return cached;
   let secret: Record<string, string> = {};
   if (rec.secret) {
     secret = JSON.parse(await decryptSecret(rec.secret));

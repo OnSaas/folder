@@ -4,6 +4,7 @@ import type {
   SyncRunPhase,
   SyncSnapshot,
   SyncSchedule,
+  SyncStopRequest,
   TransferItem,
 } from "../storage/types";
 import type { SyncStore } from "./store";
@@ -106,6 +107,8 @@ function runFromRow(row: Record<string, unknown>): SyncRun {
     mode: String(row.mode || "incremental") as SyncRun["mode"],
     status: String(row.status || "queued") as SyncRun["status"],
     phase: String(row.phase || "scan") as SyncRunPhase,
+    stopRequested: row.stop_requested ? String(row.stop_requested) as SyncStopRequest : undefined,
+    currentPath: row.current_path ? String(row.current_path) : undefined,
     startedAt: num(row.started_at),
     finishedAt: row.finished_at == null ? undefined : num(row.finished_at),
     leaseUntil: row.lease_until == null ? undefined : num(row.lease_until),
@@ -288,9 +291,27 @@ export class D1SyncStore implements SyncStore {
     await this.run("UPDATE sync_jobs SET lock_until = 0 WHERE id = ?", id);
   }
 
+  async renewRunLease(runId: string, jobId: string, until: number) {
+    const result = await this.run(
+      `UPDATE sync_jobs SET lock_until = MAX(lock_until, ?) WHERE id = ?
+       AND ? = (SELECT id FROM sync_runs WHERE job_id = ? ORDER BY started_at DESC, id DESC LIMIT 1)
+       AND EXISTS (SELECT 1 FROM sync_runs WHERE id = ? AND status IN ('queued', 'running'))`,
+      until, jobId, runId, jobId, runId
+    );
+    return Boolean(result.meta?.changes);
+  }
+
   async getRun(id: string) {
     const rows = await this.rows("SELECT * FROM sync_runs WHERE id = ?", id);
     return rows.length ? runFromRow(rows[0]!) : null;
+  }
+
+  async listRecentRuns(limit: number) {
+    const rows = await this.rows(
+      `SELECT * FROM sync_runs ORDER BY (status IN ('running', 'queued')) DESC, started_at DESC LIMIT ?`,
+      limit
+    );
+    return rows.map(runFromRow);
   }
 
   async listRuns(jobId: string, limit = 30) {
@@ -348,6 +369,31 @@ export class D1SyncStore implements SyncStore {
       Date.now()
     );
     return run;
+  }
+
+  async requestStop(id: string, operation: SyncStopRequest) {
+    const result = await this.run(
+      "UPDATE sync_runs SET stop_requested = ? WHERE id = ? AND status IN ('queued', 'running')",
+      operation, id
+    );
+    return Boolean(result.meta?.changes);
+  }
+
+  async setCurrentPath(id: string, path: string | null) {
+    await this.run("UPDATE sync_runs SET current_path = ? WHERE id = ?", path, id);
+  }
+
+  async tryClaimRun(id: string, token: string, now: number, until: number) {
+    const result = await this.run(
+      `UPDATE sync_runs SET worker_token = ?, worker_until = ?
+       WHERE id = ? AND worker_until <= ? AND status IN ('queued', 'running')`,
+      token, until, id, now
+    );
+    return Boolean(result.meta?.changes);
+  }
+
+  async releaseRun(id: string, token: string) {
+    await this.run("UPDATE sync_runs SET worker_token = NULL, worker_until = 0 WHERE id = ? AND worker_token = ?", id, token);
   }
 
   async getItem(id: string) {

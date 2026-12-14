@@ -48,14 +48,6 @@ function relativePath(path: string, prefix: string) {
   return full.slice(base.length + 1);
 }
 
-export function shouldCopyLegacy(
-  conflict: SyncJob["conflict"],
-  source: { size: number; updatedAt: number; etag?: string },
-  dest: ObjectMeta | null
-) {
-  return shouldCopy(conflict, source, dest);
-}
-
 async function acquireLock(jobId: string) {
   const key = keys.syncLock(jobId);
   const existing = await getJson<number>(key);
@@ -147,7 +139,7 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
     const { bucket } = await ensureOwnerAndBucket();
     const sourceObjectPrefix = toObjectPath(bucket.name, job.sourcePrefix);
     const src = getDriver("primary");
-    const dst = await getStoredDriver(job.targetStorageId);
+    const dst = await getStoredDriver(job.targetStorageId, { writable: true });
     const files = await listSourceFiles(job.sourcePrefix);
     const retry = new Set(job.failedPaths);
     const ordered = [
@@ -176,7 +168,7 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
         run.stats.skipped += 1;
         continue;
       }
-      const destPath = joinPrefix(job.targetPrefix, rel);
+      const destPath = joinPrefix(job.targetPrefix, rel || file.name);
       try {
         const destMeta = await dst.head(destPath);
         if (!shouldCopy(job.conflict, { size: file.size, updatedAt: file.updatedAt }, destMeta)) {
@@ -206,7 +198,7 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
         ordered
           .filter((file) => relativePath(file.path, sourceObjectPrefix) !== null)
           .filter((file) => !isExcluded(file.path, file.name, job.excludes))
-          .map((file) => joinPrefix(job.targetPrefix, relativePath(file.path, sourceObjectPrefix) || ""))
+          .map((file) => joinPrefix(job.targetPrefix, relativePath(file.path, sourceObjectPrefix) || file.name))
       );
       for (const item of remote) {
         if (item.isDir) continue;
@@ -297,13 +289,15 @@ async function tickLegacyDueJobs(now = Date.now()) {
 export async function runSyncJob(
   job: SyncJob,
   trigger: SyncRun["trigger"],
-  now = Date.now()
+  now = Date.now(),
+  retry = false
 ) {
   const store = getSyncStore();
   if (store) {
     const result = await startSyncRun(job.id, trigger === "manual" ? "manual" : "schedule", {
       store,
       now,
+      retry,
     });
     if (result.skipped) return { skipped: true as const };
     return { skipped: false as const, run: result.run, job: result.job };
@@ -425,7 +419,7 @@ export function parseJobBody(
 
 export async function assertTargetStorage(id: string) {
   const rec = await storageRepository.get(id);
-  if (!rec || rec.id === "primary") {
+  if (!rec || rec.id === "primary" || rec.readOnly) {
     throw createError({ status: 400, message: "Target storage not found" });
   }
   if (rec.enabled === false) {

@@ -8,7 +8,29 @@ const { openCopy } = useCopy();
 const { openRename } = useRename();
 const props = defineProps(["file"]);
 const emit = defineEmits(["delete"]);
+const crossOpen = ref(false);
+const crossAction = ref("copy");
+const crossItems = computed(() => [
+  {
+    label: t("operations.copyAcross"),
+    icon: "lucide:copy",
+    disabled: props.file.type === "folder",
+    onSelect: () => { crossAction.value = "copy"; crossOpen.value = true; },
+  },
+  {
+    label: t("operations.moveAcross"),
+    icon: "lucide:folder-input",
+    disabled: props.file.type === "folder",
+    onSelect: () => { crossAction.value = "move"; crossOpen.value = true; },
+  },
+  {
+    label: t("operations.addSync"),
+    icon: "lucide:refresh-cw",
+    onSelect: () => navigateTo({ path: "/sync", query: { create: "1", source: "primary", path: props.file.path } }),
+  },
+]);
 const fileMenuItems = computed(() => [
+  crossItems.value,
   [
     {
       label: t("file.open"),
@@ -114,4 +136,7 @@ watch(deleting, (value) => {
   >
     <slot />
   </UContextMenu>
+  <CrossStorageDialog v-if="crossOpen" v-model:open="crossOpen"
+    :source='"primary"' :action="crossAction" :path="file.path" @changed="crossAction === 'move' && emit('delete')" />
+
 </template>
