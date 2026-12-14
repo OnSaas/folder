@@ -5,7 +5,6 @@ type PublishProps = {
 };
 
 export const usePublish = () => {
-  const route = useRoute();
   const overlay = useOverlay();
   const modal = overlay.create(Publish);
 
@@ -17,7 +16,7 @@ export const usePublish = () => {
     if (publishing.value) return;
     publishing.value = true;
     try {
-      const data = await $fetch(`/api/files/${route.params.bucket}/publish`, {
+      const data = await $fetch(`/api/files/publish`, {
         method: "POST",
         body: { ...file, ...status },
       });

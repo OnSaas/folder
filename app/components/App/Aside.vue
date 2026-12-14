@@ -23,32 +23,32 @@ const groups = computed(() => [
     key: "files",
     title: t("navigation.groupFiles"),
     items: [
-      { label: t("navigation.home"), icon: "lucide:home", to: `/${route.params.bucket}/` },
-      { label: t("navigation.recent"), icon: "lucide:clock", to: `/${route.params.bucket}/recent` },
-      { label: t("navigation.favorites"), icon: "lucide:star", to: `/${route.params.bucket}/favorites` },
-      { label: t("navigation.published"), icon: "lucide:globe", to: `/${route.params.bucket}/published` },
+      { label: t("navigation.home"), icon: "lucide:home", to: `/` },
+      { label: t("navigation.recent"), icon: "lucide:clock", to: `/recent` },
+      { label: t("navigation.favorites"), icon: "lucide:star", to: `/favorites` },
+      { label: t("navigation.published"), icon: "lucide:globe", to: `/published` },
     ],
   },
   {
     key: "storage",
     title: t("navigation.groupStorage"),
     items: [
-      { label: t("settings.storages"), icon: "lucide:hard-drive", to: `/${route.params.bucket}/settings#storage` },
+      { label: t("settings.storages"), icon: "lucide:hard-drive", to: `/settings#storage` },
     ],
   },
   {
     key: "sync",
     title: t("navigation.groupSync"),
     items: [
-      { label: syncLabel, icon: "lucide:refresh-cw", to: `/${route.params.bucket}/settings#sync` },
+      { label: syncLabel, icon: "lucide:refresh-cw", to: `/settings#sync` },
     ],
   },
   {
     key: "system",
     title: t("navigation.groupSystem"),
     items: [
-      { label: t("navigation.trash"), icon: "lucide:trash", to: `/${route.params.bucket}/trash` },
-      { label: t("navigation.settings"), icon: "lucide:settings", to: `/${route.params.bucket}/settings` },
+      { label: t("navigation.trash"), icon: "lucide:trash", to: `/trash` },
+      { label: t("navigation.settings"), icon: "lucide:settings", to: `/settings` },
     ],
   },
 ]);
@@ -68,7 +68,7 @@ const groups = computed(() => [
         <ul v-if="group.key === 'storage' && mounts.length" class="flex flex-col">
           <li v-for="mount in mounts" :key="mount.id">
             <NuxtLink
-              :to="`/${route.params.bucket}/mount/${mount.mountPath}/`"
+              :to="`/mount/${mount.mountPath}/`"
               class="flex items-center gap-2.5 px-2 py-1.5 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
             >
               <Icon name="lucide:hard-drive" class="size-4 opacity-70" />

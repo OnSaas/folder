@@ -4,25 +4,25 @@ import { fileRepository } from "~~/server/repositories/file";
 export default defineEventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event);
   const body = await readBody(event);
-  if (!body.file || !body.name) {
+  if (!body.file || !body.parentId) {
     throw createError({ status: 400, message: "Invalid Request" });
   }
   const source = await ensureFile(bucket.name, body.file.id);
-  const result = await renameFile(bucket.name, body.file.id, body.name);
-  if (result.success) {
-    const renamed = await fileRepository.get(body.file.id);
-    if (renamed) {
+  const result = await moveFile(bucket.name, body.file.id, body.parentId);
+  if (result?.success) {
+    const moved = await fileRepository.get(body.file.id);
+    if (moved) {
       await recordFileEvent({
-        op: "rename",
+        op: "move",
         source: "web:api",
         bucketName: bucket.name,
-        path: renamed.path,
-        version: `${renamed.id}:${renamed.updatedAt}`,
-        previousPath: source.path,
-        fileId: renamed.id,
+        path: moved.path,
+        version: `${moved.id}:${moved.updatedAt}`,
+        previousPath: source.objectPath,
+        fileId: moved.id,
         userId: user.id,
       });
     }
   }
-  return { status: result.success ? "success" : "error" };
+  return result;
 });

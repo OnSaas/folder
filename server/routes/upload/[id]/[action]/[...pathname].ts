@@ -1,13 +1,14 @@
 import { insertUpdateFile, updateContentType } from "~~/server/utils/db";
+import { toObjectPath } from "~~/server/utils/namespace";
 import { getContentType } from "~~/shared/utils/helper";
 import { getDriver, R2Driver } from "~~/server/storage/drivers";
 import { recordFileEvent } from "~~/server/utils/file-events";
 
 export default eventHandler(async (event) => {
-  const { user } = await verifyBucket(event);
+  const { bucket, user } = await verifyBucket(event);
   // @ts-ignore
   const userId = user.id;
-  const { bucket, id } = getRouterParams(event);
+  const { id } = getRouterParams(event);
 
   // Get headers from the request to extract custom metadata
   const headers = event.headers;
@@ -41,13 +42,13 @@ export default eventHandler(async (event) => {
     }
     const file = await insertUpdateFile(bucket, id, {
       ...response.data,
-      fullPath: response.data.pathname,
+      fullPath: toObjectPath(bucket.name, response.data.pathname),
       contentType,
       userId,
       dimensions,
     });
     if (file && file.id) {
-      const metadata = await getDriver(file.storageId || "primary").head(file.path);
+      const metadata = await getDriver(file.storageId || "primary").head(file.objectPath);
       if (
         metadata &&
         metadata.contentType &&
@@ -61,8 +62,8 @@ export default eventHandler(async (event) => {
       await recordFileEvent({
         op: "put",
         source: "web:upload",
-        bucketName: bucket,
-        path: file.path,
+        bucketName: bucket.name,
+        path: file.objectPath,
         version: `${file.id}:${new Date(file.updatedAt).getTime()}`,
         fileId: file.id,
         size: file.size,

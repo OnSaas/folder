@@ -24,18 +24,18 @@ const toast = useToast();
 
 const crumbs = computed(() => {
   const parts = restPath.value.split("/").filter(Boolean);
-  const list = [{ label: storage.value?.name || mountPath.value, to: `/${route.params.bucket}/mount/${mountPath.value}/` }];
+  const list = [{ label: storage.value?.name || mountPath.value, to: `/mount/${mountPath.value}/` }];
   let acc = "";
   for (const part of parts) {
     acc = acc ? `${acc}/${part}` : part;
-    list.push({ label: part, to: `/${route.params.bucket}/mount/${mountPath.value}/${acc}` });
+    list.push({ label: part, to: `/mount/${mountPath.value}/${acc}` });
   }
   return list;
 });
 
 const open = (item: any) => {
   if (item.type === "folder") {
-    navigateTo(`/${route.params.bucket}/mount/${mountPath.value}/${item.path}`);
+    navigateTo(`/mount/${mountPath.value}/${item.path}`);
   } else {
     window.open(`${api("/file")}?path=${encodeURIComponent(item.path)}`, "_blank");
   }

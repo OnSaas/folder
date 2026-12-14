@@ -32,6 +32,10 @@ const caps: DriverCaps = {
   presignGet: false,
   presignPut: false,
   multipart: true,
+  checksum: true,
+  quota: false,
+  deltaList: false,
+  resumeUpload: false,
 };
 
 function defaultBlob(): BlobBackend {
@@ -130,6 +134,11 @@ export class R2Driver implements StorageDriver {
 
   async initUpload(): Promise<UploadPlan> {
     return { kind: "proxy" };
+  }
+
+  async checksum(path: string) {
+    const meta = await this.head(path);
+    return meta?.etag ?? null;
   }
 
   async test() {

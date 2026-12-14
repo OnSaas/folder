@@ -1,5 +1,4 @@
 export const useFileActions = () => {
-  const route = useRoute();
   const toast = useToast();
   const deleting = ref(false);
   const settingFavorite = ref();
@@ -9,7 +8,7 @@ export const useFileActions = () => {
     if (deleting.value) return;
     deleting.value = true;
     try {
-      const data = await $fetch(`/api/files/${route.params.bucket}/delete`, {
+      const data = await $fetch(`/api/files/delete`, {
         method: "POST",
         body: JSON.stringify(files),
       });
@@ -27,15 +26,15 @@ export const useFileActions = () => {
     }
   };
 
-  const downloadFile = (bucket: string, id: string): string => {
-    return `/api/files/${bucket}/download/${id}`;
+  const downloadFile = (id: string): string => {
+    return `/api/files/download/${id}`;
   };
 
   const setFavorite = async (file: string, add: boolean) => {
     if (settingFavorite.value) return;
     settingFavorite.value = true;
     try {
-      const data = await $fetch(`/api/files/${route.params.bucket}/favorite`, {
+      const data = await $fetch(`/api/files/favorite`, {
         method: "POST",
         body: JSON.stringify({ file, add }),
       });

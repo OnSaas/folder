@@ -1,8 +1,11 @@
 import { getDriver, trashObjectKey } from "~~/server/storage/drivers";
 import { serveObject } from "~~/server/storage/drivers/serve";
+import { verifyBucket } from "~~/server/utils/permission";
+import { getFile } from "~~/server/utils/db";
+import { toObjectPath } from "~~/server/utils/namespace";
 
 export default defineEventHandler(async (event) => {
-  await verifyBucket(event);
+  const { bucket } = await verifyBucket(event);
   const params = getRouterParams(event);
   const query = getQuery(event);
   if (!params.path) {
@@ -15,8 +18,8 @@ export default defineEventHandler(async (event) => {
   if (query.trashed) {
     deletedAt = new Date(query.trashed as string);
   }
-  const fullPath = params.bucket + "/" + decodeURIComponent(params.path);
-  const file = await getFile(params.bucket, fullPath, deletedAt);
+  const fullPath = toObjectPath(bucket.name, decodeURIComponent(params.path));
+  const file = await getFile(bucket.name, fullPath, deletedAt);
   if (!file) {
     throw createError({
       status: 404,

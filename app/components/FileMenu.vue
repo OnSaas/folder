@@ -44,7 +44,7 @@ const fileMenuItems = computed(() => [
     {
       label: t("file.download"),
       icon: "i-lucide-download",
-      href: `/api/files/${route.params.bucket}/download/${props.file.id}`,
+      href: `/api/files/download/${props.file.id}`,
       target: "_blank",
     },
     {

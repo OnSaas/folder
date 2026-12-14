@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
       setHeader(event, "Cache-Control", "no-cache, no-store, must-revalidate");
       setHeader(event, "Pragma", "no-cache");
       setHeader(event, "Expires", "0");
-      return serveObject(event, getDriver(item.storageId || "primary"), item.path, {
+      return serveObject(event, getDriver(item.storageId || "primary"), item.objectPath, {
         downloadName: item.name,
       });
     }

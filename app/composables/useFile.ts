@@ -8,7 +8,7 @@ export const useFile = () => {
     loading.value = true;
     try {
       const { data } = await useFetch<IFile>(
-        `/api/files/${route.params.bucket}/file/${route.params.id}`
+        `/api/files/file/${route.params.id}`
       );
       if (data.value && data.value.id) {
         file.value = data.value;

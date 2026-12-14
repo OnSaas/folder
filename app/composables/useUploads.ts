@@ -13,7 +13,6 @@ export type UploadItem = {
 };
 
 type StartOptions = {
-  bucket: string;
   parentId: string;
   targetPath: string;
   targetLabel: string;
@@ -70,11 +69,10 @@ async function start(item: UploadItem, file: File, options: StartOptions) {
   };
   if (dimensions) headers["x-amz-meta-dimensions"] = dimensions;
 
-  const uploadPath = options.targetPath || options.bucket;
-  const upload = useMultipartUpload(`/upload/${options.bucket}/${options.parentId}`, {
+  const upload = useMultipartUpload(`/upload/${options.parentId}`, {
     partSize: chunkSize(file.size),
     concurrent: 10,
-    prefix: uploadPath,
+    prefix: options.targetPath,
     fetchOptions: { headers },
   });
 

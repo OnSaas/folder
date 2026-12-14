@@ -6,6 +6,7 @@ import { fileRepository } from "../repositories/file";
 import { favoriteRepository } from "../repositories/favorite";
 import { tError } from "./i18n";
 import { trashObjectKey } from "../storage/drivers";
+import { toDisplayPath } from "./namespace";
 
 const perPage = 12;
 
@@ -28,11 +29,12 @@ function toApiFile(file: FileRecord, extra: Record<string, unknown> = {}) {
   return {
     id: file.id,
     name: file.name,
-    path: file.path,
+    path: toDisplayPath(file.bucketName, file.path),
+    objectPath: file.path,
     type: file.type,
     contentType: file.contentType,
     size: file.size,
-    preview: file.preview,
+    preview: toDisplayPreview(file.bucketName, file.preview),
     visibility: file.visibility,
     sharedCount: file.sharedCount,
     count: file.count,
@@ -48,6 +50,19 @@ function toApiFile(file: FileRecord, extra: Record<string, unknown> = {}) {
     deletedAt: file.deletedAt ? new Date(file.deletedAt) : null,
     ...extra,
   };
+}
+
+function toDisplayPreview(bucketName: string, preview?: string | null) {
+  if (!preview) return preview ?? null;
+  try {
+    const parsed = JSON.parse(preview);
+    if (Array.isArray(parsed)) {
+      return JSON.stringify(parsed.map((p) => toDisplayPath(bucketName, String(p))));
+    }
+  } catch {
+    // single path
+  }
+  return toDisplayPath(bucketName, preview);
 }
 
 function sortFiles(list: FileRecord[], queryString: QueryString) {
@@ -164,11 +179,10 @@ function applyFileFilters(list: FileRecord[], queryString: QueryString) {
 }
 
 // @ts-ignore
-export const getFiles = async (event, userId: string) => {
+export const getFiles = async (event, bucketName: string, userId: string) => {
   const queryString = getQuery(event) as QueryString;
   const params = getRouterParams(event);
   const parentId = (params.id as string) || "root";
-  const bucketName = params.bucket as string;
   let list = await fileRepository.listChildren(bucketName, parentId);
   list = list.filter((file) => file.userId === userId);
   list = applyFileFilters(list, queryString);
@@ -349,7 +363,7 @@ export const searchFiles = async (bucketName: string, query: string) => {
     .map((file) => ({
       id: file.id,
       name: file.name,
-      path: file.path,
+      path: toDisplayPath(file.bucketName, file.path),
       type: file.type,
     }));
 };
@@ -394,12 +408,11 @@ export const getBreadcrumb = async (bucketName: string, path: string) => {
   return ordered;
 };
 
-export const getFavorites = async (event: any, userId: string) => {
+export const getFavorites = async (event: any, bucketName: string, userId: string) => {
   const queryString = getQuery(event) as QueryString;
-  const params = getRouterParams(event);
   const ids = await favoriteRepository.list(userId);
   const files = (await fileRepository.getMany(ids)).filter(
-    (file) => file.bucketName === params.bucket && !file.deletedAt
+    (file) => file.bucketName === bucketName && !file.deletedAt
   );
   const sorted = sortFiles(files, queryString);
   const page = paginate(sorted, queryString);
@@ -458,7 +471,7 @@ export const makeNested = (list: FileRecord[], parentId: string): any[] => {
     .filter((item) => item.parentId === parentId)
     .map((item) => ({
       id: item.id,
-      path: item.path,
+      path: toDisplayPath(item.bucketName, item.path),
       label: item.name,
       icon: "lucide:folder",
       children: makeNested(list, item.id),

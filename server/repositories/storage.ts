@@ -9,6 +9,7 @@ export const PRIMARY_STORAGE: StorageRecord = {
   type: "r2",
   mountPath: "primary",
   readOnly: false,
+  enabled: true,
   config: {},
   secret: null,
   status: "ok",

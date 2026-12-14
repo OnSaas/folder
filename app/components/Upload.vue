@@ -6,20 +6,17 @@ const type = ref("files");
 const emit = defineEmits(["success"]);
 
 const targetLabel = computed(() => {
-  const base = folder.value?.path ? `/${folder.value.path}` : `/${route.params.bucket}`;
-  return base;
+  return folder.value?.path ? `/${folder.value.path}` : "/";
 });
 
 const targetPath = computed(() => {
-  if (folder.value?.path) return folder.value.path;
-  return String(route.params.bucket || "");
+  return folder.value?.path || "";
 });
 
 const uploadFiles = (event) => {
   const files = event.target.files;
   if (!files?.length) return;
   enqueue([...files], {
-    bucket: String(route.params.bucket),
     parentId: String(route.params.id || "root"),
     targetPath: targetPath.value,
     targetLabel: targetLabel.value,

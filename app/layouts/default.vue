@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { onClickOutside } from "@vueuse/core";
+import { onClickOutside, useMediaQuery } from "@vueuse/core";
 
 const route = useRoute();
 const { aside, close } = useAside();
 const { selected, resetSelected } = useSelected();
 const { open, opened } = usePreview();
 const asideRef = ref(null);
+const isDesktop = useMediaQuery("(min-width: 640px)");
 
-const shouldClose = () => aside.value;
+// The sidebar stays open on desktop until the toggle is pressed; only the
+// mobile drawer closes on an outside tap or on navigation.
+const shouldClose = () => aside.value && !isDesktop.value;
 
 onClickOutside(
   asideRef,
@@ -46,7 +49,7 @@ defineShortcuts({
   >
     <AppHeader />
     <div class="flex px-4 sm:px-18 h-screen overflow-auto relative">
-      <AppAside v-if="route.params?.bucket" ref="asideRef" />
+      <AppAside ref="asideRef" />
       <div
         :class="[
           'py-24 grow transition-all duration-200 ease-in-out',
@@ -56,7 +59,7 @@ defineShortcuts({
         <slot />
       </div>
     </div>
-    <AppFooter v-if="route.params?.bucket" />
-    <UploadQueue v-if="route.params?.bucket" />
+    <AppFooter />
+    <UploadQueue />
   </div>
 </template>

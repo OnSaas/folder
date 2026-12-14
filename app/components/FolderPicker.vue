@@ -1,7 +1,7 @@
 <script setup>
 const route = useRoute();
 const { data, status, error } = useFetch(
-  `/api/files/${route.params.bucket}/folders/`
+  `/api/files/folders/`
 );
 defineEmits(["select"]);
 </script>

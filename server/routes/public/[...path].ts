@@ -1,6 +1,8 @@
-import { isParentPublic } from "~~/server/utils/db";
+import { getFile, isParentPublic } from "~~/server/utils/db";
 import { getDriver } from "~~/server/storage/drivers";
 import { serveObject } from "~~/server/storage/drivers/serve";
+import { ensureOwnerAndBucket } from "~~/server/utils/owner";
+import { toObjectPath } from "~~/server/utils/namespace";
 
 export default defineEventHandler(async (event) => {
   const params = getRouterParams(event);
@@ -10,8 +12,10 @@ export default defineEventHandler(async (event) => {
       message: "Page not found",
     });
   }
-  const fullPath = params.bucket + "/" + decodeURIComponent(params.path);
-  const file = await getFile(params.bucket, fullPath);
+  const { bucket } = await ensureOwnerAndBucket();
+  const rel = decodeURIComponent(params.path);
+  const fullPath = toObjectPath(bucket.name, rel);
+  const file = await getFile(bucket.name, fullPath);
   if (!file) {
     throw createError({
       status: 404,
@@ -20,9 +24,9 @@ export default defineEventHandler(async (event) => {
   }
   const driver = getDriver(file.storageId || "primary");
   if (file.visibility === "public") {
-    return await serveObject(event, driver, `${params.bucket}/${params.path}`);
+    return await serveObject(event, driver, fullPath);
   }
-  const isPublic = await isParentPublic(params.bucket, params.path);
+  const isPublic = await isParentPublic(bucket.name, fullPath);
   if (!isPublic) {
     throw createError({
       status: 404,
@@ -30,15 +34,15 @@ export default defineEventHandler(async (event) => {
     });
   }
   if (file.type === "folder") {
-    const indexFile = await getFile(params.bucket, `${params.path}/index.html`);
+    const indexFile = await getFile(bucket.name, toObjectPath(bucket.name, `${rel}/index.html`));
     if (indexFile) {
       return await serveObject(
         event,
         getDriver(indexFile.storageId || "primary"),
-        `${params.bucket}/${params.path}/index.html`
+        toObjectPath(bucket.name, `${rel}/index.html`)
       );
     }
   } else {
-    return await serveObject(event, driver, `${params.bucket}/${params.path}`);
+    return await serveObject(event, driver, fullPath);
   }
 });

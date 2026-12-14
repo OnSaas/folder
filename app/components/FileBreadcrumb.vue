@@ -14,10 +14,10 @@ const list = computed(() => {
     return props.crumbs.map((crumb) => ({ label: crumb.label, to: crumb.to }));
   }
   const out: { label: string; to: string }[] = [
-    { label: String(route.params.bucket), to: `/${route.params.bucket}` },
+    { label: t("navigation.home"), to: "/" },
   ];
   folder.value?.breadcrumb?.forEach((item) => {
-    out.push({ label: item.name, to: `/${route.params.bucket}/${item.id}` });
+    out.push({ label: item.name, to: `/${item.id}` });
   });
   return out;
 });
@@ -34,7 +34,7 @@ const copyPath = async () => {
 </script>
 <template>
   <div class="flex items-center gap-1 min-w-0">
-    <UBreadcrumb v-if="route.params.bucket" :items="list" :ui="{ list: 'gap-1' }">
+    <UBreadcrumb :items="list" :ui="{ list: 'gap-1' }">
       <template #separator>
         <span>/</span>
       </template>
