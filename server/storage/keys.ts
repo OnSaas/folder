@@ -26,4 +26,7 @@ export const keys = {
   syncRun: (id: string) => `sync:run:${id}`,
   syncRuns: (jobId: string) => `idx:sync:runs:${jobId}`,
   syncLock: (jobId: string) => `sync:lock:${jobId}`,
+  fileEvent: (id: string) => `event:${id}`,
+  fileEvents: () => `idx:events:all`,
+  fileEventIdem: (key: string) => `idx:events:idem:${key}`,
 };
