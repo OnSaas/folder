@@ -55,7 +55,7 @@ async function imageDimensions(file: File) {
   }
 }
 
-async function start(item: UploadItem, file: File, options: StartOptions) {
+async function start(item: UploadItem, file: File, options: StartOptions, failedMessage: string) {
   const entry = entries.get(item.id);
   if (!entry) return;
   entry.cancelled = false;
@@ -94,11 +94,13 @@ async function start(item: UploadItem, file: File, options: StartOptions) {
       return;
     }
     item.status = "error";
-    item.error = err?.data?.message || err?.message || "Upload failed";
+    item.error = err?.data?.message || failedMessage;
   }
 }
 
 export const useUploads = () => {
+  const { t } = useI18n();
+  const failedMessage = () => t("upload.failedRetry");
   const enqueue = (files: File[], options: StartOptions) => {
     const list = [...files];
     if (!list.length) return;
@@ -113,7 +115,7 @@ export const useUploads = () => {
       };
       state.items.unshift(item);
       entries.set(item.id, { item, file, options });
-      void start(item, file, options);
+      void start(item, file, options, failedMessage());
     }
   };
 
@@ -129,7 +131,7 @@ export const useUploads = () => {
     const entry = entries.get(id);
     if (!entry?.file || !entry.options) return;
     entry.item.progress = 0;
-    void start(entry.item, entry.file, entry.options);
+    void start(entry.item, entry.file, entry.options, failedMessage());
   };
 
   const clearFinished = () => {

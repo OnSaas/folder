@@ -63,7 +63,7 @@ const statusIcon = (status: string) =>
                 color="neutral"
                 variant="ghost"
                 icon="lucide:rotate-cw"
-                :aria-label="t('common.submit')"
+                :aria-label="t('operations.retry')"
                 @click="retry(item.id)"
               />
               <UButton

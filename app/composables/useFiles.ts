@@ -10,7 +10,6 @@ export const useFiles = (endpoint: any = "root") => {
   const page = ref(1);
   const fetchFiles = async (reset: boolean) => {
     if (reset) {
-      files.value = [];
       page.value = 1;
       isEnd.value = true;
     }
@@ -46,12 +45,9 @@ export const useFiles = (endpoint: any = "root") => {
         }
       );
       if (data.value && data.value.data) {
-        files.value.push(...data.value.data);
-        if (data.value.nextPage) {
-          isEnd.value = false;
-        } else {
-          isEnd.value = true;
-        }
+        if (page.value === 1) files.value = data.value.data;
+        else files.value.push(...data.value.data);
+        isEnd.value = !data.value.nextPage;
       }
     } catch (err) {
       console.error("Error fetching files:", err);

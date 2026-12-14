@@ -37,8 +37,17 @@ const open = (item: any) => {
   }
 };
 
+const mkdirTouched = ref(false);
+const mkdirError = computed(() => {
+  if (!mkdirTouched.value) return "";
+  const issue = nameIssue(mkdirName.value, "folder");
+  if (issue === "empty") return t("create.nameRequired");
+  if (issue === "slash") return t("create.noSlash");
+  return "";
+});
 const makeDir = async () => {
-  if (!mkdirName.value.trim()) return;
+  mkdirTouched.value = true;
+  if (mkdirError.value) return;
   busy.value = true;
   try {
     await $fetch(api("/mkdir"), { method: "POST", body: { path: joinPath(mkdirName.value.trim()) } });
@@ -108,7 +117,7 @@ const onUpload = async (event: Event) => {
           @open="open"
           @changed="refresh"
         />
-        <p v-if="loading" class="text-sm opacity-60">{{ t("search.placeholder") }}…</p>
+        <p v-if="loading" class="text-sm opacity-60">{{ t("common.loading") }}</p>
         <div
           v-else-if="!items.length"
           class="flex flex-col items-center justify-center min-h-[30vh] opacity-50 border border-neutral-200 dark:border-neutral-800"
@@ -126,11 +135,13 @@ const onUpload = async (event: Event) => {
 
   <UModal v-model:open="mkdirOpen" :title="t('settings.mkdir')">
     <template #body>
-      <UInput v-model="mkdirName" :placeholder="t('settings.mkdir')" class="w-full" />
+      <UFormField :error="mkdirError">
+        <UInput v-model="mkdirName" :placeholder="t('settings.mkdir')" class="w-full" @input="mkdirTouched = true" />
+      </UFormField>
     </template>
     <template #footer>
       <UButton variant="ghost" @click="mkdirOpen = false">{{ t("common.cancel") }}</UButton>
-      <UButton :loading="busy" @click="makeDir">{{ t("common.submit") }}</UButton>
+      <UButton :loading="busy" :disabled="Boolean(mkdirError)" @click="makeDir">{{ t("common.submit") }}</UButton>
     </template>
   </UModal>
 </template>

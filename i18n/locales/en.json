@@ -3,7 +3,7 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "confirm": "Confirm",
-    "submit": "Submit",
+    "submit": "Create",
     "update": "Update",
     "apply": "Apply",
     "reset": "Reset",
@@ -11,7 +11,8 @@
     "error": "Error",
     "success": "Success",
     "selected": "{count} selected",
-    "copy": "Copy"
+    "copy": "Copy",
+    "loading": "Loading"
   },
   "navigation": {
     "home": "Home",
@@ -46,7 +47,8 @@
   "auth": {
     "signIn": "Sign In",
     "password": "Password",
-    "passwordPlaceholder": "Enter password",
+    "passwordPlaceholder": "Password",
+    "passwordRequired": "Enter a password",
     "logout": "Logout"
   },
   "file": {
@@ -57,9 +59,17 @@
     "open": "Open",
     "openWith": "Open With",
     "editor": "Editor",
-    "addFavorite": "Add to Favorites",
-    "removeFavorite": "Remove from Favorites",
-    "makeCopy": "Make a Copy",
+    "addFavorite": "Favorite",
+    "removeFavorite": "Unfavorite",
+    "makeCopy": "Copy",
+    "more": "More",
+    "restore": "Restore",
+    "restored": "Restored",
+    "trashed": "Moved to Trash",
+    "trashConfirm": "Move {count} items to Trash? You can restore them later",
+    "alreadyTrashed": "Already in Trash, use Restore",
+    "favoriteAdded": "Added to Favorites",
+    "favoriteRemoved": "Removed from Favorites",
     "moveTo": "Move to",
     "publish": "Publish",
     "moveToTrash": "Move to Trash",
@@ -83,8 +93,8 @@
   },
   "search": {
     "placeholder": "Search",
-    "files": "files",
-    "matching": "files matching “{q}”..."
+    "files": "Files",
+    "matching": "Matching “{q}”"
   },
   "empty": {
     "noFiles": "No files found"
@@ -118,15 +128,15 @@
   },
   "copy": {
     "title": "Make Copy",
-    "action": "Make Copy"
+    "action": "Copy"
   },
   "publish": {
     "title": "Publish '{name}'",
-    "description": "Published item will be available to everyone via a public link.",
+    "description": "Anyone with the public link can open this",
     "visibility": "Visibility",
     "domain": "Domain",
     "domainPlaceholder": "Enter Domain",
-    "websiteHint": "If you want to publish as a website, set a domain for it."
+    "websiteHint": "To publish a website, set a domain"
   },
   "upload": {
     "drop": "Drop files here",
@@ -139,6 +149,7 @@
     "clear": "Clear finished",
     "target": "Target",
     "failed": "Failed",
+    "failedRetry": "Upload failed, try again",
     "noItems": "No uploads"
   },
   "create": {
@@ -152,14 +163,14 @@
     "title": "Settings",
     "language": "Language",
     "dav": "WebDAV",
-    "davHint": "Set a WebDAV username and password. Use either URL below in your client.",
+    "davHint": "Set a WebDAV username and password, then use either URL below",
     "davUrl": "WebDAV URL (/dav)",
     "webdavUrl": "WebDAV URL (/webdav)",
     "davUsername": "Username",
     "davUsernameRequired": "Username is required",
     "davPassword": "WebDAV password",
     "davPasswordShort": "Password must be at least 8 characters",
-    "saveDav": "Save WebDAV password",
+    "saveDav": "Save",
     "copy": "Copy",
     "copied": "Copied",
     "davPrimary": "WebDAV URL",
@@ -174,6 +185,7 @@
     "storages": "Storages",
     "addStorage": "Add storage",
     "mountPath": "Mount path",
+    "mountPathRequired": "Enter a mount path",
     "storageType": "Type",
     "endpoint": "Endpoint",
     "region": "Region",
@@ -187,7 +199,7 @@
     "mounts": "Mounts",
     "mkdir": "New folder",
     "uploadHere": "Upload",
-    "confirmDelete": "Delete this object? Mounts have no trash.",
+    "confirmDelete": "Delete this object? Mounts have no trash",
     "readOnly": "Read-only",
     "statusOk": "Connected",
     "statusError": "Error",
@@ -218,13 +230,13 @@
     "clientSecret": "Client secret",
     "refreshToken": "Refresh token",
     "rootFolderId": "Root folder ID",
-    "oauthHint": "Paste a refresh token from your own OAuth app. Client secret is stored encrypted; GET never returns it.",
+    "oauthHint": "Paste a refresh token from your own OAuth app. The client secret stays encrypted and is never returned",
     "general": "General",
     "sectionGeneral": "General",
     "sectionDav": "WebDAV",
     "sectionStorage": "Storage",
     "sectionSync": "Backup",
-    "backupHelp": "New sync tasks use these defaults. Manage the tasks under Sync tasks.",
+    "backupHelp": "New backup tasks use these defaults, and the tasks live under Sync tasks",
     "backupInfo": "Backup information",
     "defaultPolicy": "Default policy",
     "everyMinutesValue": "Every {n} min",
@@ -239,7 +251,7 @@
     "syncKeep": "Keep destination files",
     "syncTrash": "Move removed files to trash",
     "syncMirror": "Mirror (delete extras)",
-    "syncMirrorWarn": "Mirror deletes files at the destination that are not in the source. This cannot be undone.",
+    "syncMirrorWarn": "Mirror deletes destination files that are not in the source, and this cannot be undone",
     "syncNewer": "Newer wins",
     "syncOverwrite": "Always overwrite",
     "syncSkip": "Skip existing",
@@ -255,7 +267,7 @@
     "fileNotFound": "File not found",
     "folderNotFound": "Folder not found",
     "bucketNotFound": "Bucket not found",
-    "generic": "An error occurred. Please try again.",
+    "generic": "Something went wrong, try again",
     "unauthorized": "Unauthorized",
     "invalidPath": "Invalid Path",
     "invalidRequest": "Invalid Request",
@@ -266,7 +278,9 @@
     "cantCopy": "Can't make copy",
     "cantDelete": "Can't delete item",
     "invalidPassword": "Invalid password",
-    "tooManyAttempts": "Too many attempts. Try again in 15 minutes.",
+    "tooManyAttempts": "Too many attempts, try again in 15 minutes",
+    "restoreConflict": "That name is already in use, rename the existing item or restore something else",
+    "badExtension": "That extension is not supported, use a plain text extension",
     "passwordNotConfigured": "Admin password is not configured"
   },
   "theme": {
@@ -284,7 +298,8 @@
     "copied": "Copied",
     "moved": "Moved",
     "renamed": "Renamed",
-    "readOnlyHint": "This mount is read-only."
+    "readOnlyHint": "This mount is read-only",
+    "listFailed": "Couldn't list this mount, check the connection in Settings"
   },
   "operations": {
     "immediateFiles": "{copied} of {total} files copied",

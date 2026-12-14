@@ -5,6 +5,7 @@ type PublishProps = {
 };
 
 export const usePublish = () => {
+  const { t } = useI18n();
   const overlay = useOverlay();
   const modal = overlay.create(Publish);
 
@@ -26,7 +27,7 @@ export const usePublish = () => {
         console.error(errors?.data.message);
         error.value = errors.data.message;
       } else {
-        error.value = "An error occurred. Please try again.";
+        error.value = t("errors.generic");
       }
     } finally {
       publishing.value = false;

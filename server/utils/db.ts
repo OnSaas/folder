@@ -7,6 +7,7 @@ import { favoriteRepository } from "../repositories/favorite";
 import { tError } from "./i18n";
 import { trashObjectKey } from "../storage/drivers";
 import { toDisplayPath } from "./namespace";
+import { planRestore } from "./restore-plan";
 
 const perPage = 12;
 
@@ -554,6 +555,63 @@ export const deleteFiles = async (bucketName: string, items: string[]) => {
     })
   );
   return { success: true, deleted: allIds.length };
+};
+
+export const restoreFiles = async (bucketName: string, ids: string[]) => {
+  const requested = (await fileRepository.getMany(ids)).filter(
+    (file) => file.bucketName === bucketName
+  );
+  const userId = requested[0]?.userId;
+  if (!userId) return { success: true, restored: 0 };
+
+  const trash = (await fileRepository.listTrash(userId)).filter(
+    (file) => file.bucketName === bucketName && file.deletedAt
+  );
+  const byId = new Map<string, FileRecord>();
+  for (const file of trash) byId.set(file.id, file);
+  for (const file of requested) byId.set(file.id, file);
+
+  for (const file of requested) {
+    let parentId = file.parentId;
+    const seen = new Set<string>();
+    while (parentId && parentId !== "root" && !seen.has(parentId)) {
+      seen.add(parentId);
+      let parent = byId.get(parentId);
+      if (!parent) {
+        parent = (await fileRepository.get(parentId)) ?? undefined;
+        if (parent) byId.set(parent.id, parent);
+      }
+      if (!parent?.deletedAt) break;
+      parentId = parent.parentId;
+    }
+  }
+
+  const plan = planRestore({
+    bucketName,
+    requestedIds: ids,
+    records: [...byId.values()],
+    trash,
+    livePaths: new Set(),
+  });
+  if (!plan.ok) fail(409, "errors.restoreConflict");
+
+  const ordered = plan.orderedIds
+    .map((id) => byId.get(id))
+    .filter((file): file is FileRecord => Boolean(file));
+
+  for (const file of ordered) {
+    const live = await fileRepository.getByPath(bucketName, file.path);
+    if (live && live.id !== file.id) fail(409, "errors.restoreConflict");
+    if (file.type !== "folder" && !file.trashKey) fail(400, "errors.cantMove");
+  }
+
+  for (const file of ordered) {
+    if (file.type !== "folder" && file.trashKey) {
+      await moveBlob(file.trashKey, file.path);
+    }
+    await fileRepository.update({ ...file, deletedAt: null, trashKey: null }, file);
+  }
+  return { success: true, restored: ordered.length };
 };
 
 export const getTrashed = async (event: any, userId: string) => {

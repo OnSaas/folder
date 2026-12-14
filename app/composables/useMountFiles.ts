@@ -10,6 +10,7 @@ export type MountItem = {
 
 export const useMountFiles = () => {
   const route = useRoute();
+  const { t } = useI18n();
   const items = ref<MountItem[]>([]);
   const cursor = ref<string | undefined>();
   const loading = ref(false);
@@ -37,8 +38,9 @@ export const useMountFiles = () => {
       if (reset) items.value = res.items || [];
       else items.value.push(...(res.items || []));
       cursor.value = res.cursor;
-    } catch (e: any) {
-      error.value = e?.data?.message || String(e?.message || e);
+    } catch (e) {
+      console.error(e);
+      error.value = t("mount.listFailed");
     } finally {
       loading.value = false;
     }
