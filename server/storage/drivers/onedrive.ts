@@ -1,5 +1,6 @@
-import type { DriverCaps, ObjectMeta, StorageDriver, UploadPlan } from "./types";
+import type { DriverCaps, ObjectMeta, QuotaInfo, StorageDriver, UploadPlan } from "./types";
 import { bytesToStream, driverError, formBody, joinKey, toBytes } from "./http";
+import { safeFetch } from "../../utils/ssrf";
 
 export type OAuthOptions = {
   clientId: string;
@@ -17,6 +18,10 @@ const caps: DriverCaps = {
   presignGet: false,
   presignPut: false,
   multipart: false,
+  checksum: true,
+  quota: true,
+  deltaList: false,
+  resumeUpload: false,
 };
 
 type GraphItem = {
@@ -63,7 +68,7 @@ export class OneDriveDriver implements StorageDriver {
 
   private async token() {
     if (this.accessToken && this.expiresAt > Date.now() + 30_000) return this.accessToken;
-    const res = await this.fetchImpl("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+    const res = await safeFetch(this.fetchImpl, "https://login.microsoftonline.com/common/oauth2/v2.0/token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: formBody({
@@ -82,16 +87,16 @@ export class OneDriveDriver implements StorageDriver {
     return this.accessToken;
   }
 
-  private async graph(method: string, url: string, init: RequestInit = {}) {
+  private async graph(method: string, url: string, init: RequestInit = {}, crossOrigin: "deny" | "strip" = "deny") {
     const token = await this.token();
-    const res = await this.fetchImpl(url, {
+    const res = await safeFetch(this.fetchImpl, url, {
       method,
       ...init,
       headers: {
         authorization: `Bearer ${token}`,
         ...(init.headers || {}),
       },
-    });
+    }, { crossOrigin });
     return res;
   }
 
@@ -108,7 +113,7 @@ export class OneDriveDriver implements StorageDriver {
       const end = opts.range.end ?? "";
       headers.Range = `bytes=${opts.range.start}-${end}`;
     }
-    const res = await this.graph("GET", `${this.itemPath(path)}:/content`, { headers });
+    const res = await this.graph("GET", `${this.itemPath(path)}:/content`, { headers }, "strip");
     if (res.status === 404) return null;
     if (!res.ok || !res.body) driverError(res.status, await res.text());
     const meta = (await this.head(path)) || {
@@ -184,6 +189,19 @@ export class OneDriveDriver implements StorageDriver {
 
   async initUpload(): Promise<UploadPlan> {
     return { kind: "proxy" };
+  }
+
+  async checksum(path: string) {
+    const meta = await this.head(path);
+    return meta?.etag ?? null;
+  }
+
+  async quota(): Promise<QuotaInfo | null> {
+    const res = await this.graph("GET", "https://graph.microsoft.com/v1.0/me/drive?$select=quota");
+    if (!res.ok) return null;
+    const json = (await res.json()) as { quota?: { used?: number; total?: number } };
+    if (!json.quota || typeof json.quota.used !== "number") return null;
+    return { usedBytes: json.quota.used, totalBytes: json.quota.total };
   }
 
   async test() {

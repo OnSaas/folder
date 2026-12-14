@@ -5,6 +5,7 @@ import type {
   StorageDriver,
   UploadPlan,
 } from "./types";
+import { assertSafeUrlSync, safeFetch, type LookupFn, type SafeUrlOptions } from "../../utils/ssrf";
 
 export type S3Options = {
   endpoint: string;
@@ -15,17 +16,22 @@ export type S3Options = {
   forcePathStyle?: boolean;
   rootPrefix?: string;
   allowHttp?: boolean;
+  lookup?: LookupFn;
 };
 
 const caps: DriverCaps = {
   list: true,
   range: true,
-  move: false,
+  move: true,
   copy: true,
   mkdir: true,
   presignGet: true,
   presignPut: true,
   multipart: true,
+  checksum: true,
+  quota: false,
+  deltaList: false,
+  resumeUpload: false,
 };
 
 function joinKey(prefix: string, path: string) {
@@ -58,14 +64,14 @@ export class S3Driver implements StorageDriver {
   private opts: S3Options;
   private client: AwsClient;
   private fetchImpl: typeof fetch;
+  private safeOpts: SafeUrlOptions;
 
   constructor(id: string, opts: S3Options, fetchImpl: typeof fetch = fetch) {
     this.id = id;
     this.opts = opts;
     this.fetchImpl = fetchImpl;
-    if (!opts.allowHttp && !opts.endpoint.startsWith("https://")) {
-      throw createError({ status: 400, message: "Endpoint must use https" });
-    }
+    this.safeOpts = { allowHttp: opts.allowHttp === true, lookup: opts.lookup };
+    assertSafeUrlSync(opts.endpoint, this.safeOpts);
     this.client = new AwsClient({
       accessKeyId: opts.accessKeyId,
       secretAccessKey: opts.secretAccessKey,
@@ -89,7 +95,7 @@ export class S3Driver implements StorageDriver {
 
   private async signed(method: string, url: string, init: RequestInit = {}) {
     const signed = await this.client.sign(new Request(url, { method, ...init }));
-    return this.fetchImpl(signed);
+    return safeFetch(this.fetchImpl, signed, {}, this.safeOpts);
   }
 
   async head(path: string): Promise<ObjectMeta | null> {
@@ -209,6 +215,16 @@ export class S3Driver implements StorageDriver {
       headers: { "x-amz-copy-source": encodeURI(source) },
     });
     if (!res.ok) throw createError({ status: res.status, message: await res.text() });
+  }
+
+  async move(from: string, to: string) {
+    await this.copy(from, to);
+    await this.delete(from);
+  }
+
+  async checksum(path: string) {
+    const meta = await this.head(path);
+    return meta?.etag?.replace(/^"|"$/g, "") ?? null;
   }
 
   async mkdir(path: string) {

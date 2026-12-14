@@ -67,6 +67,7 @@ export type StorageRecord = {
   type: "r2" | "s3" | "webdav" | "onedrive" | "gdrive";
   mountPath: string;
   readOnly: boolean;
+  enabled: boolean;
   config: Record<string, unknown>;
   secret: string | null;
   status: StorageStatus;

@@ -7,6 +7,7 @@ import {
   xmlLocal,
   xmlLocals,
 } from "./http";
+import { assertSafeUrlSync, safeFetch, type LookupFn, type SafeUrlOptions } from "../../utils/ssrf";
 
 export type WebDavOptions = {
   endpoint: string;
@@ -14,6 +15,7 @@ export type WebDavOptions = {
   password: string;
   rootPrefix?: string;
   allowHttp?: boolean;
+  lookup?: LookupFn;
 };
 
 const caps: DriverCaps = {
@@ -25,6 +27,10 @@ const caps: DriverCaps = {
   presignGet: false,
   presignPut: false,
   multipart: false,
+  checksum: true,
+  quota: false,
+  deltaList: false,
+  resumeUpload: false,
 };
 
 function decodeXml(value: string) {
@@ -75,14 +81,14 @@ export class WebDavDriver implements StorageDriver {
   readonly caps = caps;
   private opts: WebDavOptions;
   private fetchImpl: typeof fetch;
+  private safeOpts: SafeUrlOptions;
 
   constructor(id: string, opts: WebDavOptions, fetchImpl: typeof fetch = fetch) {
     this.id = id;
     this.opts = opts;
     this.fetchImpl = fetchImpl;
-    if (!opts.allowHttp && !opts.endpoint.startsWith("https://")) {
-      driverError(400, "Endpoint must use https");
-    }
+    this.safeOpts = { allowHttp: opts.allowHttp === true, lookup: opts.lookup };
+    assertSafeUrlSync(opts.endpoint, this.safeOpts);
   }
 
   private root() {
@@ -103,12 +109,16 @@ export class WebDavDriver implements StorageDriver {
   }
 
   private async req(method: string, path: string, init: RequestInit = {}) {
-    const res = await this.fetchImpl(this.url(path), {
-      method,
-      ...init,
-      headers: { ...this.headers(init.headers as Record<string, string>), ...(init.headers || {}) },
-    });
-    return res;
+    return safeFetch(
+      this.fetchImpl,
+      this.url(path),
+      {
+        method,
+        ...init,
+        headers: { ...this.headers(init.headers as Record<string, string>), ...(init.headers || {}) },
+      },
+      { ...this.safeOpts, crossOrigin: "strip" }
+    );
   }
 
   async head(path: string): Promise<ObjectMeta | null> {
@@ -212,6 +222,11 @@ export class WebDavDriver implements StorageDriver {
 
   async initUpload(): Promise<UploadPlan> {
     return { kind: "proxy" };
+  }
+
+  async checksum(path: string) {
+    const meta = await this.head(path);
+    return meta?.etag ?? null;
   }
 
   async test() {

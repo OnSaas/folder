@@ -50,6 +50,12 @@ type Entry = {
   isDir?: boolean;
 };
 
+async function contentEtag(bytes: Uint8Array) {
+  const buf = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `"${bytes.byteLength}-${hex.slice(0, 16)}"`;
+}
+
 const caps: DriverCaps = {
   list: true,
   range: true,
@@ -59,6 +65,10 @@ const caps: DriverCaps = {
   presignGet: false,
   presignPut: false,
   multipart: false,
+  checksum: true,
+  quota: true,
+  deltaList: false,
+  resumeUpload: false,
 };
 
 export class MemoryDriver implements StorageDriver {
@@ -108,7 +118,7 @@ export class MemoryDriver implements StorageDriver {
       bytes,
       contentType: opts.contentType,
       updatedAt: Date.now(),
-      etag: `"${bytes.byteLength}-${Date.now()}"`,
+      etag: await contentEtag(bytes),
     };
     this.store.set(path, entry);
     return this.meta(path, entry);
@@ -163,6 +173,17 @@ export class MemoryDriver implements StorageDriver {
 
   async initUpload(): Promise<UploadPlan> {
     return { kind: "proxy" };
+  }
+
+  async checksum(path: string) {
+    const entry = this.store.get(path);
+    return entry ? entry.etag : null;
+  }
+
+  async quota() {
+    return {
+      usedBytes: [...this.store.values()].reduce((n, e) => n + e.bytes.byteLength, 0),
+    };
   }
 
   async test() {

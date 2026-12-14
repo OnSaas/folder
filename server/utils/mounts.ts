@@ -3,6 +3,7 @@ import { getStoredDriver } from "../storage/drivers";
 import { keys } from "../storage/keys";
 import { delKey, getJson, setJson } from "../storage/kv";
 import { assertMountPath, parentObjectPath, pathToId, sanitizeObjectPath } from "./object-path";
+import { assertStorageEnabled } from "./storages";
 import type { StorageDriver } from "../storage/drivers/types";
 import type { StorageRecord } from "../storage/types";
 
@@ -16,6 +17,7 @@ export async function resolveMount(mountPath: string) {
   if (!rec || rec.id === "primary") {
     throw createError({ status: 404, message: "Mount not found" });
   }
+  assertStorageEnabled(rec);
   const driver = await getStoredDriver(rec.id);
   return { rec, driver };
 }

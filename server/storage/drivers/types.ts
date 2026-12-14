@@ -18,6 +18,15 @@ export type DriverCaps = {
   presignGet: boolean;
   presignPut: boolean;
   multipart: boolean;
+  checksum: boolean;
+  quota: boolean;
+  deltaList: boolean;
+  resumeUpload: boolean;
+};
+
+export type QuotaInfo = {
+  usedBytes: number;
+  totalBytes?: number;
 };
 
 export type UploadPlan =
@@ -51,6 +60,12 @@ export interface StorageDriver {
     path: string,
     opts: { contentType?: string; size?: number }
   ): Promise<UploadPlan>;
+  checksum?(path: string): Promise<string | null>;
+  quota?(): Promise<QuotaInfo | null>;
+  deltaList?(
+    prefix: string,
+    since: number
+  ): Promise<{ items: ObjectMeta[]; cursor?: string }>;
   test(): Promise<{ ok: boolean; message?: string; usedBytes?: number }>;
 }
 

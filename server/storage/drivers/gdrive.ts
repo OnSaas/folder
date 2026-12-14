@@ -1,5 +1,6 @@
-import type { DriverCaps, ObjectMeta, StorageDriver, UploadPlan } from "./types";
+import type { DriverCaps, ObjectMeta, QuotaInfo, StorageDriver, UploadPlan } from "./types";
 import { driverError, formBody, joinKey, toBytes } from "./http";
+import { safeFetch } from "../../utils/ssrf";
 
 export type GDriveOptions = {
   clientId: string;
@@ -20,6 +21,10 @@ const caps: DriverCaps = {
   presignGet: false,
   presignPut: false,
   multipart: false,
+  checksum: true,
+  quota: true,
+  deltaList: false,
+  resumeUpload: false,
 };
 
 type DriveFile = {
@@ -64,7 +69,7 @@ export class GDriveDriver implements StorageDriver {
 
   private async token() {
     if (this.accessToken && this.expiresAt > Date.now() + 30_000) return this.accessToken;
-    const res = await this.fetchImpl("https://oauth2.googleapis.com/token", {
+    const res = await safeFetch(this.fetchImpl, "https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: formBody({
@@ -82,13 +87,13 @@ export class GDriveDriver implements StorageDriver {
     return this.accessToken;
   }
 
-  private async api(method: string, url: string, init: RequestInit = {}) {
+  private async api(method: string, url: string, init: RequestInit = {}, crossOrigin: "deny" | "strip" = "deny") {
     const token = await this.token();
-    return this.fetchImpl(url, {
+    return safeFetch(this.fetchImpl, url, {
       method,
       ...init,
       headers: { authorization: `Bearer ${token}`, ...(init.headers || {}) },
-    });
+    }, { crossOrigin });
   }
 
   private async findChild(parentId: string, name: string, folder?: boolean) {
@@ -155,7 +160,7 @@ export class GDriveDriver implements StorageDriver {
       const end = opts.range.end ?? "";
       headers.Range = `bytes=${opts.range.start}-${end}`;
     }
-    const res = await this.api("GET", `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, { headers });
+    const res = await this.api("GET", `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, { headers }, "strip");
     if (res.status === 404) return null;
     if (!res.ok || !res.body) driverError(res.status, await res.text());
     return { body: res.body, meta: fileMeta(file, path) };
@@ -240,6 +245,20 @@ export class GDriveDriver implements StorageDriver {
 
   async initUpload(): Promise<UploadPlan> {
     return { kind: "proxy" };
+  }
+
+  async checksum(path: string) {
+    const meta = await this.head(path);
+    return meta?.etag ?? null;
+  }
+
+  async quota(): Promise<QuotaInfo | null> {
+    const res = await this.api("GET", "https://www.googleapis.com/drive/v3/about?fields=storageQuota");
+    if (!res.ok) return null;
+    const json = (await res.json()) as { storageQuota?: { usage?: string; limit?: string } };
+    if (!json.storageQuota || !json.storageQuota.usage) return null;
+    const total = Number(json.storageQuota.limit || 0);
+    return { usedBytes: Number(json.storageQuota.usage), totalBytes: total > 0 ? total : undefined };
   }
 
   async test() {

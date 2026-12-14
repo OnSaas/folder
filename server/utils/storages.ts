@@ -5,10 +5,23 @@ import type { DriverType } from "../storage/drivers/types";
 import { storageRepository } from "../repositories/storage";
 import { encryptSecret } from "./storage-secret";
 import { assertMountPath } from "./object-path";
+import { assertSafeUrl } from "./ssrf";
 import { clearDriverCache } from "../storage/drivers";
 import { buildDriverFromParts } from "../storage/drivers/factory";
 
 const DRIVER_TYPES: DriverType[] = ["s3", "webdav", "onedrive", "gdrive"];
+
+const SENSITIVE_KEY_PATTERN =
+  /secret|password|passwd|token|credential|accesskey|privatekey|apikey|api[-_]?key/i;
+
+function scrubConfig(config: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(config || {})) {
+    if (SENSITIVE_KEY_PATTERN.test(key)) continue;
+    out[key] = value;
+  }
+  return out;
+}
 
 export function toPublicStorage(rec: StorageRecord) {
   return {
@@ -17,7 +30,8 @@ export function toPublicStorage(rec: StorageRecord) {
     type: rec.type,
     mountPath: rec.mountPath,
     readOnly: rec.readOnly,
-    config: rec.config,
+    enabled: rec.enabled !== false,
+    config: scrubConfig(rec.config),
     status: rec.status,
     lastCheckedAt: rec.lastCheckedAt,
     lastError: rec.lastError,
@@ -25,6 +39,20 @@ export function toPublicStorage(rec: StorageRecord) {
     updatedAt: rec.updatedAt,
     hasSecret: Boolean(rec.secret),
   };
+}
+
+export function assertStorageEnabled(rec: StorageRecord) {
+  if (rec.enabled === false) {
+    throw createError({ status: 503, message: `Storage is disabled: ${rec.name || rec.id}` });
+  }
+}
+
+async function assertSafeEndpoint(type: DriverType, config: Record<string, unknown>) {
+  if (type === "s3" || type === "webdav") {
+    const endpoint = String(config.endpoint || "");
+    if (!endpoint) throw createError({ status: 400, message: "Endpoint is required" });
+    await assertSafeUrl(endpoint, { allowHttp: config.allowHttp === true });
+  }
 }
 
 function pick(body: any, existing: StorageRecord | null | undefined, key: string, fallback = "") {
@@ -55,6 +83,7 @@ export async function buildProbeDriver(body: any, fetchImpl: typeof fetch = fetc
     throw createError({ status: 400, message: `Unsupported driver: ${type}` });
   }
   const config = configFromBody(type, body, null);
+  await assertSafeEndpoint(type, config);
   const secret = secretFromBody(type, body) || {};
   return buildDriverFromParts("probe", type, config, secret as Record<string, string>, fetchImpl);
 }
@@ -102,6 +131,7 @@ export async function saveStorageFromBody(body: any, existing?: StorageRecord | 
     throw createError({ status: 400, message: "Mount path primary is reserved" });
   }
   const config = configFromBody(type, body, existing);
+  await assertSafeEndpoint(type, config);
   let secret = existing?.secret ?? null;
   const nextSecret = secretFromBody(type, body);
   if (nextSecret) {
@@ -115,6 +145,7 @@ export async function saveStorageFromBody(body: any, existing?: StorageRecord | 
     type,
     mountPath,
     readOnly: Boolean(body.readOnly ?? existing?.readOnly ?? false),
+    enabled: body.enabled ?? existing?.enabled ?? true,
     config,
     secret,
     status: existing?.status || "unknown",
