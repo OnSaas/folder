@@ -16,7 +16,31 @@ const newName = ref("");
 const targetPath = ref("");
 const busy = ref(false);
 
+const crossOpen = ref(false);
+const crossAction = ref<"copy" | "move">("copy");
+const { data: storages } = await useFetch("/api/storages");
+const mountStorage = computed(() => storages.value?.find(storage => storage.mountPath === props.mountPath));
+const crossItems = computed(() => [
+  {
+    label: t("operations.copyAcross"),
+    icon: "lucide:copy",
+    disabled: props.item.type === "folder",
+    onSelect: () => { crossAction.value = "copy"; crossOpen.value = true; },
+  },
+  {
+    label: t("operations.moveAcross"),
+    icon: "lucide:folder-input",
+    disabled: props.item.type === "folder" || !!props.readonly,
+    onSelect: () => { crossAction.value = "move"; crossOpen.value = true; },
+  },
+  {
+    label: t("operations.addSync"),
+    icon: "lucide:refresh-cw",
+    onSelect: () => navigateTo({ path: "/sync", query: { create: "1", source: mountStorage.value?.id || "", path: props.item.path } }),
+  },
+]);
 const menuItems = computed(() => [
+  crossItems.value,
   [
     {
       label: t("file.open"),
@@ -169,6 +193,9 @@ async function submitCopy() {
       <Icon v-if="readonly" name="lucide:lock" class="size-4 opacity-50" />
     </div>
   </UContextMenu>
+  <CrossStorageDialog v-if="crossOpen" v-model:open="crossOpen"
+    :source='mountStorage?.id || ""' :action="crossAction" :path="item.path" @changed="emit('changed')" />
+
 
   <UModal v-model:open="renameOpen" :title="t('mount.rename')">
     <template #body>

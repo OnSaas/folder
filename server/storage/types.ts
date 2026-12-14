@@ -72,6 +72,7 @@ export type StorageRecord = {
   secret: string | null;
   status: StorageStatus;
   lastCheckedAt?: number;
+  usedBytes?: number;
   lastError?: string;
   createdAt: number;
   updatedAt: number;
@@ -115,16 +116,20 @@ export type SyncJob = {
   updatedAt: number;
 };
 
+export type SyncStopRequest = "pause" | "cancel";
+
 export type SyncRunPhase = "scan" | "transfer" | "cleanup" | "done";
 
 export type SyncRun = {
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   jobId: string;
-  trigger: "schedule" | "manual" | "event";
-  mode: SyncMode;
+  trigger: "schedule" | "manual" | "event" | "immediate";
+  mode: SyncMode | "copy" | "move";
   status: "queued" | "running" | "success" | "partial" | "failed" | "cancelled" | "paused";
   phase?: SyncRunPhase;
+  stopRequested?: SyncStopRequest;
+  currentPath?: string;
   startedAt: number;
   finishedAt?: number;
   leaseUntil?: number;

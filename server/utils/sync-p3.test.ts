@@ -42,6 +42,8 @@ import {
 } from "../sync/queue";
 import { handleSyncMessage, handleSyncQueueBatch } from "../sync/dispatch";
 import { parseJobBody } from "./sync";
+import { executeImmediateTransfer, immediateJournal } from "./immediate-transfer";
+import { transferObject } from "./transfer";
 
 const OWNER = "owner";
 
@@ -259,6 +261,138 @@ describe("P3 sync engine", () => {
     const saved = await store.getJob(j.id);
     assert.match(saved?.pausedReason || "", /Authentication failed/i);
     assert.equal(denied.calls, 1);
+  });
+
+  it("pauses after the in-flight file and retries the remaining Chinese file", async () => {
+    await addFile(primary, "checkpoint-cn", "files/checkpoint/中文.txt", new Uint8Array([5]));
+    await addFile(primary, "checkpoint-en", "files/checkpoint/a.txt", new Uint8Array([1, 2]));
+    const task = job({ id: "stop-checkpoint", sourcePrefix: "checkpoint", targetStorageId: "checkpoint-dest", targetPrefix: "out" });
+    await store.saveJob(task);
+    let activeRunId = "";
+    let requestPause = true;
+    class CheckpointDriver extends MemoryDriver {
+      async put(...args: Parameters<MemoryDriver["put"]>) {
+        if (requestPause) {
+          requestPause = false;
+          assert.equal((await store.getRun(activeRunId))?.currentPath, "checkpoint/a.txt");
+          assert.equal(await store.requestStop(activeRunId, "pause"), true);
+        }
+        return super.put(...args);
+      }
+    }
+    const target = new CheckpointDriver("checkpoint-dest");
+    setDriverOverride("checkpoint-dest", target);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    activeRunId = started.run.id;
+    await scanRunStep(store, activeRunId);
+    const ids = (await store.listItems(activeRunId)).map(item => item.id);
+    // Duplicate deliveries can happen while the first worker is still writing.
+    await Promise.all([
+      handleSyncMessage({ type: "batch", runId: activeRunId, itemIds: ids }),
+      handleSyncMessage({ type: "batch", runId: activeRunId, itemIds: ids }),
+    ]);
+    const paused = await store.getRun(activeRunId);
+    assert.equal(paused?.status, "paused");
+    assert.equal(paused?.currentPath, undefined);
+    assert.equal(paused?.stats.copied, 1);
+    assert.equal(await target.head("out/中文.txt"), null);
+
+    const retried = await startSyncRun(task.id, "manual", { store, inline: true, retry: true });
+    if (retried.skipped) assert.fail("Expected a retry");
+    assert.equal(retried.run.status, "success");
+    assert.equal(retried.run.stats.copied, 1);
+    assert.ok(await target.head("out/中文.txt"));
+  });
+
+  it("surfaces queued destination failure and expired credentials, then retries safely", async () => {
+    const failures = [
+      { status: "failed", message: "503 target unavailable" },
+      { status: "paused", message: "401 credentials expired" },
+    ];
+    for (const failure of failures) {
+      const storageId = `queued-${failure.status}`;
+      const driver = new FailingDriver(storageId, [failure.message]);
+      setDriverOverride(storageId, driver);
+      const task = job({ id: storageId, sourcePrefix: "docs", targetStorageId: storageId, targetPrefix: "out", retries: 0 });
+      await store.saveJob(task);
+      const started = await startSyncRun(task.id, "manual", { store, inline: false });
+      if (started.skipped) assert.fail("Expected a run");
+      const runId = started.run.id;
+      await handleSyncMessage({ type: "scan", runId });
+      const ids = (await store.listItems(runId, "pending")).map(item => item.id);
+      assert.equal(ids.length, 1);
+      const message = { type: "batch" as const, runId, itemIds: ids };
+      await handleSyncMessage(message);
+      await handleSyncMessage(message);
+      const failed = await store.getRun(runId);
+      assert.equal(failed?.status, failure.status);
+      assert.ok(failed?.errors.some(error => error.message.includes(failure.message)));
+      assert.equal(driver.calls, 1);
+      assert.ok(await primary.head("files/docs/a.txt"));
+
+      const retry = await startSyncRun(task.id, "manual", { store, inline: true, retry: true });
+      if (retry.skipped) assert.fail("Expected a retry");
+      assert.equal(retry.run.status, "success");
+      assert.ok(await driver.head("out/a.txt"));
+    }
+  });
+
+  it("exposes a live API move in the transfer center and cancels it without enqueuing sync work", async () => {
+    Object.assign(globalThis, {
+      defineEventHandler: (handler: unknown) => handler,
+      readBody: async (event: { body: unknown }) => event.body,
+      getRouterParam: (event: { id: string }) => event.id,
+    });
+    const { default: postTransfer } = await import("../api/transfer.post");
+    const { default: getTransfers } = await import("../api/transfers/index.get");
+    const { default: postStop } = await import("../api/transfers/[id].post");
+    const sourcePath = "docs/a.txt";
+    const targetPath = "live/中文.txt";
+    let runId = "";
+    class CancellingDriver extends MemoryDriver {
+      async put(...args: Parameters<MemoryDriver["put"]>) {
+        const runs = await getTransfers({} as any);
+        const live = runs.find(run => run.trigger === "immediate" && run.currentPath === sourcePath);
+        assert.equal(live?.status, "running");
+        assert.equal(live?.canStop, true);
+        runId = live!.id;
+        assert.deepEqual(await postStop({ id: runId, body: { operation: "cancel" } } as any), { ok: true });
+        return super.put(...args);
+      }
+    }
+    const target = new CancellingDriver("dest");
+    setDriverOverride("dest", target);
+    const queueLength = queueMessages.length;
+    try {
+      await assert.rejects(postTransfer({
+        body: { fromPath: sourcePath, toPath: targetPath, toStorageId: "dest", action: "move" },
+      } as any), { statusCode: 409, message: "Transfer cancelled" });
+      const stopped = (await getTransfers({} as any)).find(run => run.id === runId);
+      assert.equal(stopped?.status, "cancelled");
+      assert.equal(stopped?.canStop, false);
+      assert.equal(stopped?.stats.bytes, 3);
+      assert.equal(queueMessages.length, queueLength);
+      assert.ok(await primary.head(`files/${sourcePath}`));
+      assert.ok(await target.head(targetPath));
+    } finally {
+      setDriverOverride("dest", dest);
+    }
+  });
+
+  it("cancels a queued scan before it writes, even after redelivery", async () => {
+    const target = new MemoryDriver("cancel-dest");
+    setDriverOverride("cancel-dest", target);
+    const task = job({ id: "cancel-checkpoint", sourcePrefix: "docs", targetStorageId: "cancel-dest", targetPrefix: "out" });
+    await store.saveJob(task);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    assert.ok(await store.requestStop(started.run.id, "cancel"));
+    const scan = { type: "scan" as const, runId: started.run.id };
+    await handleSyncMessage(scan);
+    await handleSyncMessage(scan);
+    assert.equal(await target.head("out/a.txt"), null);
+    assert.equal((await store.getRun(started.run.id))?.status, "cancelled");
   });
 
   it("does not propagate deletions by default", async () => {
@@ -522,6 +656,102 @@ describe("P3 sync engine", () => {
   });
 });
 
+describe("Immediate transfer journal", () => {
+  const path = "文档.txt";
+  const target = "archive/文档.txt";
+
+  it("records the active file and completes a copy with verified bytes", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new MemoryDriver("target");
+    await src.put(path, new Uint8Array([1, 2, 3]), {});
+    const response = await executeImmediateTransfer(immediateJournal(store), {
+      mode: "copy", sourcePath: path, targetPath: target,
+    }, async (id, copied) => {
+      const [run] = await store.listRecentRuns(1);
+      assert.equal(run?.id, id);
+      assert.equal(run?.status, "running");
+      assert.equal(run?.currentPath, path);
+      assert.equal(run?.stats.scanned, 1);
+      assert.equal((await store.listItems(id))[0]?.status, "pending");
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      return { result };
+    });
+    const run = await store.getRun(response.transferId);
+    assert.equal(run?.status, "success");
+    assert.equal(run?.stats.copied, 1);
+    assert.equal(run?.stats.bytes, 3);
+    assert.equal((await store.getItem(response.transferId))?.status, "done");
+    assert.ok(await src.head(path));
+  });
+
+  it("cancels a move after verification and keeps both copies", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new MemoryDriver("target");
+    await src.put(path, new Uint8Array([1]), {});
+    const response = await executeImmediateTransfer(immediateJournal(store), {
+      mode: "move", sourcePath: path, targetPath: target,
+    }, async (id, copied) => {
+      assert.equal(await store.requestStop(id, "pause"), false);
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      assert.equal(await store.requestStop(id, "cancel"), true);
+      return { result, removeSource: () => src.delete(path) };
+    });
+    assert.equal(response.cancelled, true);
+    assert.equal(response.sourceDeleted, false);
+    assert.equal((await store.getRun(response.transferId))?.status, "cancelled");
+    assert.ok(await src.head(path));
+    assert.ok(await dst.head(target));
+  });
+
+  it("records destination verification failure without attempting source deletion", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new LyingDriver("target");
+    await src.put(path, new Uint8Array([1]), {});
+    await assert.rejects(executeImmediateTransfer(immediateJournal(store), {
+      mode: "move", sourcePath: path, targetPath: target,
+    }, async (_id, copied) => {
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      return { result, removeSource: () => src.delete(path) };
+    }), /size mismatch/);
+    const [run] = await store.listRecentRuns(1);
+    assert.equal(run?.status, "failed");
+    assert.equal(run?.stats.failed, 1);
+    assert.match(run?.errors[0]?.message || "", /size mismatch/);
+    assert.equal((await store.getItem(run!.id))?.status, "failed");
+    assert.ok(await src.head(path));
+  });
+
+  it("stops accepting cancellation after committing a verified move", async () => {
+    const store = new MemorySyncStore();
+    const src = new MemoryDriver("source");
+    const dst = new MemoryDriver("target");
+    await src.put(path, new Uint8Array([1]), {});
+    const response = await executeImmediateTransfer(immediateJournal(store), {
+      mode: "move", sourcePath: path, targetPath: target,
+    }, async (id, copied) => {
+      const result = await transferObject(src, dst, path, target);
+      await copied(result.bytes);
+      return {
+        result,
+        async removeSource() {
+          assert.equal(await store.requestStop(id, "cancel"), false);
+          await src.delete(path);
+        },
+      };
+    });
+    assert.equal(response.sourceDeleted, true);
+    assert.equal((await store.getRun(response.transferId))?.stats.deleted, 1);
+    assert.equal(await src.head(path), null);
+    assert.ok(await dst.head(target));
+  });
+});
+
 describe("P3 D1 migrations", () => {
   it("applies the migration and round-trips jobs, locks, items and snapshots", async () => {
     const { DatabaseSync } = await import("node:sqlite");
@@ -613,6 +843,44 @@ describe("P3 D1 migrations", () => {
     });
     assert.equal((await d1.getSnapshot("d1-job", "a/b.txt"))?.version, "v1");
     assert.equal((await d1.listRuns("d1-job")).length, 1);
+    const applyControl = readFileSync(new URL("../../migrations/0002_sync_run_control.sql", import.meta.url), "utf8");
+    const rollbackControl = readFileSync(new URL("../../migrations/0002_sync_run_control.rollback.sql.example", import.meta.url), "utf8");
+    db.exec(applyControl);
+    const [existingRun] = await d1.listRecentRuns(1);
+    assert.ok(existingRun);
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker1", 10, 100), true);
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 11, 100), false);
+    await d1.releaseRun(existingRun.id, "worker2");
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 12, 100), false);
+    await d1.releaseRun(existingRun.id, "worker1");
+    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 13, 100), true);
+    await d1.setCurrentPath(existingRun.id, "a/中文.txt");
+    assert.ok(await d1.requestStop(existingRun.id, "cancel"));
+    await d1.saveRun(existingRun);
+    assert.equal((await d1.getRun(existingRun.id))?.stopRequested, "cancel");
+    assert.equal((await d1.getRun(existingRun.id))?.currentPath, "a/中文.txt");
+
+    const immediateRun = {
+      ...existingRun, id: "immediate", jobId: "immediate", trigger: "immediate" as const,
+      mode: "move" as const, phase: "transfer" as const,
+    };
+    await d1.saveRun(immediateRun);
+    assert.equal((await d1.getRun("immediate"))?.mode, "move");
+    assert.equal(await d1.requestStop("immediate", "pause"), false);
+    assert.equal(await d1.requestStop("immediate", "cancel"), true);
+    assert.equal(await d1.beginImmediateCompletion("immediate"), false);
+    await d1.saveRun({ ...immediateRun, id: "uncancelled" });
+    assert.equal(await d1.beginImmediateCompletion("uncancelled"), true);
+    assert.equal(await d1.requestStop("uncancelled", "cancel"), false);
+
+    db.exec(rollbackControl);
+    assert.equal((await d1.getRun(existingRun.id))?.stopRequested, undefined);
+    assert.equal((await d1.getJob("d1-job"))?.id, j.id);
+    assert.equal((await d1.getSnapshot("d1-job", "a/b.txt"))?.version, "v1");
+    assert.equal((await d1.getItem(item.id))?.targetPath, "b/b.txt");
+    db.exec(applyControl);
+    assert.equal((await d1.getRun(existingRun.id))?.id, existingRun.id);
+    db.close();
   });
 });
 

@@ -17,6 +17,7 @@ import { listPendingFileEvents, markFileEventFailed, markFileEventProcessed } fr
 import { getJson, setJson, delKey } from "../storage/kv";
 import { keys } from "../storage/keys";
 import { syncJobRepository } from "../repositories/sync";
+import { stopAtCheckpoint } from "./checkpoint";
 import type { SyncStore } from "./store";
 import { getSyncQueue, sendSyncMessage } from "./queue";
 import { getSyncStore, requireSyncStore } from "./runtime";
@@ -36,6 +37,7 @@ type EngineOptions = {
   inline?: boolean;
   now?: number;
   deadline?: number;
+  retry?: boolean;
 };
 
 function httpError(status: number, message: string) {
@@ -132,9 +134,6 @@ export function validateJob(job: SyncJob) {
   if (job.targetStorageId === "primary" && job.mode !== "transfer") {
     throw httpError(400, "Target cannot be primary unless mode is transfer");
   }
-  if (job.mode === "transfer" && sourceStorageId === "primary" && !job.deleteSource) {
-    // Valid: transfer of external data into primary, source kept by default.
-  }
   if (job.deletePolicy === "mirror" && !job.mirrorDeletes) {
     throw httpError(400, "Mirror deletion requires mirrorDeletes=true");
   }
@@ -165,9 +164,9 @@ export function assertNoJobConflicts(job: SyncJob, others: SyncJob[]) {
   }
 }
 
-async function resolveDriver(storageId: string) {
+async function resolveDriver(storageId: string, writable = false) {
   if (!storageId || storageId === "primary") return getDriver("primary");
-  return getStoredDriver(storageId);
+  return getStoredDriver(storageId, { writable, requireEnabled: true });
 }
 
 function toLogicalMeta(meta: ObjectMeta, bucketName: string): ObjectMeta {
@@ -199,6 +198,10 @@ export async function listSourcePage(
     return { items: slice, nextCursor };
   }
   const driver = await resolveDriver(sourceStorageId);
+  if (!cursor && job.sourcePrefix && driver.type !== "webdav") {
+    const exact = await driver.head(job.sourcePrefix);
+    if (exact && !exact.isDir) return { items: [exact] };
+  }
   if (!driver.list) throw httpError(400, "Source storage does not support listing");
   const page = await driver.list(job.sourcePrefix, { cursor, limit: SYNC_SCAN_PAGE });
   return { items: page.items.filter((item) => !item.isDir), nextCursor: page.cursor };
@@ -244,8 +247,20 @@ export async function importLegacyJobs(store: SyncStore) {
 }
 
 async function extendLease(store: SyncStore, run: SyncRun, now: number) {
-  run.leaseUntil = now + SYNC_LEASE_MS;
+  const until = now + SYNC_LEASE_MS;
+  if (!await store.renewRunLease(run.id, run.jobId, until)) {
+    run.status = "failed";
+    run.phase = "done";
+    run.finishedAt = now;
+    run.leaseUntil = 0;
+    run.errors.push({ path: "", message: "This run was superseded by a newer run" });
+    await store.setCurrentPath(run.id, null);
+    await store.saveRun(run);
+    return false;
+  }
+  run.leaseUntil = Math.max(run.leaseUntil || 0, until);
   await store.saveRun(run);
+  return true;
 }
 
 async function lockJob(store: SyncStore, jobId: string, now: number) {
@@ -260,16 +275,22 @@ export async function startSyncRun(
   const now = opts.now ?? Date.now();
   const store = opts.store ?? requireSyncStore();
   await importLegacyJobs(store);
-  const job = await store.getJob(jobId);
+  let job = await store.getJob(jobId);
   if (!job) throw httpError(404, "Job not found");
   if (!job.enabled) return { skipped: true as const, reason: "disabled" };
   if (job.deletedAt) return { skipped: true as const, reason: "deleted" };
-  if (job.pausedReason) return { skipped: true as const, reason: "paused" };
+  if (job.pausedReason && !opts.retry) return { skipped: true as const, reason: "paused" };
   validateJob(job);
   assertNoJobConflicts(job, await store.listJobs());
 
   const locked = await lockJob(store, job.id, now);
   if (!locked) return { skipped: true as const, reason: "locked" };
+  const currentJob = await store.getJob(job.id);
+  if (!currentJob || !currentJob.enabled || (currentJob.pausedReason && !opts.retry)) {
+    await store.unlockJob(job.id, now);
+    return { skipped: true as const, reason: "unavailable" };
+  }
+  job = currentJob;
 
   const mode =
     job.mode === "full" ||
@@ -286,7 +307,7 @@ export async function startSyncRun(
     mode,
     status: "running",
     phase: "scan",
-    startedAt: now,
+    startedAt: Math.max(now, (job.lastRunAt ?? now - 1) + 1),
     leaseUntil: now + SYNC_LEASE_MS,
     stats: emptyStats(),
     errors: [],
@@ -294,7 +315,8 @@ export async function startSyncRun(
   await store.saveRun(run);
   await store.saveJob({
     ...job,
-    lastRunAt: now,
+    pausedReason: null,
+    lastRunAt: run.startedAt,
     nextRunAt: job.schedule.kind === "manual" ? undefined : nextRunAt(job.schedule, now),
     updatedAt: now,
   });
@@ -364,21 +386,22 @@ export async function scanRunStep(
     await failRun(store, run, httpError(404, "Job not found"), now);
     return false;
   }
-  await extendLease(store, run, now);
+  if (!await extendLease(store, run, now) || await stopAtCheckpoint(store, run, job)) return false;
   let page;
+  let targetDriver;
   try {
     page = await listSourcePage(job, run.cursor);
+    targetDriver = await resolveDriver(job.targetStorageId, true);
   } catch (err) {
     const message = errorMessage(err);
     if (isAuthError(message)) {
       await pauseForAuth(store, job, run, message, now);
       return false;
     }
-    throw err;
+    await failRun(store, run, err, now);
+    return false;
   }
   const items: TransferItem[] = [];
-  let pending = 0;
-  const targetDriver = await resolveDriver(job.targetStorageId);
 
   for (const meta of page.items) {
     const rel = relativePath(meta.path, job.sourcePrefix);
@@ -386,9 +409,10 @@ export async function scanRunStep(
       run.stats.skipped += 1;
       continue;
     }
-    const targetPath = joinPrefix(job.targetPrefix, rel);
+    const targetPath = joinPrefix(job.targetPrefix, rel || meta.path.split("/").pop() || "");
     const version = sourceVersionOf(meta);
-    const itemId = await transferItemId(job.id, meta.path, version);
+    const route = JSON.stringify([job.sourceStorageId || "primary", meta.path, job.targetStorageId, targetPath]);
+    const itemId = await transferItemId(job.id, route, version);
     if (!isIncluded(meta.path, meta.path.split("/").pop() || "", job.includes)) {
       run.stats.skipped += 1;
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
@@ -415,10 +439,11 @@ export async function scanRunStep(
         await pauseForAuth(store, job, run, message, now);
         return false;
       }
-      throw err;
+      await failRun(store, run, err, now);
+      return false;
     }
 
-    if (run.mode === "incremental" && snapshot && snapshot.version === version && destMeta) {
+    if (run.mode === "incremental" && existing?.status === "skipped" && snapshot?.targetPath === targetPath && snapshot.version === version && destMeta) {
       run.stats.skipped += 1;
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
       continue;
@@ -428,13 +453,13 @@ export async function scanRunStep(
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
       continue;
     }
-    pending += 1;
     items.push(baseItem(itemId, run, job, meta, targetPath, version, "pending", now));
   }
 
   run.stats.scanned += page.items.length;
   run.cursor = page.nextCursor;
   await store.upsertItems(items);
+  if (await stopAtCheckpoint(store, run, job)) return false;
 
   if (page.nextCursor) {
     await store.saveRun(run);
@@ -448,8 +473,8 @@ export async function scanRunStep(
 
   if (getSyncQueue()) {
     const allItems = await store.listItems(run.id, "pending");
-    for (let i = 0; i < allItems.length; i += SYNC_BATCH_SIZE) {
-      const ids = allItems.slice(i, i + SYNC_BATCH_SIZE).map((item) => item.id);
+    if (allItems.length) {
+      const ids = allItems.slice(0, SYNC_BATCH_SIZE).map(item => item.id);
       await sendSyncMessage({ type: "batch", runId: run.id, itemIds: ids });
     }
     if (allItems.length === 0) await finalizeRun(store, run.id);
@@ -594,14 +619,13 @@ export async function processItemBatch(
   if (!run || !runIsActive(run)) return run;
   const job = await store.getJob(run.jobId);
   if (!job) return run;
-  if (job.pausedReason) return run;
-  await extendLease(store, run, now);
+  if (!await extendLease(store, run, now) || job.pausedReason || await stopAtCheckpoint(store, run, job)) return run;
 
   let src: StorageDriver;
   let dst: StorageDriver;
   try {
-    src = await resolveDriver(job.sourceStorageId || "primary");
-    dst = await resolveDriver(job.targetStorageId);
+    src = await resolveDriver(job.sourceStorageId || "primary", job.mode === "transfer" && job.deleteSource);
+    dst = await resolveDriver(job.targetStorageId, true);
   } catch (err) {
     await failRun(store, run, err, now);
     return (await store.getRun(run.id)) || run;
@@ -611,14 +635,14 @@ export async function processItemBatch(
   if ((job.sourceStorageId || "primary") === "primary" || job.targetStorageId === "primary") {
     bucketName = (await ensureOwnerAndBucket()).bucket.name;
   }
-  let futureRetry: number | null = null;
   for (const id of itemIds) {
+    if (await stopAtCheckpoint(store, run, job)) return run;
     const item = await store.getItem(id);
-    if (!item || item.status !== "pending") continue;
+    if (!item || item.runId !== run.id || item.status !== "pending") continue;
     if (item.nextAttemptAt && item.nextAttemptAt > now) {
-      futureRetry = Math.min(futureRetry ?? Infinity, item.nextAttemptAt);
       continue;
     }
+    await store.setCurrentPath(run.id, item.sourcePath);
     try {
       const result = await processItem(store, item, job, src, dst, now, bucketName);
       if (result.deleted) run.stats.deleted += 1;
@@ -640,7 +664,6 @@ export async function processItemBatch(
       if (isRetryableError(message) && item.attempts <= retries) {
         item.status = "pending";
         item.nextAttemptAt = now + backoffMs(item.attempts - 1);
-        futureRetry = Math.min(futureRetry ?? Infinity, item.nextAttemptAt);
         await store.updateItem(item);
       } else {
         item.status = "failed";
@@ -651,44 +674,25 @@ export async function processItemBatch(
           run.errors.push({ path: item.sourcePath, message });
         }
       }
+    } finally {
+      await store.setCurrentPath(run.id, null);
     }
+    await store.saveRun(run);
   }
 
-  await store.saveRun(run);
-
-  if (futureRetry) {
-    const delay = Math.max(1, Math.ceil((futureRetry - Date.now()) / 1000));
-    if (getSyncQueue()) {
-      await sendSyncMessage(
-        {
-          type: "batch",
-          runId,
-          itemIds: [
-            ...new Set([
-              ...itemIds,
-              ...(await store.listItems(runId, "pending"))
-                .filter((item) => item.nextAttemptAt && item.nextAttemptAt > now)
-                .map((item) => item.id),
-            ]),
-          ],
-        },
-        { delaySeconds: delay }
-      );
-    }
-    return run;
-  }
+  if (await stopAtCheckpoint(store, run, job)) return run;
 
   const remaining = await store.listItems(runId, "pending");
   if (remaining.length === 0) return finalizeRun(store, runId);
   if (!getSyncQueue()) return run;
 
-  for (let i = 0; i < remaining.length; i += SYNC_BATCH_SIZE) {
-    await sendSyncMessage({
-      type: "batch",
-      runId,
-      itemIds: remaining.slice(i, i + SYNC_BATCH_SIZE).map((item) => item.id),
-    });
-  }
+  const ready = remaining.filter(item => !item.nextAttemptAt || item.nextAttemptAt <= now);
+  const items = (ready.length ? ready : remaining)
+    .slice(0, SYNC_BATCH_SIZE).map(item => item.id);
+  const nextAt = Math.min(...remaining.map(item => item.nextAttemptAt ?? now));
+  const delaySeconds = Math.max(1, Math.ceil((nextAt - Date.now()) / 1000));
+  if (!ready.length) await extendLease(store, run, nextAt);
+  await sendSyncMessage({ type: "batch", runId, itemIds: items }, ready.length ? undefined : { delaySeconds });
   return run;
 }
 
@@ -696,7 +700,7 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
   const s = store ?? requireSyncStore();
   const job = await s.getJob(jobId);
   if (!job) throw httpError(404, "Job not found");
-  const dst = await resolveDriver(job.targetStorageId);
+  const dst = await resolveDriver(job.targetStorageId, true);
   const isPrimaryTarget = job.targetStorageId === "primary";
   const bucketName = isPrimaryTarget ? (await ensureOwnerAndBucket()).bucket.name : "";
   const remotePrefix = isPrimaryTarget
@@ -740,10 +744,11 @@ async function performMirrorDeletes(store: SyncStore, run: SyncRun, job: SyncJob
     });
     return;
   }
-  const dst = await resolveDriver(job.targetStorageId);
+  const dst = await resolveDriver(job.targetStorageId, true);
   const bucketName =
     job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
   for (const logicalPath of preview.candidates) {
+    if (await stopAtCheckpoint(store, run, job)) return;
     const path =
       job.targetStorageId === "primary" ? toObjectPath(bucketName, logicalPath) : logicalPath;
     try {
@@ -767,12 +772,13 @@ export async function finalizeRun(
   runId: string,
   now = Date.now()
 ): Promise<SyncRun> {
-  let run = await store.getRun(runId);
+  const run = await store.getRun(runId);
   if (!run) throw httpError(404, "Run not found");
   if (!runIsActive(run)) return run;
   const job = await store.getJob(run.jobId);
   if (!job) return run;
 
+  if (await stopAtCheckpoint(store, run, job)) return run;
   const pending = await store.listItems(run.id, "pending");
   if (pending.length > 0) {
     const next = Math.min(
@@ -791,13 +797,11 @@ export async function finalizeRun(
     return run;
   }
 
-  if (job.mode !== "transfer" || job.deletePolicy === "keep") {
-    // Default: deletions never propagate.
-  }
   if (job.mirrorDeletes && (job.deletePolicy === "mirror" || job.deletePolicy === "trash")) {
     run.phase = "cleanup";
     await store.saveRun(run);
     await performMirrorDeletes(store, run, job, now);
+    if (!runIsActive(run) || await stopAtCheckpoint(store, run, job)) return run;
   }
 
   run.status = run.stats.failed
@@ -815,7 +819,7 @@ export async function finalizeRun(
     .slice(0, 500);
   const updated: SyncJob = {
     ...job,
-    lastRunAt: now,
+    lastRunAt: run.startedAt,
     lastSuccessStartedAt:
       run.status === "success" ? now : job.lastSuccessStartedAt ?? undefined,
     failedPaths,

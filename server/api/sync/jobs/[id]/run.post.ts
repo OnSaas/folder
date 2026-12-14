@@ -6,7 +6,8 @@ export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, "id") || "";
   const job = await getSyncJob(id);
   if (!job) throw createError({ status: 404, message: "Job not found" });
-  const result = await runSyncJob(job, "manual");
+  const body = await readBody<{ retry?: boolean }>(event);
+  const result = await runSyncJob(job, "manual", Date.now(), body?.retry === true);
   try {
     await ensureTickChain();
   } catch {

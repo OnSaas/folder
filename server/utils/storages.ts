@@ -34,6 +34,7 @@ export function toPublicStorage(rec: StorageRecord) {
     config: scrubConfig(rec.config),
     status: rec.status,
     lastCheckedAt: rec.lastCheckedAt,
+    usedBytes: rec.usedBytes,
     lastError: rec.lastError,
     createdAt: rec.createdAt,
     updatedAt: rec.updatedAt,
@@ -149,6 +150,7 @@ export async function saveStorageFromBody(body: any, existing?: StorageRecord | 
     config,
     secret,
     status: existing?.status || "unknown",
+    usedBytes: existing?.usedBytes,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };

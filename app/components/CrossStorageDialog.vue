@@ -1,0 +1,60 @@
+<script setup lang="ts">
+const open = defineModel<boolean>("open", { required: true });
+const props = defineProps<{
+  action: "copy" | "move";
+  path: string;
+  source: string;
+}>();
+const emit = defineEmits<{ changed: [] }>();
+const { t } = useI18n();
+const toast = useToast();
+const { data: storages } = await useFetch("/api/storages");
+const targets = computed(() => (storages.value || [])
+  .filter(item => item.id !== props.source && item.enabled && !item.readOnly)
+  .map(item => ({ label: item.name, value: item.id })));
+const target = ref("");
+const path = ref("");
+const busy = ref(false);
+
+watch(open, (value) => {
+  if (!value) return;
+  target.value = "";
+  path.value = props.path.split("/").pop() || "";
+}, { immediate: true });
+
+async function submit() {
+  busy.value = true;
+  try {
+    await $fetch("/api/transfer", {
+      method: "POST",
+      body: {
+        action: props.action, fromPath: props.path, fromStorageId: props.source,
+        toStorageId: target.value, toPath: path.value,
+      },
+    });
+    open.value = false;
+    toast.add({ title: t("common.success"), color: "success" });
+    emit("changed");
+  } catch (error: any) {
+    toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <UModal v-model:open="open" :title="t(action === 'move' ? 'operations.moveAcross' : 'operations.copyAcross')">
+    <template #body>
+      <form class="grid gap-3" @submit.prevent="submit">
+        <UFormField :label="t('settings.syncTarget')">
+          <USelect v-model="target" :items="targets" class="w-full" />
+        </UFormField>
+        <UFormField :label="t('operations.examplePath')">
+          <UInput v-model="path" class="w-full" required />
+        </UFormField>
+        <UButton type="submit" :disabled="!target || !path.trim()" :loading="busy">{{ t("common.submit") }}</UButton>
+      </form>
+    </template>
+  </UModal>
+</template>

@@ -4,19 +4,14 @@ const { aside } = useAside();
 const { t } = useI18n();
 
 const { data: storages } = await useFetch("/api/storages");
-const { data: syncSummary } = await useFetch("/api/sync/summary");
+
 
 const statusColor = (status?: string) =>
   status === "ok" ? "bg-green-500" : status === "error" ? "bg-red-500" : "bg-neutral-400";
 
 const mounts = computed(() =>
-  (storages.value || []).filter((item: any) => item.id !== "primary")
+  (storages.value || []).filter((item: any) => item.id !== "primary" && item.enabled)
 );
-
-const syncLabel = computed(() => {
-  const failed = syncSummary.value?.failed || 0;
-  return failed ? `${t("navigation.sync")} (${failed})` : t("navigation.sync");
-});
 
 const groups = computed(() => [
   {
@@ -40,7 +35,8 @@ const groups = computed(() => [
     key: "sync",
     title: t("navigation.groupSync"),
     items: [
-      { label: syncLabel, icon: "lucide:refresh-cw", to: `/settings#sync` },
+      { label: t("operations.sync"), icon: "lucide:refresh-cw", to: "/sync" },
+      { label: t("operations.transfers"), icon: "lucide:arrow-left-right", to: "/transfers" },
     ],
   },
   {
@@ -52,6 +48,10 @@ const groups = computed(() => [
     ],
   },
 ]);
+const isActive = (to: string) => {
+  const [path, hash] = to.split("#");
+  return route.path === path && (hash ? route.hash === `#${hash}` : to !== "/settings" || route.hash !== "#storage");
+};
 </script>
 
 <template>
@@ -65,7 +65,17 @@ const groups = computed(() => [
     <div class="flex flex-col gap-5">
       <div v-for="group in groups" :key="group.key" class="flex flex-col gap-1">
         <p class="px-2 text-xs uppercase tracking-wide opacity-50">{{ group.title }}</p>
-        <UNavigationMenu orientation="vertical" :items="[group.items]" />
+        <NuxtLink
+          v-for="item in group.items"
+          :key="item.to"
+          :to="item.to"
+          :aria-current="isActive(item.to) ? 'page' : undefined"
+          class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-elevated"
+          :class="{ 'bg-elevated font-medium': isActive(item.to) }"
+        >
+          <Icon :name="item.icon" class="size-4 shrink-0" />
+          {{ item.label }}
+        </NuxtLink>
         <ul v-if="group.key === 'storage' && mounts.length" class="flex flex-col">
           <li v-for="mount in mounts" :key="mount.id">
             <NuxtLink

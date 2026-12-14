@@ -2,6 +2,7 @@ import type {
   SyncJob,
   SyncRun,
   SyncSnapshot,
+  SyncStopRequest,
   TransferItem,
 } from "../storage/types";
 
@@ -14,10 +15,17 @@ export type SyncStore = {
   countEnabledJobs(): Promise<number>;
   tryLockJob(id: string, until: number, now: number): Promise<boolean>;
   unlockJob(id: string, now?: number): Promise<void>;
+  renewRunLease(runId: string, jobId: string, until: number): Promise<boolean>;
 
   getRun(id: string): Promise<SyncRun | null>;
+  listRecentRuns(limit: number, syncOnly?: boolean): Promise<SyncRun[]>;
   listRuns(jobId: string, limit?: number): Promise<SyncRun[]>;
   saveRun(run: SyncRun): Promise<SyncRun>;
+  beginImmediateCompletion(id: string): Promise<boolean>;
+  requestStop(id: string, operation: SyncStopRequest): Promise<boolean>;
+  setCurrentPath(id: string, path: string | null): Promise<void>;
+  tryClaimRun(id: string, token: string, now: number, until: number): Promise<boolean>;
+  releaseRun(id: string, token: string): Promise<void>;
 
   getItem(id: string): Promise<TransferItem | null>;
   listItems(runId: string, status?: TransferItem["status"]): Promise<TransferItem[]>;
@@ -39,6 +47,7 @@ export class MemorySyncStore implements SyncStore {
   items = new Map<string, TransferItem>();
   snapshots = new Map<string, SyncSnapshot>();
   locks = new Map<string, number>();
+  workers = new Map<string, { token: string; until: number }>();
 
   async listJobs() {
     return [...this.jobs.values()].map(clone).sort((a, b) => a.createdAt - b.createdAt);
@@ -92,9 +101,22 @@ export class MemorySyncStore implements SyncStore {
     this.locks.delete(id);
   }
 
+  async renewRunLease(runId: string, jobId: string, until: number) {
+    const [latest] = await this.listRuns(jobId, 1);
+    if (latest?.id !== runId || !["running", "queued"].includes(latest.status)) return false;
+    this.locks.set(jobId, Math.max(until, this.locks.get(jobId) || 0));
+    return true;
+  }
+
   async getRun(id: string) {
     const run = this.runs.get(id);
     return run ? clone(run) : null;
+  }
+
+  async listRecentRuns(limit: number, syncOnly = false) {
+    return [...this.runs.values()]
+      .filter(run => !syncOnly || run.trigger !== "immediate")
+      .sort((a, b) => b.startedAt - a.startedAt).slice(0, limit).map(clone);
   }
 
   async listRuns(jobId: string, limit = 30) {
@@ -106,8 +128,43 @@ export class MemorySyncStore implements SyncStore {
   }
 
   async saveRun(run: SyncRun) {
-    this.runs.set(run.id, clone(run));
+    const previous = this.runs.get(run.id);
+    this.runs.set(run.id, clone({
+      ...run, stopRequested: previous?.stopRequested, currentPath: previous?.currentPath ?? run.currentPath,
+    }));
     return clone(run);
+  }
+
+  async beginImmediateCompletion(id: string) {
+    const run = this.runs.get(id);
+    if (run?.trigger !== "immediate" || run.status !== "running" || run.phase !== "transfer" || run.stopRequested) {
+      return false;
+    }
+    run.phase = "cleanup";
+    return true;
+  }
+
+  async requestStop(id: string, operation: SyncStopRequest) {
+    const run = this.runs.get(id);
+    if (!run || !["running", "queued"].includes(run.status)) return false;
+    if (run.trigger === "immediate" && (operation !== "cancel" || run.phase !== "transfer")) return false;
+    run.stopRequested = operation;
+    return true;
+  }
+
+  async setCurrentPath(id: string, path: string | null) {
+    const run = this.runs.get(id);
+    if (run) run.currentPath = path ?? undefined;
+  }
+
+  async tryClaimRun(id: string, token: string, now: number, until: number) {
+    if ((this.workers.get(id)?.until || 0) > now) return false;
+    this.workers.set(id, { token, until });
+    return true;
+  }
+
+  async releaseRun(id: string, token: string) {
+    if (this.workers.get(id)?.token === token) this.workers.delete(id);
   }
 
   async getItem(id: string) {

@@ -23,6 +23,7 @@ export const keys = {
     `cache:list:${storageId}:${digest}`,
   syncJob: (id: string) => `sync:job:${id}`,
   syncJobs: () => `idx:sync:jobs`,
+  immediateTransferItem: (id: string) => `transfer:immediate:item:${id}`,
   syncRun: (id: string) => `sync:run:${id}`,
   syncRuns: (jobId: string) => `idx:sync:runs:${jobId}`,
   syncLock: (jobId: string) => `sync:lock:${jobId}`,
