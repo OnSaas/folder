@@ -29,4 +29,6 @@ export const keys = {
   fileEvent: (id: string) => `event:${id}`,
   fileEvents: () => `idx:events:all`,
   fileEventIdem: (key: string) => `idx:events:idem:${key}`,
+  syncD1Imported: () => `sync:d1:imported:v1`,
+  syncScheduler: () => `sync:scheduler`,
 };

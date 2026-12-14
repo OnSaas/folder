@@ -1,18 +1,23 @@
 import { ulid } from "ulidx";
 import { SCHEMA_VERSION } from "~~/server/storage/types";
-import { syncJobRepository } from "~~/server/repositories/sync";
-import { parseJobBody, assertTargetStorage } from "~~/server/utils/sync";
+import { listSyncJobs, saveSyncJob } from "~~/server/sync/service";
+import { parseJobBody, assertSourceStorage, assertTargetStorage } from "~~/server/utils/sync";
+import { assertNoJobConflicts, validateJob } from "~~/server/sync/engine";
 
 export default defineEventHandler(async (event) => {
   const body = await readBody(event);
   const parsed = parseJobBody(body);
+  await assertSourceStorage(parsed.sourceStorageId || "primary");
   await assertTargetStorage(parsed.targetStorageId);
   const now = Date.now();
-  return syncJobRepository.save({
+  const job = {
     ...parsed,
     schemaVersion: SCHEMA_VERSION,
     id: ulid() as string,
     createdAt: now,
     updatedAt: now,
-  });
+  };
+  validateJob(job);
+  assertNoJobConflicts(job, await listSyncJobs());
+  return saveSyncJob(job);
 });

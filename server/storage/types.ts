@@ -82,20 +82,31 @@ export type SyncSchedule =
   | { kind: "interval"; everyMinutes: number }
   | { kind: "cron"; expr: string; tz: string };
 
+export type SyncMode = "incremental" | "full" | "transfer";
+
 export type SyncJob = {
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   name: string;
   enabled: boolean;
+  sourceStorageId?: string;
   sourcePrefix: string;
   targetStorageId: string;
   targetPrefix: string;
-  mode: "incremental" | "full";
+  mode: SyncMode;
   deletePolicy: "keep" | "trash" | "mirror";
   conflict: "overwrite" | "skip" | "newer";
+  includes?: string[];
   excludes: string[];
   schedule: SyncSchedule;
+  eventTrigger?: boolean;
+  retries?: number;
+  mirrorDeletes?: boolean;
+  deleteThreshold?: number;
+  deleteSource?: boolean;
   weeklyFullVerify?: boolean;
+  deletedAt?: number | null;
+  pausedReason?: string | null;
   lastRunAt?: number;
   lastSuccessStartedAt?: number;
   nextRunAt?: number;
@@ -104,15 +115,19 @@ export type SyncJob = {
   updatedAt: number;
 };
 
+export type SyncRunPhase = "scan" | "transfer" | "cleanup" | "done";
+
 export type SyncRun = {
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   jobId: string;
-  trigger: "schedule" | "manual";
-  mode: "incremental" | "full";
-  status: "queued" | "running" | "success" | "partial" | "failed" | "cancelled";
+  trigger: "schedule" | "manual" | "event";
+  mode: SyncMode;
+  status: "queued" | "running" | "success" | "partial" | "failed" | "cancelled" | "paused";
+  phase?: SyncRunPhase;
   startedAt: number;
   finishedAt?: number;
+  leaseUntil?: number;
   cursor?: string;
   stats: {
     scanned: number;
@@ -123,6 +138,35 @@ export type SyncRun = {
     bytes: number;
   };
   errors: { path: string; message: string }[];
+};
+
+export type TransferItemStatus = "pending" | "done" | "skipped" | "failed";
+
+export type TransferItem = {
+  id: string;
+  runId: string;
+  jobId: string;
+  sourcePath: string;
+  targetPath: string;
+  op: "put" | "delete";
+  status: TransferItemStatus;
+  size: number;
+  sourceVersion: string;
+  targetVersion?: string | null;
+  attempts: number;
+  nextAttemptAt?: number | null;
+  error?: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type SyncSnapshot = {
+  jobId: string;
+  sourcePath: string;
+  targetPath: string;
+  version: string;
+  size: number;
+  syncedAt: number;
 };
 
 export type KvStore = {

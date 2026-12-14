@@ -1,13 +1,13 @@
-import { syncJobRepository, syncRunRepository } from "~~/server/repositories/sync";
+import { getSyncJob, listSyncRuns } from "~~/server/sync/service";
 import { ensureOwnerAndBucket } from "~~/server/utils/owner";
 import { toDisplayPath } from "~~/server/utils/namespace";
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, "id") || "";
-  const job = await syncJobRepository.get(id);
+  const job = await getSyncJob(id);
   if (!job) throw createError({ status: 404, message: "Job not found" });
   const { bucket } = await ensureOwnerAndBucket();
-  const runs = await syncRunRepository.list(id);
+  const runs = await listSyncRuns(id);
   return runs.map((run) => ({
     ...run,
     errors: run.errors.map((err) => ({

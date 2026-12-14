@@ -11,7 +11,16 @@ import { trashObjectKey } from "../storage/drivers/types";
 import { sanitizeObjectPath } from "./object-path";
 import { toObjectPath, toDisplayPath } from "./namespace";
 import { ensureOwnerAndBucket } from "./owner";
-import { isExcluded, nextRunAt } from "./sync-match";
+import {
+  isExcluded,
+  isIncluded,
+  nextRunAt,
+  shouldCopy,
+} from "./sync-match";
+import { getSyncStore } from "../sync/runtime";
+import { startSyncRun, validateJob } from "../sync/engine";
+
+export { shouldCopy } from "./sync-match";
 
 export const SYNC_MAX_FILE_BYTES = 20 * 1024 * 1024;
 export const SYNC_MAX_FILES = 25;
@@ -39,16 +48,12 @@ function relativePath(path: string, prefix: string) {
   return full.slice(base.length + 1);
 }
 
-export function shouldCopy(
+export function shouldCopyLegacy(
   conflict: SyncJob["conflict"],
   source: { size: number; updatedAt: number; etag?: string },
   dest: ObjectMeta | null
 ) {
-  if (!dest) return true;
-  if (conflict === "overwrite") return true;
-  if (conflict === "skip") return false;
-  if (source.etag && dest.etag && source.etag === dest.etag) return false;
-  return source.updatedAt > dest.updatedAt;
+  return shouldCopy(conflict, source, dest);
 }
 
 async function acquireLock(jobId: string) {
@@ -105,9 +110,15 @@ async function listAll(driver: StorageDriver, prefix: string) {
   return items;
 }
 
-export async function runSyncJob(job: SyncJob, trigger: SyncRun["trigger"], now = Date.now()) {
+async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now = Date.now()) {
   if (job.targetStorageId === "primary") {
     throw createError({ status: 400, message: "Target cannot be primary" });
+  }
+  if (job.mode === "transfer" || (job.sourceStorageId || "primary") !== "primary") {
+    throw createError({
+      status: 503,
+      message: "Transfer and non-primary sources require the D1 sync engine (SYNC_DB)",
+    });
   }
   const locked = await acquireLock(job.id);
   if (!locked) return { skipped: true as const };
@@ -265,22 +276,68 @@ export async function runSyncJob(job: SyncJob, trigger: SyncRun["trigger"], now 
   }
 }
 
-export async function tickDueJobs(now = Date.now()) {
+async function tickLegacyDueJobs(now = Date.now()) {
   const jobs = await syncJobRepository.list();
   const results = [];
   for (const job of jobs) {
     if (!job.enabled) continue;
     if (job.schedule.kind === "manual") continue;
     if ((job.nextRunAt ?? 0) > now) continue;
-    results.push(await runSyncJob(job, "schedule", now));
+    results.push(await runLegacySyncJob(job, "schedule", now));
   }
   return results;
 }
 
-export function parseJobBody(body: any, existing?: SyncJob | null): Omit<SyncJob, "id" | "createdAt" | "updatedAt" | "schemaVersion"> {
+/**
+ * Single active executor facade. When a D1 binding is present the P3 engine
+ * owns scheduling and the legacy KV executor is not used, so the old and new
+ * implementations never run at the same time. Local development without D1
+ * falls back to the legacy KV path.
+ */
+export async function runSyncJob(
+  job: SyncJob,
+  trigger: SyncRun["trigger"],
+  now = Date.now()
+) {
+  const store = getSyncStore();
+  if (store) {
+    const result = await startSyncRun(job.id, trigger === "manual" ? "manual" : "schedule", {
+      store,
+      now,
+    });
+    if (result.skipped) return { skipped: true as const };
+    return { skipped: false as const, run: result.run, job: result.job };
+  }
+  return runLegacySyncJob(job, trigger, now);
+}
+
+export async function tickDueJobs(now = Date.now()) {
+  const store = getSyncStore();
+  if (!store) return tickLegacyDueJobs(now);
+  const { runSchedulerTick } = await import("../sync/engine");
+  return runSchedulerTick({ store, now });
+}
+
+export function parseJobBody(
+  body: any,
+  existing?: SyncJob | null
+): Omit<SyncJob, "id" | "createdAt" | "updatedAt" | "schemaVersion"> {
+  const existingMode = existing?.mode || "incremental";
+  const modeRaw = String(body.mode || existingMode);
+  const mode: SyncJob["mode"] =
+    modeRaw === "full" || modeRaw === "transfer" ? modeRaw : "incremental";
+  const sourceStorageId = String(
+    body.sourceStorageId ?? existing?.sourceStorageId ?? "primary"
+  );
   const targetStorageId = String(body.targetStorageId || existing?.targetStorageId || "");
-  if (!targetStorageId || targetStorageId === "primary") {
+  if (!targetStorageId) {
     throw createError({ status: 400, message: "Target storage is required" });
+  }
+  if (sourceStorageId === targetStorageId) {
+    throw createError({ status: 400, message: "Source and target storage must differ" });
+  }
+  if (targetStorageId === "primary" && mode !== "transfer") {
+    throw createError({ status: 400, message: "Target cannot be primary" });
   }
   const scheduleKind = String(body.schedule?.kind || existing?.schedule.kind || "manual");
   let schedule: SyncJob["schedule"] = { kind: "manual" };
@@ -296,7 +353,11 @@ export function parseJobBody(body: any, existing?: SyncJob | null): Omit<SyncJob
       ),
     };
   } else if (scheduleKind === "cron") {
-    const expr = String(body.schedule?.expr || (existing?.schedule.kind === "cron" ? existing.schedule.expr : "") || "0 * * * *");
+    const expr = String(
+      body.schedule?.expr ||
+        (existing?.schedule.kind === "cron" ? existing.schedule.expr : "") ||
+        "0 * * * *"
+    );
     if (expr.trim().split(/\s+/).length !== 5) {
       throw createError({ status: 400, message: "Invalid cron expression" });
     }
@@ -307,24 +368,54 @@ export function parseJobBody(body: any, existing?: SyncJob | null): Omit<SyncJob
   const excludes = Array.isArray(body.excludes)
     ? body.excludes.map((item: unknown) => String(item)).filter(Boolean)
     : existing?.excludes || [".DS_Store", "*.tmp"];
+  const includes = Array.isArray(body.includes)
+    ? body.includes.map((item: unknown) => String(item)).filter(Boolean)
+    : existing?.includes || ["*"];
+  const deletePolicy =
+    body.deletePolicy === "trash" || body.deletePolicy === "mirror" || body.deletePolicy === "keep"
+      ? body.deletePolicy
+      : existing?.deletePolicy || "keep";
+  const mirrorDeletes = Boolean(
+    body.mirrorDeletes ??
+      existing?.mirrorDeletes ??
+      (existing?.deletePolicy === "mirror" || existing?.deletePolicy === "trash")
+  );
+  if (deletePolicy === "mirror" && !mirrorDeletes) {
+    throw createError({
+      status: 400,
+      message: "Mirror deletion requires mirrorDeletes=true",
+    });
+  }
+  const retriesRaw = Number(body.retries ?? existing?.retries ?? 3);
+  const retries = Math.max(0, Math.min(10, Number.isFinite(retriesRaw) ? retriesRaw : 3));
+  const deleteThresholdRaw = Number(body.deleteThreshold ?? existing?.deleteThreshold ?? 100);
+  const deleteThreshold = Math.max(
+    0,
+    Number.isFinite(deleteThresholdRaw) ? deleteThresholdRaw : 100
+  );
   return {
     name: String(body.name || existing?.name || "Backup"),
     enabled: Boolean(body.enabled ?? existing?.enabled ?? true),
+    sourceStorageId,
     sourcePrefix,
     targetStorageId,
     targetPrefix,
-    mode: (body.mode || existing?.mode || "incremental") === "full" ? "full" : "incremental",
-    deletePolicy:
-      body.deletePolicy === "trash" || body.deletePolicy === "mirror" || body.deletePolicy === "keep"
-        ? body.deletePolicy
-        : existing?.deletePolicy || "keep",
+    mode,
+    deletePolicy,
     conflict:
       body.conflict === "overwrite" || body.conflict === "skip" || body.conflict === "newer"
         ? body.conflict
         : existing?.conflict || "newer",
+    includes,
     excludes,
     schedule,
+    eventTrigger: Boolean(body.eventTrigger ?? existing?.eventTrigger ?? scheduleKind !== "manual"),
+    retries,
+    mirrorDeletes,
+    deleteThreshold,
+    deleteSource: Boolean(body.deleteSource ?? existing?.deleteSource ?? false),
     weeklyFullVerify: Boolean(body.weeklyFullVerify ?? existing?.weeklyFullVerify ?? false),
+    pausedReason: existing?.pausedReason ?? null,
     lastRunAt: existing?.lastRunAt,
     lastSuccessStartedAt: existing?.lastSuccessStartedAt,
     nextRunAt: existing?.nextRunAt ?? nextRunAt(schedule, Date.now()),
@@ -337,5 +428,15 @@ export async function assertTargetStorage(id: string) {
   if (!rec || rec.id === "primary") {
     throw createError({ status: 400, message: "Target storage not found" });
   }
+  if (rec.enabled === false) {
+    throw createError({ status: 503, message: "Target storage is disabled" });
+  }
+  return rec;
+}
+
+export async function assertSourceStorage(id: string) {
+  const rec = await storageRepository.get(id);
+  if (!rec) throw createError({ status: 400, message: "Source storage not found" });
+  if (rec.enabled === false) throw createError({ status: 503, message: "Source storage is disabled" });
   return rec;
 }

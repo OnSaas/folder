@@ -1,0 +1,45 @@
+import type { SyncJob, SyncRun } from "../storage/types";
+import { syncJobRepository, syncRunRepository } from "../repositories/sync";
+import { getSyncStore } from "./runtime";
+import { importLegacyJobs } from "./engine";
+
+export async function listSyncJobs(): Promise<SyncJob[]> {
+  const store = getSyncStore();
+  if (!store) return syncJobRepository.list();
+  await importLegacyJobs(store);
+  return store.listJobs();
+}
+
+export async function getSyncJob(id: string): Promise<SyncJob | null> {
+  const store = getSyncStore();
+  if (!store) return syncJobRepository.get(id);
+  await importLegacyJobs(store);
+  return store.getJob(id);
+}
+
+export async function saveSyncJob(job: SyncJob): Promise<SyncJob> {
+  const store = getSyncStore();
+  if (!store) return syncJobRepository.save(job);
+  return store.saveJob(job);
+}
+
+export async function deleteSyncJob(id: string): Promise<void> {
+  const store = getSyncStore();
+  if (!store) return syncJobRepository.delete(id);
+  await store.deleteJob(id);
+}
+
+export async function listSyncRuns(jobId: string): Promise<SyncRun[]> {
+  const store = getSyncStore();
+  if (!store) return syncRunRepository.list(jobId);
+  return store.listRuns(jobId);
+}
+
+export async function getSyncRun(id: string): Promise<SyncRun | null> {
+  const store = getSyncStore();
+  if (!store) {
+    const runs = await syncRunRepository.get(id);
+    return runs;
+  }
+  return store.getRun(id);
+}

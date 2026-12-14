@@ -20,6 +20,25 @@
       "bucket_name": "<r2-bucket-name>"
     }
   ],
+  "d1_databases": [
+    {
+      "binding": "SYNC_DB",
+      "database_name": "folder-sync",
+      "database_id": "<CLOUDFLARE_D1_SYNC_ID>"
+    }
+  ],
+  "queues": {
+    "producers": [{ "binding": "SYNC_QUEUE", "queue": "folder-sync" }],
+    "consumers": [
+      {
+        "queue": "folder-sync",
+        "max_batch_size": 10,
+        "max_batch_timeout": 30,
+        "max_retries": 5,
+        "dead_letter_queue": "folder-sync-dlq"
+      }
+    ]
+  },
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist/public"
@@ -30,8 +49,5 @@
       "custom_domain": true
     }
   ],
-  "//triggers": "Workers Free allows 5 cron triggers per account; add triggers.crons only if one is free.",
-  "triggers": {
-    "crons": ["* * * * *"]
-  }
+  "//triggers": "The account cron quota is full (5/5). P3 uses queue delayed messages for its self-scheduling tick, so do not add triggers.crons here."
 }
