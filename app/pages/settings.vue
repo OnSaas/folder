@@ -3,13 +3,12 @@ import { useClipboard } from "@vueuse/core";
 
 const { t } = useI18n();
 const route = useRoute();
-useSeoMeta({ title: t("settings.title") });
 
 const sections = computed(() => [
   { key: "general", label: t("settings.sectionGeneral"), icon: "lucide:settings-2" },
   { key: "dav", label: t("settings.sectionDav"), icon: "lucide:plug" },
   { key: "storage", label: t("settings.sectionStorage"), icon: "lucide:hard-drive" },
-  { key: "sync", label: t("settings.sectionSync"), icon: "lucide:refresh-cw" },
+  { key: "backup", label: t("settings.sectionSync"), icon: "lucide:archive" },
 ]);
 
 const active = ref("general");
@@ -25,13 +24,23 @@ const select = (key: string) => {
   navigateTo({ hash: `#${key}` }, { replace: true });
 };
 
+const sectionLabel = computed(
+  () => sections.value.find((section) => section.key === active.value)?.label || t("settings.title")
+);
+const crumbs = computed(() => [
+  { label: t("settings.title"), to: "/settings#general" },
+  { label: sectionLabel.value, to: `/settings#${active.value}` },
+]);
+
+useSeoMeta({ title: t("settings.title") });
+
 const username = ref("");
 const password = ref("");
 const saving = ref(false);
-const saved = ref(false);
 const error = ref("");
 const copiedUser = ref(false);
 const copiedPass = ref(false);
+const davOpen = ref(false);
 let userTimer: ReturnType<typeof setTimeout> | undefined;
 let passTimer: ReturnType<typeof setTimeout> | undefined;
 const toast = useToast();
@@ -62,6 +71,11 @@ watch(
   },
   { immediate: true }
 );
+
+const davReady = computed(() => Boolean(dav.value?.enabled));
+const davActions = computed(() => [
+  { label: t("settings.editDav"), onSelect: () => { error.value = ""; davOpen.value = true; } },
+]);
 
 const fallbackCopy = (text: string) => {
   const el = document.createElement("textarea");
@@ -112,7 +126,6 @@ onBeforeUnmount(() => {
 
 const saveDav = async () => {
   error.value = "";
-  saved.value = false;
   if (!username.value.trim()) {
     error.value = t("settings.davUsernameRequired");
     return;
@@ -127,7 +140,8 @@ const saveDav = async () => {
       method: "POST",
       body: { username: username.value, password: password.value },
     });
-    saved.value = true;
+    davOpen.value = false;
+    toast.add({ title: t("common.success"), color: "success" });
     await refresh();
   } catch (e: any) {
     error.value = e?.data?.message || t("errors.generic");
@@ -137,17 +151,19 @@ const saveDav = async () => {
 };
 </script>
 <template>
-  <AppMain :title="t('settings.title')">
-    <div class="flex flex-col gap-8 min-w-0 md:flex-row md:gap-10">
-      <nav class="shrink-0 md:w-44">
+  <AppMain :title="t('settings.title')" :crumbs="crumbs">
+    <div class="flex min-w-0 flex-col gap-8 md:flex-row md:gap-10">
+      <nav class="shrink-0 md:w-44" :aria-label="t('settings.title')">
         <div class="hidden flex-col gap-1 md:flex">
           <button
             v-for="section in sections"
             :key="section.key"
+            type="button"
+            :aria-current="active === section.key ? 'page' : undefined"
             :class="[
-              'flex items-center gap-2 px-3 py-2 text-sm text-left',
+              'flex h-9 items-center gap-2 px-3 text-left text-sm',
               active === section.key
-                ? 'bg-neutral-200/70 dark:bg-neutral-800 font-medium'
+                ? 'bg-neutral-200/70 font-medium dark:bg-neutral-800'
                 : 'hover:bg-neutral-200/40 dark:hover:bg-neutral-800/50',
             ]"
             @click="select(section.key)"
@@ -160,10 +176,12 @@ const saveDav = async () => {
           <button
             v-for="section in sections"
             :key="section.key"
+            type="button"
+            :aria-current="active === section.key ? 'page' : undefined"
             :class="[
-              'px-3 py-1.5 text-sm whitespace-nowrap',
+              'h-9 shrink-0 px-3 text-sm whitespace-nowrap',
               active === section.key
-                ? 'bg-neutral-200/70 dark:bg-neutral-800 font-medium'
+                ? 'bg-neutral-200/70 font-medium dark:bg-neutral-800'
                 : 'hover:bg-neutral-200/40 dark:hover:bg-neutral-800/50',
             ]"
             @click="select(section.key)"
@@ -173,81 +191,99 @@ const saveDav = async () => {
         </div>
       </nav>
 
-      <div class="flex flex-col gap-8 max-w-3xl min-w-0 grow">
-        <section v-show="active === 'general'" class="flex flex-col gap-6">
-          <h3 class="text-lg font-light">{{ t("settings.sectionGeneral") }}</h3>
-          <UFormField :label="t('settings.language')">
-            <LanguageSwitcher />
-          </UFormField>
-          <UFormField :label="t('theme.label')">
-            <ColorMode />
-          </UFormField>
+      <div class="flex min-w-0 max-w-3xl grow flex-col gap-8">
+        <section v-show="active === 'general'" class="flex flex-col gap-4">
+          <h3 class="text-lg font-medium">{{ t("settings.sectionGeneral") }}</h3>
+          <ul class="divide-y divide-default rounded-md border border-default">
+            <li class="flex h-14 items-center justify-between gap-3 px-4">
+              <span class="text-sm">{{ t("settings.language") }}</span>
+              <LanguageSwitcher />
+            </li>
+            <li class="flex h-14 items-center justify-between gap-3 px-4">
+              <span class="text-sm">{{ t("theme.label") }}</span>
+              <ColorMode />
+            </li>
+          </ul>
         </section>
 
-        <section v-show="active === 'dav'" class="flex flex-col gap-4 min-w-0">
-          <h3 class="text-lg font-light">{{ t("settings.dav") }}</h3>
-          <p class="text-sm opacity-70">{{ t("settings.davHint") }}</p>
+        <section v-show="active === 'dav'" class="flex min-w-0 flex-col gap-4">
+          <div class="flex items-center gap-1">
+            <h3 class="text-lg font-medium">{{ t("settings.dav") }}</h3>
+            <UPopover>
+              <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('settings.davExamples')" />
+              <template #content>
+                <div class="max-w-80 space-y-2 p-3 text-sm">
+                  <p>{{ t("settings.davHint") }}</p>
+                  <p class="break-all"><span class="font-medium">{{ t("settings.davExampleWindowsTitle") }}</span> {{ windowsHint }}</p>
+                  <p class="break-all"><span class="font-medium">{{ t("settings.davExampleMacTitle") }}</span> {{ macHint }}</p>
+                  <p class="font-medium">{{ t("settings.davExampleRcloneTitle") }}</p>
+                  <pre class="font-mono text-xs whitespace-pre-wrap break-all">{{ rcloneSnippet }}</pre>
+                </div>
+              </template>
+            </UPopover>
+          </div>
           <CopyField :label="t('settings.davPrimary')" :value="davUrl" />
           <CopyField :label="t('settings.davAlias')" :value="webdavUrl" />
-          <UFormField :label="t('settings.davUsername')">
-            <UInput v-model="username" autocomplete="off" class="w-full">
-              <template #trailing>
-                <UButton
-                  :icon="copiedUser ? 'lucide:check' : 'lucide:copy'"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="t('settings.copy')"
-                  @click="copyUsername"
+          <ul class="divide-y divide-default rounded-md border border-default">
+            <li class="grid h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:px-4">
+              <div class="flex min-w-0 items-center gap-2">
+                <span
+                  tabindex="0"
+                  role="img"
+                  :aria-label="davReady ? t('settings.statusOk') : t('settings.davNotSet')"
+                  class="size-2 shrink-0 rounded-full"
+                  :class="davReady ? 'bg-success' : 'bg-neutral-400'"
                 />
-              </template>
-            </UInput>
-          </UFormField>
-          <UFormField :label="t('settings.davPassword')" :error="error">
-            <UInput v-model="password" type="text" autocomplete="off" class="w-full">
-              <template #trailing>
-                <UButton
-                  :icon="copiedPass ? 'lucide:check' : 'lucide:copy'"
-                  color="neutral"
-                  variant="ghost"
-                  size="xs"
-                  :aria-label="t('settings.copy')"
-                  @click="copyPassword"
-                />
-              </template>
-            </UInput>
-          </UFormField>
-          <div class="flex items-center gap-4">
-            <UButton color="primary" variant="solid" :loading="saving" @click="saveDav">
-              {{ t("settings.saveDav") }}
-            </UButton>
-            <p v-if="saved" class="text-sm">{{ t("common.success") }}</p>
-          </div>
-          <details class="text-sm">
-            <summary class="cursor-pointer opacity-80">{{ t("settings.davExamples") }}</summary>
-            <div class="mt-3 flex flex-col gap-3 min-w-0">
-              <div>
-                <p class="font-medium">{{ t("settings.davExampleWindowsTitle") }}</p>
-                <p class="font-mono text-xs break-all opacity-80">{{ windowsHint }}</p>
+                <span class="truncate text-sm font-medium">{{ username || t("settings.davNotSet") }}</span>
               </div>
-              <div>
-                <p class="font-medium">{{ t("settings.davExampleMacTitle") }}</p>
-                <p class="font-mono text-xs break-all opacity-80">{{ macHint }}</p>
-              </div>
-              <div>
-                <p class="font-medium">{{ t("settings.davExampleRcloneTitle") }}</p>
-                <pre class="font-mono text-xs whitespace-pre-wrap break-all opacity-80">{{ rcloneSnippet }}</pre>
-              </div>
-            </div>
-          </details>
+              <UDropdownMenu :items="davActions">
+                <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+              </UDropdownMenu>
+            </li>
+          </ul>
+          <UModal v-model:open="davOpen" :title="t('settings.editDav')">
+            <template #body>
+              <form class="grid gap-3" @submit.prevent="saveDav">
+                <UFormField :label="t('settings.davUsername')">
+                  <UInput v-model="username" autocomplete="off" class="w-full">
+                    <template #trailing>
+                      <UButton
+                        :icon="copiedUser ? 'lucide:check' : 'lucide:copy'"
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        :aria-label="t('settings.copy')"
+                        @click="copyUsername"
+                      />
+                    </template>
+                  </UInput>
+                </UFormField>
+                <UFormField :label="t('settings.davPassword')" :error="error">
+                  <UInput v-model="password" type="text" autocomplete="off" class="w-full">
+                    <template #trailing>
+                      <UButton
+                        :icon="copiedPass ? 'lucide:check' : 'lucide:copy'"
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        :aria-label="t('settings.copy')"
+                        @click="copyPassword"
+                      />
+                    </template>
+                  </UInput>
+                </UFormField>
+                <UButton type="submit" :loading="saving">{{ t("settings.saveDav") }}</UButton>
+              </form>
+            </template>
+          </UModal>
         </section>
 
         <section v-if="active === 'storage'">
           <StorageManager />
         </section>
 
-        <section v-if="active === 'sync'">
-          <SyncManager settings />
+        <section v-if="active === 'backup'">
+          <BackupPolicy />
         </section>
       </div>
     </div>

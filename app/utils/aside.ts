@@ -22,3 +22,22 @@ export function resolveAsideOpen(
   const stored = parseAsidePreference(raw);
   return stored === null ? defaultAsideOpen(isDesktop) : stored;
 }
+
+function stripSlash(path: string) {
+  return path.length > 1 ? path.replace(/\/$/, "") : path;
+}
+
+// Settings is one sidebar destination. In-page hashes (#storage, #backup)
+// stay on that single item, so do not add a second /settings#… link.
+export function isAsideItemActive(to: string, path: string, hash: string): boolean {
+  const [itemPath, itemHash] = to.split("#");
+  const normalized = stripSlash(itemPath || "/");
+  const current = stripSlash(path || "/");
+  if (normalized === "/settings") return current === "/settings";
+  if (normalized.startsWith("/mount/")) {
+    return current === normalized || current.startsWith(`${normalized}/`);
+  }
+  if (itemHash) return current === normalized && hash === `#${itemHash}`;
+  return current === normalized;
+}
+
