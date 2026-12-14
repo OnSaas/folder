@@ -2,14 +2,14 @@ import { getFolder, getBreadcrumb } from "~~/server/utils/db";
 import { verifyBucket } from "~~/server/utils/permission";
 
 export default defineEventHandler(async (event) => {
-  const { user } = await verifyBucket(event);
+  const { bucket, user } = await verifyBucket(event);
   const params = getRouterParams(event);
 
   try {
     const folder = await getFolder(params.id);
     // @ts-ignore
     if (folder && folder.userId === user.id) {
-      const breadcrumb = await getBreadcrumb(params.bucket, folder.path);
+      const breadcrumb = await getBreadcrumb(bucket.name, folder.path);
       return {
         id: folder.id,
         name: folder.name,

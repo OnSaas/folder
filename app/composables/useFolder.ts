@@ -11,7 +11,6 @@ export const useFolder = () => {
   const loading = useState<boolean>("folder-loading", () => false);
 
   const fetchFolder = async () => {
-    if (!route.params.bucket) return;
     if (!route.params.id) {
       folder.value = null;
       return;
@@ -19,7 +18,7 @@ export const useFolder = () => {
     if (loading.value) return;
     loading.value = true;
     const { data } = await useFetch<Folder>(
-      `/api/folder/${route.params.bucket}/${route.params.id}`
+      `/api/folder/${route.params.id}`
     );
     if (data.value) folder.value = data.value;
     loading.value = false;

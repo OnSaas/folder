@@ -26,7 +26,7 @@ watch(files, () => {
 });
 const onOpen = (file: IFile, index: number) => {
   if (file.type === "folder") {
-    router.push(`/${route.params.bucket}/${file.id}`);
+    router.push(`/${file.id}`);
   } else {
     opened.value = index;
   }
@@ -54,7 +54,7 @@ const selectedFiles = computed(() =>
 const downloadSelected = () => {
   const first = selectedFiles.value[0];
   if (!first) return;
-  window.open(downloadFile(String(route.params.bucket), first.id), "_blank");
+  window.open(downloadFile(first.id), "_blank");
 };
 
 defineShortcuts({
@@ -89,7 +89,7 @@ watch(deleting, (value) => {
 <template>
   <Title v-if="title">{{ title }}</Title>
   <Title v-else-if="folder">{{ folder.name }}</Title>
-  <Title v-else>{{ route.params.bucket }}</Title>
+  <Title v-else>{{ folder?.name || "/" }}</Title>
   <FilePreview v-if="files" :files="files" />
   <AppMain :title="title">
     <template #actions>

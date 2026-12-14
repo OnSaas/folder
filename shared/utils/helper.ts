@@ -3,20 +3,6 @@ export const cleanPath = (path: string) => {
   return path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 };
 
-export const pathShouldStartWithBucketName = (
-  bucketName: string,
-  path: string
-) => {
-  if (!path.startsWith(bucketName + "/")) {
-    return path;
-  } else {
-    throw createError({
-      status: 400,
-      message: "Path Missing Bucket Name",
-    });
-  }
-};
-
 export const getPreviewUrl = (path: string, deletedAt?: string) => {
   return (
     "/preview/" +

@@ -10,7 +10,7 @@ defineShortcuts({
   },
 });
 const { data: files, status } = await useFetch(
-  `/api/files/${route.params?.bucket}/search`,
+  `/api/files/search`,
   {
     query: {
       q: searchTerm,
@@ -28,8 +28,8 @@ const { data: files, status } = await useFetch(
           icon: fileIcon(file.type),
           to:
             file.type === "folder"
-              ? `/${route.params.bucket}/${file.id}`
-              : `/${route.params.bucket}/file/${file.id}`,
+              ? `/${file.id}`
+              : `/file/${file.id}`,
         })) || []
       );
     },

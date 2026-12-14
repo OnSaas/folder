@@ -332,7 +332,7 @@ export async function handleDav(event: any) {
       items.push({
         href: `${mount}/`,
         isCollection: true,
-        displayName: bucket.name,
+        displayName: "Folder",
         createdAt: bucket.createdAt,
         updatedAt: bucket.updatedAt,
         etag: `"${bucket.id}-${bucket.updatedAt}"`,

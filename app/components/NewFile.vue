@@ -49,7 +49,7 @@ const onSubmit = async () => {
   loading.value = true;
   try {
     const data = await $fetch(
-      `/api/folder/${route.params.bucket}/${route.params.id || "root"}`,
+      `/api/folder/${route.params.id || "root"}`,
       {
         method: "POST",
         body: form.value,
@@ -59,7 +59,7 @@ const onSubmit = async () => {
       open.value = false;
       form.value.name = "";
       if (form.value.type === "folder") {
-        router.push(`/${route.params.bucket}/${data.id}`);
+        router.push(`/${data.id}`);
       } else {
         window.location.reload();
       }
@@ -85,9 +85,7 @@ const onSubmit = async () => {
       <div class="flex flex-col gap-4">
         <UFormField
           :error="error"
-          :help="`${folder?.path ? folder.path : route.params.bucket}/${
-            form.name
-          }`"
+          :help="`${folder?.path ? folder.path + '/' : ''}${form.name}`"
         >
           <UInput
             :label="$t('sort.name')"

@@ -2,7 +2,6 @@ import Move from "~/components/Move.vue";
 
 export const useMove = () => {
   const { t } = useI18n();
-  const route = useRoute();
   const overlay = useOverlay();
   const modal = overlay.create(Move);
 
@@ -14,7 +13,7 @@ export const useMove = () => {
     if (loading.value) return;
     loading.value = true;
     try {
-      const data = await $fetch(`/api/files/${route.params.bucket}/move`, {
+      const data = await $fetch(`/api/files/move`, {
         method: "POST",
         body: { file, parentId },
       });

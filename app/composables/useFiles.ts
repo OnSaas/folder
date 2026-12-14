@@ -27,13 +27,11 @@ export const useFiles = (endpoint: any = "root") => {
       });
     }
     const endpoints = {
-      root: `/api/files/list/${route.params.bucket}/${
-        route.params.id || "root"
-      }`,
-      favorites: `/api/files/${route.params.bucket}/favorites`,
-      published: `/api/files/${route.params.bucket}/published`,
-      recent: `/api/files/${route.params.bucket}/recent`,
-      trash: `/api/files/${route.params.bucket}/trash`,
+      root: `/api/files/list/${route.params.id || "root"}`,
+      favorites: `/api/files/favorites`,
+      published: `/api/files/published`,
+      recent: `/api/files/recent`,
+      trash: `/api/files/trash`,
     };
     try {
       const { data } = await useFetch<FilesFetchResponse>(

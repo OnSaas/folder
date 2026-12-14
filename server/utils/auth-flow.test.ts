@@ -122,9 +122,9 @@ describe("auth middleware", () => {
 
   it("leaves public and WebDAV paths untouched", async () => {
     process.env.NUXT_ADMIN_PASSWORD_HASH = stored;
-    await authMiddleware(makeEvent({ path: "/public/files/a.html" }));
-    await authMiddleware(makeEvent({ path: "/dav/files/a" }));
-    await authMiddleware(makeEvent({ path: "/webdav/files/a" }));
+    await authMiddleware(makeEvent({ path: "/public/a.html" }));
+    await authMiddleware(makeEvent({ path: "/dav/a" }));
+    await authMiddleware(makeEvent({ path: "/webdav/a" }));
   });
 
   it("rejects /api without a session", async () => {
@@ -151,7 +151,7 @@ describe("auth middleware", () => {
   it("accepts a session whose fingerprint matches the current hash", async () => {
     process.env.NUXT_ADMIN_PASSWORD_HASH = stored;
     const event = makeEvent({
-      path: "/preview/files/a.png",
+      path: "/preview/a.png",
       _session: {
         user: { id: "owner" },
         pwdFp: await passwordFingerprint(stored),

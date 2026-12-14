@@ -120,7 +120,7 @@ describe("S1 acceptance: driver-backed object serving", () => {
     const body = new TextEncoder().encode("hello world");
     await primary.put("box/docs/a.txt", body, { contentType: "text/plain", size: body.byteLength });
 
-    const event = makeEvent({ path: "/preview/box/docs/a.txt" });
+    const event = makeEvent({ path: "/preview/docs/a.txt" });
     const stream = await serveObject(event, getDriver("primary"), "box/docs/a.txt");
     assert.equal(event.status, 200);
     assert.equal(event.headers_set["Content-Type"], "text/plain");
@@ -135,7 +135,7 @@ describe("S1 acceptance: driver-backed object serving", () => {
     const meta = await primary.head("box/docs/b.txt");
 
     const event = makeEvent({
-      path: "/preview/box/docs/b.txt",
+      path: "/preview/docs/b.txt",
       headers: { "if-none-match": meta!.etag! },
     });
     const out = await serveObject(event, getDriver("primary"), "box/docs/b.txt");
@@ -148,7 +148,7 @@ describe("S1 acceptance: driver-backed object serving", () => {
     await primary.put("box/docs/c.txt", body, { contentType: "text/plain", size: body.byteLength });
 
     const event = makeEvent({
-      path: "/preview/box/docs/c.txt",
+      path: "/preview/docs/c.txt",
       headers: { range: "bytes=2-5" },
     });
     const stream = await serveObject(event, getDriver("primary"), "box/docs/c.txt");
@@ -162,7 +162,7 @@ describe("S1 acceptance: driver-backed object serving", () => {
     const body = new TextEncoder().encode("dl");
     await primary.put("box/docs/d.txt", body, { contentType: "text/plain", size: body.byteLength });
 
-    const event = makeEvent({ path: "/api/files/box/download/x" });
+    const event = makeEvent({ path: "/api/files/download/x" });
     await serveObject(event, getDriver("primary"), "box/docs/d.txt", {
       downloadName: "d.txt",
     });
@@ -170,7 +170,7 @@ describe("S1 acceptance: driver-backed object serving", () => {
   });
 
   it("404s a missing object", async () => {
-    const event = makeEvent({ path: "/preview/box/nope.txt" });
+    const event = makeEvent({ path: "/preview/nope.txt" });
     await assert.rejects(
       serveObject(event, getDriver("primary"), "box/nope.txt"),
       (err: any) => err.statusCode === 404
@@ -187,7 +187,7 @@ describe("S1 acceptance: driver-backed object serving", () => {
     await primary.move("box/docs/e.txt", trashKey);
     assert.equal(await primary.head("box/docs/e.txt"), null);
 
-    const event = makeEvent({ path: "/preview/box/docs/e.txt" });
+    const event = makeEvent({ path: "/preview/docs/e.txt" });
     const stream = await serveObject(event, getDriver("primary"), trashKey);
     assert.equal(await readStream(stream), "trashed");
   });

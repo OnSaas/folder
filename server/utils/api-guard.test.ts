@@ -14,11 +14,11 @@ describe("api guard", () => {
     assert.equal(shouldProtectApi("/api/bucket"), true);
     assert.equal(shouldProtectApi("/api/storages"), true);
     assert.equal(shouldProtectApi("/api/mounts/b2/list"), true);
-    assert.equal(shouldProtectApi("/preview/files/a.png"), true);
-    assert.equal(shouldProtectApi("/upload/files/x/y/z"), true);
-    assert.equal(shouldProtectApi("/public/files/a.html"), false);
+    assert.equal(shouldProtectApi("/preview/docs/a.png"), true);
+    assert.equal(shouldProtectApi("/upload/root/complete/x/y/z"), true);
+    assert.equal(shouldProtectApi("/public/a.html"), false);
     assert.equal(shouldProtectApi("/dav"), false);
-    assert.equal(shouldProtectApi("/dav/files/a"), false);
+    assert.equal(shouldProtectApi("/dav/a"), false);
     assert.equal(shouldProtectApi("/webdav"), false);
   });
 

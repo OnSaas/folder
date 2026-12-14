@@ -9,6 +9,7 @@ import { syncJobRepository, syncRunRepository } from "../repositories/sync";
 import { getDriver, getStoredDriver } from "../storage/drivers";
 import { trashObjectKey } from "../storage/drivers/types";
 import { sanitizeObjectPath } from "./object-path";
+import { toObjectPath, toDisplayPath } from "./namespace";
 import { ensureOwnerAndBucket } from "./owner";
 import { isExcluded, nextRunAt } from "./sync-match";
 
@@ -63,9 +64,9 @@ async function releaseLock(jobId: string) {
 }
 
 export async function listSourceFiles(sourcePrefix: string): Promise<FileRecord[]> {
-  const { user } = await ensureOwnerAndBucket();
+  const { user, bucket } = await ensureOwnerAndBucket();
   const files = await fileRepository.listByUser(user.id);
-  const prefix = sanitizeObjectPath(sourcePrefix);
+  const prefix = toObjectPath(bucket.name, sourcePrefix);
   return files
     .filter((file) => !file.deletedAt && file.type !== "folder")
     .filter((file) => {
@@ -132,6 +133,8 @@ export async function runSyncJob(job: SyncJob, trigger: SyncRun["trigger"], now 
   await syncRunRepository.save(run);
 
   try {
+    const { bucket } = await ensureOwnerAndBucket();
+    const sourceObjectPrefix = toObjectPath(bucket.name, job.sourcePrefix);
     const src = getDriver("primary");
     const dst = await getStoredDriver(job.targetStorageId);
     const files = await listSourceFiles(job.sourcePrefix);
@@ -153,7 +156,7 @@ export async function runSyncJob(job: SyncJob, trigger: SyncRun["trigger"], now 
       }
       const file = ordered[index];
       run.stats.scanned += 1;
-      const rel = relativePath(file.path, job.sourcePrefix);
+      const rel = relativePath(file.path, sourceObjectPrefix);
       if (rel === null) {
         run.stats.skipped += 1;
         continue;
@@ -190,9 +193,9 @@ export async function runSyncJob(job: SyncJob, trigger: SyncRun["trigger"], now 
       const remote = await listAll(dst, prefix ? `${prefix}/` : "");
       const wanted = new Set(
         ordered
-          .filter((file) => relativePath(file.path, job.sourcePrefix) !== null)
+          .filter((file) => relativePath(file.path, sourceObjectPrefix) !== null)
           .filter((file) => !isExcluded(file.path, file.name, job.excludes))
-          .map((file) => joinPrefix(job.targetPrefix, relativePath(file.path, job.sourcePrefix) || ""))
+          .map((file) => joinPrefix(job.targetPrefix, relativePath(file.path, sourceObjectPrefix) || ""))
       );
       for (const item of remote) {
         if (item.isDir) continue;

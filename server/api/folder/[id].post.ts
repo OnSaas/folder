@@ -3,7 +3,7 @@ import { recordFileEvent } from "~~/server/utils/file-events";
 import { fileRepository } from "~~/server/repositories/file";
 
 export default defineEventHandler(async (event) => {
-  const { user } = await verifyBucket(event);
+  const { bucket, user } = await verifyBucket(event);
   // @ts-ignore
   const userId = user.id;
   const params = getRouterParams(event);
@@ -14,10 +14,10 @@ export default defineEventHandler(async (event) => {
       status: 400,
     });
   }
-  const parent = await getParent(params.bucket, params.id);
+  const parent = await getParent(bucket.name, params.id);
   const fullPath = cleanPath(`${parent.path}/${name}`);
   // does file exist?
-  const file = await getFile(params.bucket, fullPath);
+  const file = await getFile(bucket.name, fullPath);
   if (file) {
     throw createError({
       message: `${type} already exists`,
@@ -56,7 +56,7 @@ export default defineEventHandler(async (event) => {
       contentType,
       size: 0,
     });
-    const created = await insertUpdateFile(params.bucket, parent.id, {
+    const created = await insertUpdateFile(bucket.name, parent.id, {
       name: fileName,
       fullPath,
       contentType: contentType,
@@ -66,8 +66,8 @@ export default defineEventHandler(async (event) => {
     await recordFileEvent({
       op: "put",
       source: "web:api",
-      bucketName: params.bucket,
-      path: created.path,
+      bucketName: bucket.name,
+      path: created.objectPath,
       version: `${created.id}:${new Date(created.updatedAt).getTime()}`,
       fileId: created.id,
       size: 0,
@@ -75,12 +75,12 @@ export default defineEventHandler(async (event) => {
     });
     return created;
   } else {
-    const ensured = await ensurePath(params.bucket, fullPath, userId);
-    const folder = await fileRepository.getByPath(params.bucket, fullPath);
+    const ensured = await ensurePath(bucket.name, fullPath, userId);
+    const folder = await fileRepository.getByPath(bucket.name, fullPath);
     await recordFileEvent({
       op: "mkdir",
       source: "web:api",
-      bucketName: params.bucket,
+      bucketName: bucket.name,
       path: fullPath,
       version: folder ? `${folder.id}:${folder.updatedAt}` : Date.now(),
       fileId: folder?.id || null,

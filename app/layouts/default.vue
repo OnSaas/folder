@@ -46,7 +46,7 @@ defineShortcuts({
   >
     <AppHeader />
     <div class="flex px-4 sm:px-18 h-screen overflow-auto relative">
-      <AppAside v-if="route.params?.bucket" ref="asideRef" />
+      <AppAside ref="asideRef" />
       <div
         :class="[
           'py-24 grow transition-all duration-200 ease-in-out',
@@ -56,7 +56,7 @@ defineShortcuts({
         <slot />
       </div>
     </div>
-    <AppFooter v-if="route.params?.bucket" />
-    <UploadQueue v-if="route.params?.bucket" />
+    <AppFooter />
+    <UploadQueue />
   </div>
 </template>

@@ -16,7 +16,6 @@ watch(deleting, (value) => {
 </script>
 <template>
   <footer
-    v-if="route?.params?.bucket"
     class="px-4 sm:px-18 bg-white dark:bg-neutral-950 fixed bottom-0 left-0 right-0 z-10 border-t border-neutral-200 dark:border-neutral-700/50"
   >
     <div
@@ -43,7 +42,7 @@ watch(deleting, (value) => {
         v-if="selected.length === 1"
         icon="lucide:download"
         :label="$t('file.download')"
-        :to="downloadFile(route.params.bucket as string, selected[0] as string)"
+        :to="downloadFile(selected[0] as string)"
         target="_blank"
       />
       <UButton

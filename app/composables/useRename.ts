@@ -2,7 +2,6 @@ import Rename from "~/components/Rename.vue";
 
 export const useRename = () => {
   const { t } = useI18n();
-  const route = useRoute();
   const toast = useToast();
   const overlay = useOverlay();
   const modal = overlay.create(Rename);
@@ -15,7 +14,7 @@ export const useRename = () => {
     loading.value = true;
     try {
       const data = (await ($fetch as any)(
-        `/api/files/${route.params.bucket}/rename`,
+        `/api/files/rename`,
         {
           method: "POST",
           body: { file, name },

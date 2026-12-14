@@ -2,14 +2,9 @@
 const { t, locale, setLocale } = useI18n();
 const { user } = useUserSession();
 const { clear } = useUserSession();
-const route = useRoute();
 const colorMode = useColorMode();
-const { bucket } = useBucket();
 
-const settingsTo = () => {
-  const name = (route.params.bucket as string) || bucket.value?.name;
-  return name ? `/${name}/settings` : "/settings";
-};
+const settingsTo = () => "/settings";
 
 const languageItems = computed(() =>
   [

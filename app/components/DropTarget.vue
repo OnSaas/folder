@@ -20,7 +20,7 @@ const drop = async () => {
   if (ids.includes(props.targetId)) return;
   try {
     for (const id of ids) {
-      await $fetch(`/api/files/${route.params.bucket}/move`, {
+      await $fetch(`/api/files/move`, {
         method: "POST",
         body: { file: id, parentId: props.targetId },
       });

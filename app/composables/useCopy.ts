@@ -2,7 +2,6 @@ import Copy from "~/components/MakeCopy.vue";
 
 export const useCopy = () => {
   const { t } = useI18n();
-  const route = useRoute();
   const overlay = useOverlay();
   const modal = overlay.create(Copy);
 
@@ -15,7 +14,7 @@ export const useCopy = () => {
     loading.value = true;
     error.value = "";
     try {
-      const data = await $fetch(`/api/files/${route.params.bucket}/copy`, {
+      const data = await $fetch(`/api/files/copy`, {
         method: "POST",
         body: { file, name },
       });

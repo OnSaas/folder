@@ -53,4 +53,8 @@
 - DAV 启停开关仍未做（P0P1 待拍板项之一），不在本期范围。
 - cron 触发器配额等 P0P1 遗留核查不变，仍待 merge 前确认。
 
+## 6. 后续：去掉默认空间命名
+
+路径/链接/面包屑不再携带默认空间名的重构见 [REPORT-FOLDER-NAMESPACE.md](./REPORT-FOLDER-NAMESPACE.md)（含路径前后对照表与影响面）。
+
 DONE
