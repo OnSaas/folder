@@ -19,23 +19,48 @@ import {
   clientIp,
   recordAuthFailure,
 } from "./rate-limit";
+import { recordFileEvent } from "./file-events";
 
-export const DAV_ALLOW =
-  "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND, PROPPATCH, LOCK, UNLOCK";
+export const DAV_ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND";
 
 export const DAV_MOUNTS = ["/webdav", "/dav"] as const;
+
+// Workers request bodies are capped by the platform (~100MB); enforce the same
+// limit up front so oversized DAV PUTs fail fast with 413 instead of ooming.
+export const DAV_MAX_PUT_BYTES = 100 * 1024 * 1024;
 
 export function isDavPath(pathname: string) {
   const path = pathname || "/";
   return DAV_MOUNTS.some((mount) => path === mount || path.startsWith(`${mount}/`));
 }
 
-export function davMount(pathname: string) {
-  const path = decodeURIComponent(pathname || "/");
+function safeDecode(pathname: string) {
+  try {
+    return decodeURIComponent(pathname || "/");
+  } catch {
+    throw createError({ status: 400, message: "Invalid path encoding" });
+  }
+}
+
+function mountOf(path: string) {
   for (const mount of DAV_MOUNTS) {
     if (path === mount || path.startsWith(`${mount}/`)) return mount;
   }
   return "/dav";
+}
+
+export function davMount(pathname: string) {
+  return mountOf(safeDecode(pathname));
+}
+
+export function assertSafeRelPath(rel: string) {
+  const segments = rel.split("/");
+  for (const segment of segments) {
+    if (segment === "." || segment === ".." || segment.includes("\0")) {
+      throw createError({ status: 400, message: "Invalid path" });
+    }
+  }
+  return rel;
 }
 
 export function xmlEscape(value: string) {
@@ -72,8 +97,8 @@ export function timingSafeEqual(a: string, b: string) {
 }
 
 export function davRelPath(pathname: string, mount?: string) {
-  let path = decodeURIComponent(pathname || "/");
-  const prefix = mount || davMount(path);
+  let path = safeDecode(pathname);
+  const prefix = mount || mountOf(path);
   if (path === prefix || path.startsWith(`${prefix}/`)) {
     path = path.slice(prefix.length);
   }
@@ -132,9 +157,6 @@ ${type}
 <D:getlastmodified>${rfc1123(item.updatedAt)}</D:getlastmodified>
 <D:creationdate>${iso(item.createdAt)}</D:creationdate>
 ${etag}
-<D:supportedlock>
-<D:lockentry><D:lockscope><D:exclusive/></D:lockscope><D:locktype><D:write/></D:locktype></D:lockentry>
-</D:supportedlock>
 </D:prop>
 <D:status>HTTP/1.1 200 OK</D:status>
 </D:propstat>
@@ -192,31 +214,49 @@ async function resolveNode(bucketName: string, rel: string) {
   return { kind: file.type === "folder" ? ("folder" as const) : ("file" as const), file, path };
 }
 
-function destinationRel(event: any, destHeader: string | undefined) {
+const DEST_MISSING = "Destination required" as const;
+const DEST_OTHER_HOST = "Destination is on another host" as const;
+
+export function destinationRel(
+  event: any,
+  destHeader: string | undefined
+): string | null | typeof DEST_OTHER_HOST {
   if (!destHeader) return null;
   try {
     const base = getRequestURL(event);
     const dest = new URL(destHeader, base);
-    if (dest.host && dest.host !== base.host) return null;
+    if (dest.host && dest.host !== base.host) return DEST_OTHER_HOST;
     return davRelPath(dest.pathname);
   } catch {
+    // Absolute URL parse failed; treat as a plain path.
     return davRelPath(destHeader);
   }
 }
 
-function lockXml(token: string) {
-  return `<?xml version="1.0" encoding="utf-8"?>
-<D:prop xmlns:D="DAV:">
-<D:lockdiscovery>
-<D:activelock>
-<D:locktype><D:write/></D:locktype>
-<D:lockscope><D:exclusive/></D:lockscope>
-<D:depth>infinity</D:depth>
-<D:timeout>Second-3600</D:timeout>
-<D:locktoken><D:href>opaquelocktoken:${xmlEscape(token)}</D:href></D:locktoken>
-</D:activelock>
-</D:lockdiscovery>
-</D:prop>`;
+// Single-range parser for the Range header on file GETs.
+export function parseRange(
+  header: string,
+  size: number
+): { start: number; end: number } | "invalid" | undefined {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match) return undefined;
+  const [, rawStart, rawEnd] = match;
+  if (rawStart === "" && rawEnd === "") return undefined;
+  let start: number;
+  let end: number;
+  if (rawStart === "") {
+    const suffix = Number(rawEnd);
+    if (suffix === 0) return "invalid";
+    start = size === 0 ? 0 : Math.max(0, size - suffix);
+    end = size === 0 ? 0 : size - 1;
+  } else {
+    start = Number(rawStart);
+    end = rawEnd === "" ? (size === 0 ? 0 : size - 1) : Number(rawEnd);
+  }
+  if (size === 0) return start === 0 && end === 0 ? { start: 0, end: 0 } : "invalid";
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return undefined;
+  if (start >= size || end < start) return "invalid";
+  return { start, end: Math.min(end, size - 1) };
 }
 
 async function copyNode(
@@ -246,9 +286,10 @@ export async function handleDav(event: any) {
   const method = getMethod(event).toUpperCase();
   const url = getRequestURL(event);
   const mount = davMount(url.pathname);
-  const rel = davRelPath(url.pathname, mount);
+  const rel = assertSafeRelPath(davRelPath(url.pathname, mount));
 
-  setResponseHeader(event, "DAV", "1, 2");
+  // Only class 1 is implemented (no server-side locking); do not advertise more.
+  setResponseHeader(event, "DAV", "1");
   setResponseHeader(event, "Allow", DAV_ALLOW);
   setResponseHeader(event, "MS-Author-Via", "DAV");
   setResponseHeader(event, "Accept-Ranges", "bytes");
@@ -316,16 +357,6 @@ export async function handleDav(event: any) {
     return propfindXml(items);
   }
 
-  if (method === "PROPPATCH") {
-    setResponseStatus(event, 207);
-    setResponseHeader(event, "Content-Type", "application/xml; charset=utf-8");
-    return `<?xml version="1.0" encoding="utf-8"?>
-<D:multistatus xmlns:D="DAV:">
-<D:response><D:href>${xmlEscape(hrefFor(rel, mount))}</D:href>
-<D:propstat><D:prop/><D:status>HTTP/1.1 200 OK</D:status></D:propstat>
-</D:response></D:multistatus>`;
-  }
-
   if (method === "GET" || method === "HEAD") {
     if (node.kind === "root" || node.kind === "folder") {
       const children =
@@ -346,8 +377,26 @@ export async function handleDav(event: any) {
     setResponseHeader(event, "ETag", `"${node.file.id}-${node.file.updatedAt}"`);
     setResponseHeader(event, "Last-Modified", rfc1123(node.file.updatedAt));
     if (method === "HEAD") return "";
-    const blob = await getDriver(node.file.storageId || "primary").get(node.file.path);
+    const driver = getDriver(node.file.storageId || "primary");
+    const size = node.file.size || 0;
+    const rangeHeader = getHeader(event, "range");
+    const range =
+      driver.caps.range && rangeHeader ? parseRange(rangeHeader, size) : undefined;
+    if (range === "invalid") {
+      setResponseHeader(event, "Content-Range", `bytes */${size}`);
+      throw createError({ status: 416, message: "Range Not Satisfiable" });
+    }
+    const blob = await driver.get(node.file.path, range ? { range } : undefined);
     if (!blob) throw createError({ status: 404, message: "Not Found" });
+    if (range) {
+      setResponseStatus(event, 206);
+      setResponseHeader(
+        event,
+        "Content-Range",
+        `bytes ${range.start}-${range.end}/${size}`
+      );
+      setResponseHeader(event, "Content-Length", String(range.end - range.start + 1));
+    }
     return blob.body;
   }
 
@@ -358,6 +407,16 @@ export async function handleDav(event: any) {
     const parent = await resolveNode(bucket.name, parentRel);
     if (parentRel && parent.kind === "missing") throw createError({ status: 409, message: "Conflict" });
     await ensurePath(bucket.name, fullPath, user.id);
+    const created = await fileRepository.getByPath(bucket.name, fullPath);
+    await recordFileEvent({
+      op: "mkdir",
+      source: `dav:${mount}`,
+      bucketName: bucket.name,
+      path: fullPath,
+      version: created ? `${created.id}:${created.updatedAt}` : Date.now(),
+      fileId: created?.id || null,
+      userId: user.id,
+    });
     setResponseStatus(event, 201);
     setResponseHeader(event, "Location", hrefFor(rel, mount) + "/");
     return "";
@@ -367,21 +426,44 @@ export async function handleDav(event: any) {
     if (node.kind === "folder" || node.kind === "root") {
       throw createError({ status: 405, message: "Method Not Allowed" });
     }
+    const declaredLength = Number(getHeader(event, "content-length") || 0);
+    if (declaredLength > DAV_MAX_PUT_BYTES) {
+      throw createError({
+        status: 413,
+        message: `Request body exceeds the ${DAV_MAX_PUT_BYTES} byte limit`,
+      });
+    }
     const fullPath = cleanPath(`${bucket.name}/${rel}`);
     const raw = await readRawBody(event, false);
     let bytes: Uint8Array;
     if (!raw) bytes = new Uint8Array();
     else if (typeof raw === "string") bytes = new TextEncoder().encode(raw);
     else bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
+    if (bytes.byteLength > DAV_MAX_PUT_BYTES) {
+      throw createError({
+        status: 413,
+        message: `Request body exceeds the ${DAV_MAX_PUT_BYTES} byte limit`,
+      });
+    }
     const contentType = getHeader(event, "content-type") || getContentType(fullPath);
     await getDriver().put(fullPath, bytes, { contentType, size: bytes.byteLength });
     const parentRel = rel.split("/").slice(0, -1).join("/");
     const parent = parentRel
       ? await fileRepository.getByPath(bucket.name, cleanPath(`${bucket.name}/${parentRel}`))
       : { id: "root" };
-    await insertUpdateFile(bucket.name, parent?.id || "root", {
+    const saved = await insertUpdateFile(bucket.name, parent?.id || "root", {
       fullPath,
       contentType,
+      size: bytes.byteLength,
+      userId: user.id,
+    });
+    await recordFileEvent({
+      op: "put",
+      source: `dav:${mount}`,
+      bucketName: bucket.name,
+      path: fullPath,
+      version: `${saved.id}:${new Date(saved.updatedAt).getTime()}`,
+      fileId: saved.id,
       size: bytes.byteLength,
       userId: user.id,
     });
@@ -393,7 +475,19 @@ export async function handleDav(event: any) {
     if (node.kind === "root" || node.kind === "missing" || !node.file) {
       throw createError({ status: 404, message: "Not Found" });
     }
-    await deleteFiles(bucket.name, [node.file.id]);
+    const deletedAt = Date.now();
+    const removedPath = node.file.path;
+    const removedId = node.file.id;
+    await deleteFiles(bucket.name, [removedId]);
+    await recordFileEvent({
+      op: "delete",
+      source: `dav:${mount}`,
+      bucketName: bucket.name,
+      path: removedPath,
+      version: `${removedId}:${deletedAt}`,
+      fileId: removedId,
+      userId: user.id,
+    });
     setResponseStatus(event, 204);
     return "";
   }
@@ -403,7 +497,12 @@ export async function handleDav(event: any) {
       throw createError({ status: 404, message: "Not Found" });
     }
     const destRel = destinationRel(event, getHeader(event, "destination"));
-    if (destRel == null) throw createError({ status: 400, message: "Destination required" });
+    if (destRel === null) throw createError({ status: 400, message: "Destination required" });
+    if (destRel === DEST_OTHER_HOST) {
+      // RFC 4918 §10.4: refuse cross-host Destination instead of acting on it.
+      throw createError({ status: 502, message: DEST_OTHER_HOST });
+    }
+    assertSafeRelPath(destRel);
     const dest = await resolveNode(bucket.name, destRel);
     if (dest.kind !== "missing" && !overwrite) {
       throw createError({ status: 412, message: "Precondition Failed" });
@@ -423,28 +522,41 @@ export async function handleDav(event: any) {
     const parentId = destParentRel ? destParent!.id : "root";
     if (method === "COPY") {
       await copyNode(bucket.name, node.file, destFull, user.id);
+      const copied = await fileRepository.getByPath(bucket.name, destFull);
+      await recordFileEvent({
+        op: "copy",
+        source: `dav:${mount}`,
+        bucketName: bucket.name,
+        path: destFull,
+        version: copied ? `${copied.id}:${copied.updatedAt}` : Date.now(),
+        previousPath: node.file.path,
+        fileId: copied?.id || null,
+        size: node.file.type === "folder" ? null : node.file.size,
+        userId: user.id,
+      });
     } else {
+      const previousPath = node.file.path;
       await moveFile(bucket.name, node.file.id, parentId);
       if (destName !== node.file.name) {
         await renameFile(bucket.name, node.file.id, destName);
       }
+      const moved = await fileRepository.get(node.file.id);
+      await recordFileEvent({
+        op: "move",
+        source: `dav:${mount}`,
+        bucketName: bucket.name,
+        path: moved ? moved.path : destFull,
+        version: moved ? `${moved.id}:${moved.updatedAt}` : Date.now(),
+        previousPath,
+        fileId: node.file.id,
+        userId: user.id,
+      });
     }
     setResponseStatus(event, dest.kind === "missing" ? 201 : 204);
     return "";
   }
 
-  if (method === "LOCK") {
-    const token = crypto.randomUUID();
-    setResponseStatus(event, 200);
-    setResponseHeader(event, "Content-Type", "application/xml; charset=utf-8");
-    setResponseHeader(event, "Lock-Token", `<opaquelocktoken:${token}>`);
-    return lockXml(token);
-  }
-
-  if (method === "UNLOCK") {
-    setResponseStatus(event, 204);
-    return "";
-  }
-
+  // PROPPATCH/LOCK/UNLOCK are not implemented: fall through to 405 instead of
+  // pretending to succeed, and they are not advertised in Allow/DAV headers.
   throw createError({ status: 405, message: "Method Not Allowed" });
 }
