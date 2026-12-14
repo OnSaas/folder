@@ -1,6 +1,7 @@
 import { insertUpdateFile, updateContentType } from "~~/server/utils/db";
 import { getContentType } from "~~/shared/utils/helper";
 import { getDriver, R2Driver } from "~~/server/storage/drivers";
+import { recordFileEvent } from "~~/server/utils/file-events";
 
 export default eventHandler(async (event) => {
   const { user } = await verifyBucket(event);
@@ -55,6 +56,18 @@ export default eventHandler(async (event) => {
       ) {
         await updateContentType(file.id, metadata.contentType);
       }
+    }
+    if (file && file.id) {
+      await recordFileEvent({
+        op: "put",
+        source: "web:upload",
+        bucketName: bucket,
+        path: file.path,
+        version: `${file.id}:${new Date(file.updatedAt).getTime()}`,
+        fileId: file.id,
+        size: file.size,
+        userId,
+      });
     }
   }
   return response;
