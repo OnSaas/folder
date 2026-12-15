@@ -122,6 +122,12 @@ const onSubmit = async () => {
       content: 'w-48',
     }"
   >
-    <UButton icon="lucide:plus" color="neutral" variant="outline" :label="$t('common.new')" />
+    <UButton
+      icon="lucide:plus"
+      color="neutral"
+      variant="outline"
+      :label="$t('common.new')"
+      class="h-9 w-full justify-center sm:h-8 sm:w-auto"
+    />
   </UDropdownMenu>
 </template>

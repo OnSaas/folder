@@ -45,8 +45,9 @@ export const useFiles = (endpoint: any = "root") => {
         }
       );
       if (data.value && data.value.data) {
-        if (page.value === 1) files.value = data.value.data;
-        else files.value.push(...data.value.data);
+        const incoming = data.value.data;
+        const merged = page.value === 1 ? incoming : [...files.value, ...incoming];
+        files.value = dedupeFiles(merged, { keepSamePath: endpoint === "trash" });
         isEnd.value = !data.value.nextPage;
       }
     } catch (err) {

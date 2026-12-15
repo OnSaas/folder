@@ -1,9 +1,12 @@
-<script setup>
+<script setup lang="ts">
 const route = useRoute();
 const { folder } = useFolder();
 const { enqueue } = useUploads();
-const type = ref("files");
 const emit = defineEmits(["success"]);
+
+const { t } = useI18n();
+const fileInput = ref(null);
+const folderInput = ref(null);
 
 const targetLabel = computed(() => {
   return folder.value?.path ? `/${folder.value.path}` : "/";
@@ -24,33 +27,50 @@ const uploadFiles = (event) => {
   });
   event.target.value = "";
 };
+
+const pick = (kind: "files" | "folder") => {
+  if (kind === "folder") folderInput.value?.click();
+  else fileInput.value?.click();
+};
+
+const items = computed(() => [[
+  {
+    label: t("upload.files"),
+    icon: "lucide:file-up",
+    onSelect: () => pick("files"),
+  },
+  {
+    label: t("upload.folder"),
+    icon: "lucide:folder-up",
+    onSelect: () => pick("folder"),
+  },
+]]);
 </script>
 <template>
-  <div>
-    <UButtonGroup>
-      <UButton
-        color="neutral"
-        variant="outline"
-        :icon="type === 'files' ? 'lucide:file-up' : 'lucide:folder-up'"
-        :aria-label="type === 'folder' ? $t('upload.files') : $t('upload.folder')"
-        @click="type = type === 'folder' ? 'files' : 'folder'"
-      />
+  <div class="w-full sm:w-auto">
+    <UDropdownMenu :items="items" :content="{ align: 'end' }">
       <UButton
         color="primary"
         variant="solid"
         icon="lucide:upload"
-        :label="type === 'folder' ? $t('upload.folder') : $t('upload.files')"
-        @click="$refs.fileInput.click()"
+        :label="t('upload.files')"
+        class="h-9 w-full justify-center sm:h-8 sm:w-auto"
       />
-      <input
-        ref="fileInput"
-        type="file"
-        :accept="type === 'files' && '*'"
-        :webkitdirectory="type === 'folder'"
-        :multiple="type === 'files'"
-        @change="uploadFiles"
-        class="hidden"
-      />
-    </UButtonGroup>
+    </UDropdownMenu>
+    <input
+      ref="fileInput"
+      type="file"
+      accept="*"
+      multiple
+      @change="uploadFiles"
+      class="hidden"
+    />
+    <input
+      ref="folderInput"
+      type="file"
+      webkitdirectory
+      @change="uploadFiles"
+      class="hidden"
+    />
   </div>
 </template>

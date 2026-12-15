@@ -3,10 +3,12 @@ const props = defineProps(["file"]);
 const emit = defineEmits(["delete"]);
 const fileRef = computed(() => props.file);
 const { items, crossOpen, crossAction } = useFileActionsMenu(fileRef);
+const open = useActiveMenu(useId());
 </script>
 <template>
   <div class="block h-full w-full min-w-0">
-  <UContextMenu
+  <AppContextMenu
+    v-model:open="open"
     :items="items"
     size="xl"
     :ui="{
@@ -18,7 +20,7 @@ const { items, crossOpen, crossAction } = useFileActionsMenu(fileRef);
     }"
   >
     <slot :items="items" />
-  </UContextMenu>
+  </AppContextMenu>
   <CrossStorageDialog
     v-if="crossOpen"
     v-model:open="crossOpen"

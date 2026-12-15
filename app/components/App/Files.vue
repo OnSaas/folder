@@ -82,7 +82,6 @@ defineShortcuts({
   delete: () => {
     if (!selected.value.length) return;
     if (props.endpoint === "trash") {
-      toast.clear();
       toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
       return;
     }
@@ -91,7 +90,6 @@ defineShortcuts({
   backspace: () => {
     if (!selected.value.length) return;
     if (props.endpoint === "trash") {
-      toast.clear();
       toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
       return;
     }
@@ -124,12 +122,18 @@ watch(filesTick, () => refresh());
   <FilePreview v-if="files" :files="files" />
   <AppMain :title="heading" :parent="parentLink">
     <template #actions>
-      <div class="ml-auto flex flex-wrap items-center gap-2">
-        <SortFiles v-if="!endpoint" @update="onSort" />
-        <Filter v-if="!endpoint" @update="onFilter" />
-        <ToggleButton v-model="view" />
-        <NewFile v-if="!endpoint" />
-        <Upload v-if="!endpoint" type="folder" @success="refresh" />
+      <div class="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
+        <div class="flex min-w-0 items-center gap-2 sm:contents">
+          <SortFiles v-if="!endpoint" @update="onSort" />
+          <div class="ml-auto flex items-center gap-2 sm:contents">
+            <Filter v-if="!endpoint" @update="onFilter" />
+            <ToggleButton v-model="view" />
+          </div>
+        </div>
+        <div v-if="!endpoint" class="grid grid-cols-2 gap-2 sm:contents">
+          <NewFile />
+          <Upload @success="refresh" />
+        </div>
       </div>
     </template>
     <div

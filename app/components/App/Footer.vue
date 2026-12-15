@@ -19,6 +19,7 @@ const selectedFiles = computed(() =>
 const menuFile = computed(() => (selectedFiles.value.length === 1 ? selectedFiles.value[0] : null));
 const menuSource = computed(() => (onTrash.value ? null : menuFile.value));
 const { items: menuItems, crossOpen, crossAction } = useFileActionsMenu(menuSource);
+const menuOpen = useActiveMenu(useId());
 watch([deleting, restoring], (flags) => {
   if (flags.every((flag) => !flag)) resetSelected();
 });
@@ -63,7 +64,7 @@ watch([deleting, restoring], (flags) => {
         class="shrink-0"
         @click="openCopy(selectedFiles[0])"
       />
-      <UDropdownMenu v-if="menuSource" :items="menuItems" :ui="{ content: 'z-50' }">
+      <UDropdownMenu v-if="menuSource" v-model:open="menuOpen" :items="menuItems" :ui="{ content: 'z-50' }">
         <UButton
           icon="lucide:ellipsis"
           size="sm"

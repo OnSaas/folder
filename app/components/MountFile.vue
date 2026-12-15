@@ -5,10 +5,13 @@ const props = withDefaults(defineProps<{
   mountPath: string;
   readonly?: boolean;
   dir?: "row" | "col";
-}>(), { dir: "row" });
-const emit = defineEmits(["open", "changed"]);
+  selected?: boolean;
+  multiSelect?: boolean;
+}>(), { dir: "row", selected: false, multiSelect: false });
+const emit = defineEmits(["open", "select", "changed"]);
 
 const toast = useToast();
+const menuOpen = useActiveMenu(useId());
 
 const renameOpen = ref(false);
 const moveOpen = ref(false);
@@ -43,6 +46,11 @@ const crossItems = computed(() => [
 const menuItems = computed(() => [
   crossItems.value,
   [
+    {
+      label: props.selected ? t("file.deselect") : t("file.select"),
+      icon: props.selected ? "lucide:square-check" : "lucide:square",
+      onSelect: () => emit("select", props.item),
+    },
     {
       label: t("file.open"),
       icon: "lucide:eye",
@@ -97,6 +105,11 @@ const menuItems = computed(() => [
     },
   ],
 ]);
+
+function onCardClick() {
+  if (props.multiSelect) emit("select", props.item);
+  else emit("open", props.item);
+}
 
 function downloadUrl(download = false) {
   const params = new URLSearchParams({ path: props.item.path });
@@ -176,15 +189,18 @@ async function submitCopy() {
 </script>
 
 <template>
-  <UContextMenu :items="menuItems">
+  <AppContextMenu v-model:open="menuOpen" :items="menuItems">
     <div
       :class="[
         'flex min-w-0 cursor-pointer items-center gap-2',
         dir === 'col'
-          ? 'h-full flex-col items-stretch rounded-lg border border-default bg-elevated hover:border-primary/60'
-          : 'min-h-11 px-2 hover:bg-muted sm:px-3',
+          ? [
+              'h-full flex-col items-stretch rounded-lg border bg-elevated',
+              selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-primary/60',
+            ]
+          : ['min-h-11 px-2 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
       ]"
-      @dblclick="emit('open', item)"
+      @click.stop="onCardClick"
     >
       <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'h-16 justify-center bg-muted' : '']">
         <Icon
@@ -193,19 +209,25 @@ async function submitCopy() {
         />
       </div>
       <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'min-w-0 flex-1']">
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-medium" :title="item.name">{{ item.name }}</p>
-          <p v-if="dir === 'col'" class="truncate text-xs text-muted tabular-nums">
+        <button
+          type="button"
+          data-file-name
+          class="min-w-0 flex-1 text-left"
+          :title="item.name"
+          @click.stop="emit('select', item)"
+        >
+          <span class="block truncate text-sm font-medium">{{ item.name }}</span>
+          <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">
             <span v-if="item.type !== 'folder'">{{ formatBytes(item.size || 0) }}</span>
-          </p>
-        </div>
+          </span>
+        </button>
         <Icon v-if="readonly" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
         <span v-if="dir === 'row' && item.type !== 'folder'" class="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">
           {{ formatBytes(item.size || 0) }}
         </span>
       </div>
     </div>
-  </UContextMenu>
+  </AppContextMenu>
   <CrossStorageDialog v-if="crossOpen" v-model:open="crossOpen"
     :source='mountStorage?.id || ""' :action="crossAction" :path="item.path" @changed="emit('changed')" />
 

@@ -13,7 +13,8 @@
     "success": "成功",
     "selected": "已选 {count} 项",
     "copy": "复制",
-    "loading": "加载中"
+    "loading": "加载中",
+    "close": "关闭"
   },
   "navigation": {
     "home": "首页",
@@ -73,6 +74,8 @@
     "moveTo": "移动",
     "publish": "发布",
     "moveToTrash": "移到回收站",
+    "select": "选中",
+    "deselect": "取消选中",
     "clearSelection": "清除选择",
     "newFile": "新建文件",
     "path": "文件路径",

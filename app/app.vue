@@ -33,10 +33,11 @@ watch(
 </script>
 
 <template>
-  <UApp>
+  <UApp :toaster="null">
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
     <ConfirmDialog />
+    <AppToast />
   </UApp>
 </template>

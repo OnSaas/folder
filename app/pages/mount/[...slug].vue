@@ -21,7 +21,18 @@ const mkdirOpen = ref(false);
 const mkdirName = ref("");
 const busy = ref(false);
 const uploading = ref(false);
+const selectedIds = ref<string[]>([]);
 const toast = useToast();
+
+watch([mountPath, restPath], () => {
+  selectedIds.value = [];
+});
+
+const toggleSelected = (item: any) => {
+  selectedIds.value = selectedIds.value.includes(item.id)
+    ? selectedIds.value.filter((id) => id !== item.id)
+    : [...selectedIds.value, item.id];
+};
 
 const parent = computed(() =>
   parentFromMountPath(
@@ -90,22 +101,31 @@ const onUpload = async (event: Event) => {
 <template>
   <AppMain :title="storage?.name || mountPath" :parent="parent" :badge="storage?.type">
     <template #actions>
-      <div class="ml-auto flex flex-wrap items-center gap-2">
-        <ToggleButton v-model="view" />
-        <template v-if="!readonly">
-          <UButton size="sm" color="neutral" variant="outline" icon="lucide:folder-plus" @click="mkdirOpen = true">
+      <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+        <div class="flex min-w-0 items-center gap-2">
+          <ToggleButton v-model="view" />
+        </div>
+        <div v-if="!readonly" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-initial">
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="outline"
+            icon="lucide:folder-plus"
+            class="h-9 flex-1 justify-center px-2.5 sm:h-8 sm:flex-initial"
+            @click="mkdirOpen = true"
+          >
             {{ t("settings.mkdir") }}
           </UButton>
-          <label>
+          <label class="flex-1 sm:flex-initial">
             <span
-              class="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text)"
+              class="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8"
             >
               <Icon name="lucide:upload" class="size-4" />
               {{ t("settings.uploadHere") }}
             </span>
             <input type="file" class="hidden" :disabled="uploading" @change="onUpload" />
           </label>
-        </template>
+        </div>
       </div>
     </template>
     <div class="flex flex-col gap-4">
@@ -126,7 +146,10 @@ const onUpload = async (event: Event) => {
           :dir="dir"
           :mount-path="mountPath"
           :readonly="readonly"
+          :selected="selectedIds.includes(item.id)"
+          :multi-select="selectedIds.length > 0"
           @open="open"
+          @select="toggleSelected"
           @changed="refresh"
         />
       </div>
@@ -143,6 +166,26 @@ const onUpload = async (event: Event) => {
       </UButton>
     </div>
   </AppMain>
+
+  <div
+    v-if="selectedIds.length"
+    class="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex justify-center px-3"
+  >
+    <div class="pointer-events-auto flex max-w-full items-center gap-1 rounded-lg border border-default bg-elevated px-2 py-1 shadow-md">
+      <span class="shrink-0 px-2 text-sm font-medium tabular-nums">
+        {{ t("common.selected", { count: selectedIds.length }) }}
+      </span>
+      <UButton
+        icon="lucide:x"
+        size="sm"
+        color="neutral"
+        variant="ghost"
+        class="min-h-11 min-w-11 shrink-0 sm:min-h-8 sm:min-w-8"
+        :aria-label="t('file.clearSelection')"
+        @click="selectedIds = []"
+      />
+    </div>
+  </div>
 
   <UModal v-model:open="mkdirOpen" :title="t('settings.mkdir')">
     <template #body>

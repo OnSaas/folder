@@ -13,7 +13,8 @@
     "success": "Success",
     "selected": "{count} selected",
     "copy": "Copy",
-    "loading": "Loading"
+    "loading": "Loading",
+    "close": "Close"
   },
   "navigation": {
     "home": "Home",
@@ -73,6 +74,8 @@
     "moveTo": "Move",
     "publish": "Publish",
     "moveToTrash": "Trash",
+    "select": "Select",
+    "deselect": "Deselect",
     "clearSelection": "Clear selection",
     "newFile": "New File",
     "path": "File Path",
