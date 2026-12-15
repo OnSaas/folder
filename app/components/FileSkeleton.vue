@@ -12,7 +12,7 @@ const { dir } = defineProps<{
         : 'flex h-full flex-col overflow-hidden rounded-lg border border-default bg-elevated',
     ]"
   >
-    <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'contents' : '']">
+    <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 items-center gap-2'">
       <USkeleton :class="dir === 'row' ? 'size-8 rounded-md' : 'h-16 w-full'" />
       <div :class="['min-w-0 flex-1 space-y-1', dir === 'col' ? 'px-2.5 py-2' : '']">
         <USkeleton class="h-4 w-2/3" />

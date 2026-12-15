@@ -52,7 +52,7 @@ const onDragStart = (event: DragEvent) => {
       @dragstart="onDragStart"
       @dragend="clearDrag"
     >
-      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'contents' : '']">
+      <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 items-center gap-2'">
         <div
           :class="[
             'relative shrink-0 overflow-hidden bg-muted',
