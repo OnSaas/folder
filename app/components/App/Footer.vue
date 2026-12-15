@@ -25,11 +25,11 @@ watch([deleting, restoring], (flags) => {
 </script>
 <template>
   <footer
-    class="px-4 sm:px-18 bg-white dark:bg-neutral-950 fixed bottom-0 left-0 right-0 z-10 border-t border-neutral-200 dark:border-neutral-700/50"
+    class="fixed right-0 bottom-0 left-0 z-10 border-t border-default bg-elevated"
   >
     <div
       v-if="selected.length"
-      class="flex flex-wrap items-center justify-end gap-1 border-b border-neutral-200 dark:border-neutral-700/50 p-1"
+      class="flex flex-wrap items-center justify-end gap-1 px-3 py-1.5 sm:px-6"
     >
       <label class="shrink-0 whitespace-nowrap px-2 text-sm font-medium">{{
         $t("common.selected", { count: selected.length })

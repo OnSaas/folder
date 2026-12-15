@@ -37,7 +37,8 @@
   "header": {
     "openSidebar": "打开侧栏",
     "closeSidebar": "收起侧栏",
-    "search": "搜索"
+    "search": "搜索",
+    "account": "账户"
   },
   "language": {
     "label": "语言",

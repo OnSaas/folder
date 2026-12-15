@@ -53,16 +53,20 @@ const groups = computed(() => [
     v-model:open="open"
     :content="{ side: 'bottom', align: 'center' }"
     :ui="{
-      content: 'w-md sm:w-xl md:w-2xl lg:w-3xl max-w-full -translate-y-12!',
+      content: 'w-[min(36rem,calc(100vw-2rem))] max-w-full',
     }"
   >
     <UButton
       :label="$t('header.search')"
       icon="lucide:search"
+      color="neutral"
       variant="outline"
-      class="w-full min-w-0 my-2 mx-auto max-w-lg sm:max-w-xl md:max-w-2xl lg:max-w-3xl cursor-text"
+      class="h-9 w-full min-w-0 max-w-sm cursor-text justify-start font-normal text-muted"
+      :aria-label="$t('header.search')"
     >
-      <template #trailing> <UKbd class="ml-auto hidden sm:inline-flex">⌘+K</UKbd></template>
+      <template #trailing>
+        <UKbd class="ml-auto hidden sm:inline-flex">⌘K</UKbd>
+      </template>
     </UButton>
     <template #content>
       <UCommandPalette

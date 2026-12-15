@@ -1,11 +1,110 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
-@theme {
-  --font-sans: "Public Sans", sans-serif;
+@theme static {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --color-folder-50: #fff6f1;
+  --color-folder-100: #ffe6d8;
+  --color-folder-200: #ffc9b0;
+  --color-folder-300: #ffa07a;
+  --color-folder-400: #ff7847;
+  --color-folder-500: #fa5b24;
+  --color-folder-600: #c43d10;
+  --color-folder-700: #9e300c;
+  --color-folder-800: #7a250a;
+  --color-folder-900: #521f07;
+  --color-folder-950: #2c0e03;
+
+  --color-sand-50: #faf9f6;
+  --color-sand-100: #f3f1ec;
+  --color-sand-200: #e5e1d9;
+  --color-sand-300: #d4cfc4;
+  --color-sand-400: #a8a198;
+  --color-sand-500: #716b62;
+  --color-sand-600: #5e5850;
+  --color-sand-700: #3e3a35;
+  --color-sand-800: #292722;
+  --color-sand-900: #201f1c;
+  --color-sand-950: #171614;
 }
 
 :root {
-  /* --ui-primary: black; */
-  --ui-radius: var(--radius-none);
+  --ui-radius: 0.375rem;
+  --ui-bg: #faf9f6;
+  --ui-bg-muted: #f3f1ec;
+  --ui-bg-elevated: #ffffff;
+  --ui-bg-accented: #f3f1ec;
+  --ui-bg-inverted: #171614;
+  --ui-text: #24211d;
+  --ui-text-highlighted: #24211d;
+  --ui-text-toned: #5c564e;
+  --ui-text-muted: #716b62;
+  --ui-text-dimmed: #716b62;
+  --ui-text-inverted: #ffffff;
+  --ui-border: #e5e1d9;
+  --ui-border-muted: #e5e1d9;
+  --ui-border-accented: #d4cfc4;
+  --ui-border-inverted: #171614;
+  --ui-primary: #c43d10;
+  --folder-accent: #fa5b24;
+  --folder-primary: #c43d10;
+  --folder-primary-text: #ffffff;
+  --folder-sidebar: 224px;
+  --folder-header: 56px;
+}
+
+.dark {
+  --ui-bg: #171614;
+  --ui-bg-muted: #292722;
+  --ui-bg-elevated: #201f1c;
+  --ui-bg-accented: #292722;
+  --ui-bg-inverted: #f1eee8;
+  --ui-text: #f1eee8;
+  --ui-text-highlighted: #f1eee8;
+  --ui-text-toned: #d4cfc4;
+  --ui-text-muted: #a8a198;
+  --ui-text-dimmed: #a8a198;
+  --ui-text-inverted: #171614;
+  --ui-border: #38352f;
+  --ui-border-muted: #38352f;
+  --ui-border-accented: #4a463e;
+  --ui-border-inverted: #f1eee8;
+  --ui-primary: #ff7847;
+  --folder-accent: #ff7847;
+  --folder-primary: #ff7847;
+  --folder-primary-text: #171614;
+}
+
+html {
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+[role="dialog"] {
+  border-radius: 12px;
+  background-color: var(--ui-bg-elevated);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

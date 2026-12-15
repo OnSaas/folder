@@ -35,9 +35,10 @@
     "trash": "Trash"
   },
   "header": {
-    "openSidebar": "Open Sidebar",
-    "closeSidebar": "Close Sidebar",
-    "search": "Search"
+    "openSidebar": "Open sidebar",
+    "closeSidebar": "Close sidebar",
+    "search": "Search",
+    "account": "Account"
   },
   "language": {
     "label": "Language",

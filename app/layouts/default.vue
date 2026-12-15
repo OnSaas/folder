@@ -2,6 +2,7 @@
 import { onClickOutside, useMediaQuery } from "@vueuse/core";
 
 const route = useRoute();
+const { t } = useI18n();
 const { aside, close } = useAside();
 const { selected, resetSelected } = useSelected();
 const { open, opened } = usePreview();
@@ -9,8 +10,6 @@ const searchOpen = useState("command-search-open", () => false);
 const asideRef = ref(null);
 const isDesktop = useMediaQuery("(min-width: 640px)");
 
-// The sidebar stays open on desktop until the toggle is pressed; only the
-// mobile drawer closes on an outside tap or on navigation.
 const shouldClose = () => aside.value && !isDesktop.value;
 
 onClickOutside(
@@ -49,16 +48,22 @@ defineShortcuts({
 });
 </script>
 <template>
-  <div
-    class="flex flex-col justify-start min-h-screen bg-neutral-100 dark:bg-neutral-900"
-  >
+  <div class="flex min-h-dvh flex-col bg-default text-default">
     <AppHeader />
-    <div class="flex px-4 sm:px-18 h-screen overflow-auto relative">
+    <button
+      v-if="aside && !isDesktop"
+      type="button"
+      class="fixed inset-0 z-[7] bg-black/40"
+      :aria-label="t('header.closeSidebar')"
+      data-aside-toggle
+      @click="close"
+    />
+    <div class="flex h-dvh min-w-0 overflow-hidden pt-14">
       <AppAside ref="asideRef" />
       <div
         :class="[
-          'py-24 grow min-w-0 transition-all duration-200 ease-in-out',
-          aside ? 'sm:ml-60' : 'ml-0',
+          'min-w-0 grow overflow-auto px-4 py-4 pb-28 transition-[margin] duration-150 ease-out sm:px-6 sm:py-6',
+          aside ? 'sm:ml-56' : 'ml-0',
         ]"
       >
         <slot />
