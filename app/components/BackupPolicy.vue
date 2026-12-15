@@ -66,7 +66,7 @@ async function save() {
 <template>
   <div class="space-y-4">
     <div class="flex items-center gap-1">
-      <h3 class="text-lg font-medium">{{ t("settings.sectionSync") }}</h3>
+      <h2 class="text-base font-medium">{{ t("settings.sectionSync") }}</h2>
       <UPopover>
         <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('settings.backupInfo')" />
         <template #content>
@@ -98,54 +98,73 @@ async function save() {
     <UModal v-model:open="formOpen" :title="t('settings.defaultPolicy')">
       <template #body>
         <form class="grid gap-3" @submit.prevent="save">
-          <USelect
-            v-model="editing.mode"
-            :aria-label="t('operations.mode')"
-            :items="[
-              { label: t('settings.syncIncremental'), value: 'incremental' },
-              { label: t('settings.syncFull'), value: 'full' },
-            ]"
-          />
-          <USelect
-            v-model="editing.deletePolicy"
-            :aria-label="t('operations.deletePolicy')"
-            :items="[
-              { label: t('settings.syncKeep'), value: 'keep' },
-              { label: t('settings.syncTrash'), value: 'trash' },
-              { label: t('settings.syncMirror'), value: 'mirror' },
-            ]"
-          />
-          <p v-if="editing.deletePolicy === 'mirror'" class="text-xs text-red-500">{{ t("settings.syncMirrorWarn") }}</p>
-          <USelect
-            v-model="editing.conflict"
-            :aria-label="t('operations.conflict')"
-            :items="[
-              { label: t('settings.syncNewer'), value: 'newer' },
-              { label: t('settings.syncOverwrite'), value: 'overwrite' },
-              { label: t('settings.syncSkip'), value: 'skip' },
-            ]"
-          />
-          <USelect
-            v-model="editing.scheduleKind"
-            :aria-label="t('operations.schedule')"
-            :items="[
-              { label: t('settings.syncManual'), value: 'manual' },
-              { label: t('settings.syncInterval'), value: 'interval' },
-              { label: t('settings.syncCron'), value: 'cron' },
-            ]"
-          />
-          <UInput
-            v-if="editing.scheduleKind === 'interval'"
-            v-model="editing.everyMinutes"
-            type="number"
-            :placeholder="t('settings.syncEveryMinutes')"
-          />
+          <UFormField :label="t('operations.mode')">
+            <USelect
+              v-model="editing.mode"
+              class="w-full"
+              :items="[
+                { label: t('settings.syncIncremental'), value: 'incremental' },
+                { label: t('settings.syncFull'), value: 'full' },
+              ]"
+            />
+          </UFormField>
+          <UFormField :label="t('operations.schedule')">
+            <USelect
+              v-model="editing.scheduleKind"
+              class="w-full"
+              :items="[
+                { label: t('settings.syncManual'), value: 'manual' },
+                { label: t('settings.syncInterval'), value: 'interval' },
+                { label: t('settings.syncCron'), value: 'cron' },
+              ]"
+            />
+          </UFormField>
+          <UFormField v-if="editing.scheduleKind === 'interval'" :label="t('settings.syncEveryMinutes')">
+            <UInput v-model="editing.everyMinutes" type="number" class="w-full" />
+          </UFormField>
           <template v-if="editing.scheduleKind === 'cron'">
-            <UInput v-model="editing.cronExpr" :placeholder="t('settings.syncCronExpr')" />
-            <UInput v-model="editing.tz" :placeholder="t('settings.syncTimezone')" />
+            <UFormField :label="t('settings.syncCron')">
+              <UInput v-model="editing.cronExpr" :placeholder="t('settings.syncCronExpr')" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.syncTimezone')">
+              <UInput v-model="editing.tz" class="w-full" />
+            </UFormField>
           </template>
-          <UInput v-model="editing.excludes" :placeholder="t('settings.syncExcludes')" />
-          <UButton type="submit" :loading="saving">{{ t("common.submit") }}</UButton>
+          <details class="rounded-md border border-default px-3 py-2" :open="editing.deletePolicy === 'mirror'">
+            <summary class="cursor-pointer text-sm font-medium">{{ t("operations.advanced") }}</summary>
+            <div class="mt-3 grid gap-3">
+              <UFormField :label="t('operations.deletePolicy')">
+                <USelect
+                  v-model="editing.deletePolicy"
+                  class="w-full"
+                  :items="[
+                    { label: t('settings.syncKeep'), value: 'keep' },
+                    { label: t('settings.syncTrash'), value: 'trash' },
+                    { label: t('settings.syncMirror'), value: 'mirror' },
+                  ]"
+                />
+              </UFormField>
+              <UFormField :label="t('operations.conflict')">
+                <USelect
+                  v-model="editing.conflict"
+                  class="w-full"
+                  :items="[
+                    { label: t('settings.syncNewer'), value: 'newer' },
+                    { label: t('settings.syncOverwrite'), value: 'overwrite' },
+                    { label: t('settings.syncSkip'), value: 'skip' },
+                  ]"
+                />
+              </UFormField>
+              <UFormField :label="t('settings.syncExcludes')">
+                <UInput v-model="editing.excludes" class="w-full" />
+              </UFormField>
+            </div>
+          </details>
+          <p v-if="editing.deletePolicy === 'mirror'" class="text-sm text-error">{{ t("settings.syncMirrorWarn") }}</p>
+          <div class="flex justify-end gap-2">
+            <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+            <UButton type="submit" color="primary" variant="solid" :loading="saving">{{ t("common.save") }}</UButton>
+          </div>
         </form>
       </template>
     </UModal>

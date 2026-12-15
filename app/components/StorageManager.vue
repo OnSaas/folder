@@ -164,7 +164,7 @@ function status(item: Row) {
   <div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-1">
-        <h3 class="text-lg font-medium">{{ t("settings.storages") }}</h3>
+        <h2 class="text-base font-medium">{{ t("settings.storages") }}</h2>
         <UPopover>
           <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('operations.storageInfo')" />
           <template #content>
@@ -172,7 +172,7 @@ function status(item: Row) {
           </template>
         </UPopover>
       </div>
-      <UButton icon="lucide:plus" @click="openForm()">{{ t("settings.addStorage") }}</UButton>
+      <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("settings.addStorage") }}</UButton>
     </div>
 
     <ul class="divide-y divide-default rounded-md border border-default">
@@ -195,6 +195,7 @@ function status(item: Row) {
 
     <UModal v-model:open="deleteOpen" :title="t('settings.deleteStorage')" :description="t('operations.confirmStorage')">
       <template #footer>
+        <UButton color="neutral" variant="ghost" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
         <UButton color="error" @click="remove">{{ t("common.delete") }}</UButton>
       </template>
     </UModal>
@@ -206,42 +207,57 @@ function status(item: Row) {
           </UFormField>
           <UButton :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
         </div>
-        <form v-else class="grid gap-3 [&_input]:w-full" @submit.prevent="save">
-          <p v-if="formError" class="text-sm text-red-500">{{ formError }}</p>
-          <UInput v-model="editing.name" :placeholder="t('operations.name')" :aria-label="t('operations.name')" required @input="formTouched = true" />
-          <UInput v-model="editing.mountPath" :placeholder="t('settings.mountPath')" :aria-label="t('settings.mountPath')" required @input="formTouched = true" />
-      <template v-if="editing.type === 's3'">
-        <USelect
-          v-model="editing.template" @update:model-value="applyTemplate"
-          :items="Object.keys(templates).map((key) => ({ label: key, value: key }))"
-        />
-        <UInput v-model="editing.endpoint" :placeholder="t('settings.endpoint')" />
-        <UInput v-model="editing.region" :placeholder="t('settings.region')" />
-        <UInput v-model="editing.bucket" :placeholder="t('settings.bucketName')" />
-        <UInput v-model="editing.accessKeyId" :placeholder="t('settings.accessKey')" autocomplete="off" />
-        <UInput v-model="editing.secretAccessKey" type="password" :placeholder="t('settings.secretKey')" autocomplete="off" />
-      </template>
-      <template v-else-if="editing.type === 'webdav'">
-        <UInput v-model="editing.endpoint" :placeholder="t('settings.endpoint')" />
-        <UInput v-model="editing.username" :placeholder="t('settings.username')" autocomplete="off" />
-        <UInput v-model="editing.password" type="password" :placeholder="t('settings.davPassword')" autocomplete="off" />
-        <UInput v-model="editing.rootPrefix" :placeholder="t('settings.rootPrefix')" />
-      </template>
-      <template v-else>
-
-        <UInput v-model="editing.clientId" :placeholder="t('settings.clientId')" autocomplete="off" />
-        <UInput v-model="editing.clientSecret" type="password" :placeholder="t('settings.clientSecret')" autocomplete="off" />
-        <UInput v-model="editing.refreshToken" type="password" :placeholder="t('settings.refreshToken')" autocomplete="off" />
-        <UInput v-model="editing.rootPrefix" :placeholder="t('settings.rootPrefix')" />
-        <UInput
-          v-if="editing.type === 'gdrive'"
-          v-model="editing.rootFolderId"
-          :placeholder="t('settings.rootFolderId')"
-        />
-      </template>
-          <div class="flex gap-2">
-            <UButton v-if="!editingId" color="neutral" variant="outline" @click="step = 1">{{ t("operations.back") }}</UButton>
-            <UButton type="submit" :loading="saving">{{ t("common.submit") }}</UButton>
+        <form v-else class="grid gap-3" @submit.prevent="save">
+          <p v-if="formError" class="text-sm text-error">{{ formError }}</p>
+          <UFormField :label="t('operations.name')">
+            <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />
+          </UFormField>
+          <UFormField :label="t('settings.mountPath')">
+            <UInput v-model="editing.mountPath" class="w-full" required @input="formTouched = true" />
+          </UFormField>
+          <template v-if="editing.type === 's3'">
+            <UFormField :label="t('settings.preset')">
+              <USelect
+                v-model="editing.template" @update:model-value="applyTemplate"
+                :items="Object.keys(templates).map((key) => ({ label: key, value: key }))"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField :label="t('settings.endpoint')"><UInput v-model="editing.endpoint" class="w-full" /></UFormField>
+            <UFormField :label="t('settings.region')"><UInput v-model="editing.region" class="w-full" /></UFormField>
+            <UFormField :label="t('settings.bucketName')"><UInput v-model="editing.bucket" class="w-full" /></UFormField>
+            <UFormField :label="t('settings.accessKey')"><UInput v-model="editing.accessKeyId" autocomplete="off" class="w-full" /></UFormField>
+            <UFormField :label="t('settings.secretKey')">
+              <UInput v-model="editing.secretAccessKey" type="password" autocomplete="off" class="w-full" />
+            </UFormField>
+            <p v-if="editingId" class="text-xs text-muted">{{ t("settings.keepSecret") }}</p>
+          </template>
+          <template v-else-if="editing.type === 'webdav'">
+            <UFormField :label="t('settings.endpoint')"><UInput v-model="editing.endpoint" class="w-full" /></UFormField>
+            <UFormField :label="t('settings.username')"><UInput v-model="editing.username" autocomplete="off" class="w-full" /></UFormField>
+            <UFormField :label="t('settings.davPassword')">
+              <UInput v-model="editing.password" type="password" autocomplete="off" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.rootPrefix')"><UInput v-model="editing.rootPrefix" class="w-full" /></UFormField>
+          </template>
+          <template v-else>
+            <UFormField :label="t('settings.clientId')"><UInput v-model="editing.clientId" autocomplete="off" class="w-full" /></UFormField>
+            <UFormField :label="t('settings.clientSecret')">
+              <UInput v-model="editing.clientSecret" type="password" autocomplete="off" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.refreshToken')">
+              <UInput v-model="editing.refreshToken" type="password" autocomplete="off" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.rootPrefix')"><UInput v-model="editing.rootPrefix" class="w-full" /></UFormField>
+            <UFormField v-if="editing.type === 'gdrive'" :label="t('settings.rootFolderId')">
+              <UInput v-model="editing.rootFolderId" class="w-full" />
+            </UFormField>
+            <p v-if="editingId" class="text-xs text-muted">{{ t("settings.keepSecret") }}</p>
+          </template>
+          <div class="flex justify-end gap-2">
+            <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" @click="step = 1">{{ t("operations.back") }}</UButton>
+            <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+            <UButton type="submit" color="primary" variant="solid" :loading="saving">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
           </div>
         </form>
       </template>

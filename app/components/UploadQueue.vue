@@ -26,7 +26,7 @@ const statusIcon = (status: string) =>
     v-if="items.length"
     class="fixed bottom-4 right-4 z-30 w-80 max-w-[calc(100vw-2rem)]"
   >
-    <div class="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-950 shadow-lg">
+    <div class="overflow-hidden rounded-lg border border-default bg-elevated shadow-md">
       <button
         class="w-full flex items-center gap-2 px-3 py-2 text-sm"
         @click="state.open = !state.open"
@@ -37,8 +37,8 @@ const statusIcon = (status: string) =>
         <span class="ml-auto opacity-70">{{ overall }}%</span>
       </button>
 
-      <div v-if="state.open" class="border-t border-neutral-200 dark:border-neutral-700">
-        <div class="max-h-64 overflow-y-auto divide-y divide-neutral-200 dark:divide-neutral-800">
+      <div v-if="state.open" class="border-t border-default">
+        <div class="max-h-64 divide-y divide-default overflow-y-auto">
           <div v-for="item in items" :key="item.id" class="px-3 py-2 text-sm">
             <div class="flex items-center gap-2">
               <Icon :name="statusIcon(item.status)" class="size-4 shrink-0" />
@@ -76,11 +76,11 @@ const statusIcon = (status: string) =>
                 @click="remove(item.id)"
               />
             </div>
-            <p v-if="item.error" class="mt-1 text-xs text-red-500 break-all">{{ item.error }}</p>
+            <p v-if="item.error" class="mt-1 break-all text-xs text-error">{{ item.error }}</p>
             <p class="mt-0.5 text-xs opacity-50 truncate">{{ t("upload.target") }}: {{ item.targetLabel }}</p>
           </div>
         </div>
-        <div v-if="hasFinished" class="border-t border-neutral-200 dark:border-neutral-700 px-3 py-2">
+        <div v-if="hasFinished" class="border-t border-default px-3 py-2">
           <UButton size="xs" variant="ghost" @click="clearFinished">{{ t("upload.clear") }}</UButton>
         </div>
       </div>

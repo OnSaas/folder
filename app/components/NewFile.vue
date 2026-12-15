@@ -87,7 +87,6 @@ const onSubmit = async () => {
   <UModal
     v-model:open="open"
     :title="form.type === 'folder' ? $t('folder.newFolder') : $t('file.newFile')"
-    :description="$t('create.description', { type: form.type === 'folder' ? $t('folder.newFolder') : $t('file.newFile') })"
   >
     <template #body>
       <div class="flex flex-col gap-4">

@@ -11,6 +11,12 @@ const tabs = computed(() => [
 const busy = ref("");
 const formatWhen = (value: number) => new Date(value).toLocaleString();
 const active = (status: string) => status === "running" || status === "queued";
+const progressValue = (run: NonNullable<typeof runs.value>[number]) => {
+  if (run.trigger !== "immediate") return undefined;
+  const total = Number(run.stats?.scanned || 0);
+  if (!total) return undefined;
+  return Math.min(100, Math.round((Number(run.stats.copied || 0) / total) * 100));
+};
 const retryable = (status: string) => ["failed", "partial", "paused", "cancelled"].includes(status);
 const refresh = () => Promise.all([refreshRuns(), refreshActivity()]);
 let timer: ReturnType<typeof setInterval>;
@@ -52,9 +58,9 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
     <template #actions>
       <UButton icon="lucide:rotate-cw" color="neutral" variant="ghost" :aria-label="t('operations.refresh')" @click="refresh" />
     </template>
-    <UTabs v-model="tab" :items="tabs" :content="false" class="max-w-sm" />
+    <UTabs v-model="tab" :items="tabs" :content="false" class="w-full max-w-md" />
 
-    <section v-if="tab === 'transfers'" class="max-w-3xl min-w-0">
+    <section v-if="tab === 'transfers'" class="min-w-0">
       <p v-if="runError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
       <p v-else-if="!runs?.length" class="text-sm text-muted">{{ t("operations.noTransfers") }}</p>
       <ul v-else class="divide-y divide-default rounded-md border border-default">
@@ -75,7 +81,10 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
               <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :aria-label="t('operations.actions')" />
             </UDropdownMenu>
           </div>
-          <UProgress v-if="active(run.status)" :model-value="run.trigger === 'immediate' && run.stats.copied ? 100 : undefined" size="xs" :aria-label="t('operations.status.running')" />
+          <div v-if="active(run.status)" class="flex items-center gap-2">
+            <UProgress :model-value="progressValue(run)" size="xs" class="min-w-0 flex-1" :aria-label="t('operations.status.running')" />
+            <span v-if="progressValue(run) != null" class="w-10 shrink-0 text-right text-xs text-muted tabular-nums">{{ progressValue(run) }}%</span>
+          </div>
           <p v-if="active(run.status) && run.stopRequested" class="text-xs text-muted">{{ t("operations.stopPending") }}</p>
           <p v-if="active(run.status) && !run.canStop" class="text-xs text-muted">{{ t("operations.controlUnavailable") }}</p>
           <p v-if="run.currentPath" class="truncate text-xs text-muted" :title="run.currentPath">{{ run.currentPath }}</p>
@@ -86,7 +95,7 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
       </ul>
     </section>
 
-    <section v-else class="max-w-3xl min-w-0">
+    <section v-else class="min-w-0">
       <p v-if="activityError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
       <p v-else-if="!activity?.length" class="text-sm text-muted">{{ t("operations.noActivity") }}</p>
       <ul v-else class="divide-y divide-default rounded-md border border-default">

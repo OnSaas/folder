@@ -7,7 +7,7 @@ const props = defineProps<{
 const { t } = useI18n();
 const name = ref<string>("duplicate-" + props.file.name);
 const touched = ref(false);
-const emit = defineEmits(["submit"]);
+const emit = defineEmits(["submit", "close"]);
 const localError = computed(() => {
   if (!touched.value) return "";
   const issue = nameIssue(name.value, "name");
@@ -24,7 +24,6 @@ const onSubmit = () => {
 <template>
   <UModal
     :title="$t('copy.title')"
-    :description="$t('file.makeCopy')"
   >
     <template #body>
       <UAlert
@@ -41,6 +40,7 @@ const onSubmit = () => {
       </UFormField>
     </template>
     <template #footer>
+      <UButton color="neutral" variant="ghost" @click="emit('close')">{{ $t("common.cancel") }}</UButton>
       <UButton
         :disabled="Boolean(localError)"
         @click="onSubmit"

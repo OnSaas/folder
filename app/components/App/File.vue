@@ -4,19 +4,19 @@ const { file, loading } = useFile();
 <template>
   <Title v-if="file">{{ file.name }}</Title>
   <AppMain v-if="file" :title="file.name">
-    <div class="flex flex-row h-screen">
-      <div class="h-full w-full flex justify-center items-center">
+    <div class="flex min-w-0 flex-col md:h-[calc(100dvh-8rem)] md:flex-row">
+      <div class="flex min-h-48 w-full min-w-0 items-center justify-center md:h-full">
         <div
           :class="[
-            'relative w-full h-full',
-            file?.type === 'folder' && 'size-96',
+            'relative h-full w-full',
+            file?.type === 'folder' && 'size-48 md:size-96',
           ]"
         >
           <Thumbnail v-if="file" :file="file!" layout="col" />
         </div>
       </div>
       <div
-        class="min-w-96 w-96 border-l border-neutral-200/70 h-screen bg-neutral-100 flex flex-col"
+        class="flex w-full min-w-0 flex-col border-t border-default bg-muted md:h-full md:w-80 md:border-t-0 md:border-l"
       >
         <div class="grow w-full overflow-auto">
           <FileInfo :file="file" />
