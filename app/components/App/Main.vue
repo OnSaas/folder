@@ -24,14 +24,17 @@ useHead({
       <Icon name="lucide:arrow-left" class="size-4 shrink-0" />
       <span class="truncate">{{ parent.label }}</span>
     </NuxtLink>
-    <div class="flex w-full flex-wrap items-center justify-start gap-3">
-      <h1
-        v-if="title"
-        class="text-[22px] leading-7 font-semibold tracking-tight text-highlighted"
-      >
-        {{ title }}
-      </h1>
-      <UBadge v-if="badge" size="sm" variant="subtle" color="neutral" class="shrink-0">{{ badge }}</UBadge>
+    <div class="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+      <div v-if="title || badge" class="flex min-w-0 max-w-full items-center gap-2">
+        <h1
+          v-if="title"
+          :title="title"
+          class="min-w-0 truncate text-lg leading-6 font-semibold tracking-tight text-highlighted sm:text-[22px] sm:leading-7"
+        >
+          {{ title }}
+        </h1>
+        <UBadge v-if="badge" size="sm" variant="subtle" color="neutral" class="shrink-0">{{ badge }}</UBadge>
+      </div>
       <slot name="actions" />
     </div>
     <slot />

@@ -34,7 +34,7 @@ export const useSelected = () => {
   };
 
   watch(
-    () => [route.params.id, route.params.mountPath, route.params.path],
+    () => [route.params.id, route.params.mountPath, route.params.path, route.params.slug],
     resetSelected
   );
 

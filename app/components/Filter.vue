@@ -30,7 +30,14 @@ const hasFilters = computed(() => {
 <template>
   <UPopover arrow v-model:open="open">
     <UChip :show="hasFilters" inset>
-      <UButton icon="lucide:filter" color="neutral" variant="outline" :aria-label="$t('filter.open')" />
+      <UButton
+        icon="lucide:filter"
+        color="neutral"
+        variant="outline"
+        square
+        class="h-9 w-9 sm:h-8 sm:w-8"
+        :aria-label="$t('filter.open')"
+      />
     </UChip>
     <template #content>
       <div class="flex flex-col gap-4 p-4 w-48">

@@ -19,7 +19,7 @@ watch(
 );
 </script>
 <template>
-  <UButtonGroup>
+  <UButtonGroup class="min-w-0">
     <UTooltip :text="$t('sort.changeOrder')" arrow :delay-duration="0">
       <UButton
         :icon="
@@ -28,9 +28,15 @@ watch(
             : 'lucide:arrow-up-narrow-wide'
         "
         :aria-label="$t('sort.changeOrder')"
+        square
+        class="h-9 w-9 sm:h-8 sm:w-8"
         @click="sort.order = sort.order === 'asc' ? 'desc' : 'asc'"
       />
     </UTooltip>
-    <USelect v-model="sort.sortBy" :items="sortOptions" class="w-32" />
+    <USelect
+      v-model="sort.sortBy"
+      :items="sortOptions"
+      class="h-9 w-28 min-w-0 sm:h-8 sm:w-32"
+    />
   </UButtonGroup>
 </template>

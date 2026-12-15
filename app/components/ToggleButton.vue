@@ -23,6 +23,8 @@ watch(model, () => {
       :icon="active?.icon || 'lucide:grid-2x2'"
       color="neutral"
       variant="outline"
+      square
+      class="h-9 w-9 sm:h-8 sm:w-8"
       :aria-label="$t('view.switch')"
     />
     <template #content>

@@ -73,6 +73,8 @@
     "moveTo": "Move",
     "publish": "Publish",
     "moveToTrash": "Trash",
+    "select": "Select",
+    "deselect": "Deselect",
     "clearSelection": "Clear selection",
     "newFile": "New File",
     "path": "File Path",

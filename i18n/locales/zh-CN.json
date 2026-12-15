@@ -73,6 +73,8 @@
     "moveTo": "移动",
     "publish": "发布",
     "moveToTrash": "移到回收站",
+    "select": "选中",
+    "deselect": "取消选中",
     "clearSelection": "清除选择",
     "newFile": "新建文件",
     "path": "文件路径",

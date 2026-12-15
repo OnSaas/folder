@@ -25,6 +25,19 @@ const when = computed(() => stamp(file.deletedAt || file.updatedAt));
 const sizeLabel = computed(() => (file.type === "folder" || !file.size ? "" : formatBytes(file.size)));
 const meta = computed(() => [sizeLabel.value, when.value].filter(Boolean).join(" · "));
 
+const onCardClick = (event: MouseEvent) => {
+  const action = fileClickAction({
+    multiSelect: selectedIds.value.length > 0,
+    deleted: Boolean(file.deletedAt),
+  });
+  if (action === "open") emit("open", file.id);
+  else emit("select", file.id, event);
+};
+
+const onNameClick = (event: MouseEvent) => {
+  emit("select", file.id, event);
+};
+
 const onDragStart = (event: DragEvent) => {
   if (file.deletedAt) return;
   const ids = selectedIds.value.includes(file.id) ? [...selectedIds.value] : [file.id];
@@ -39,7 +52,7 @@ const onDragStart = (event: DragEvent) => {
       data-file-card
       :draggable="!file.deletedAt"
       :class="[
-        'group w-full min-w-0 overflow-hidden',
+        'group w-full min-w-0 cursor-pointer overflow-hidden',
         file.deletedAt ? 'opacity-80' : '',
         dir === 'row'
           ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3'
@@ -47,8 +60,7 @@ const onDragStart = (event: DragEvent) => {
         dir === 'col' && (selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-primary/60'),
         dir === 'row' && (selected ? 'bg-primary/10' : 'hover:bg-muted'),
       ]"
-      @click.stop="emit('select', file.id, $event)"
-      @dblclick="!file.deletedAt && emit('open', file.id)"
+      @click.stop="onCardClick"
       @dragstart="onDragStart"
       @dragend="clearDrag"
     >
@@ -62,14 +74,26 @@ const onDragStart = (event: DragEvent) => {
           <Thumbnail :file="file" :layout="dir" />
         </div>
         <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'min-w-0 flex-1']">
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-sm font-medium leading-5 text-highlighted" :title="file.name">
+          <button
+            type="button"
+            data-file-name
+            class="min-w-0 flex-1 text-left"
+            :title="file.name"
+            @click.stop="onNameClick($event)"
+            @mousedown.stop
+            @dblclick.stop
+          >
+            <span class="block truncate text-sm font-medium leading-5 text-highlighted">
               {{ file.name }}
-            </div>
-            <div v-if="dir === 'col'" class="truncate text-xs leading-4 text-muted tabular-nums" :title="meta">
+            </span>
+            <span
+              v-if="dir === 'col'"
+              class="block truncate text-xs leading-4 text-muted tabular-nums"
+              :title="meta"
+            >
               {{ meta }}
-            </div>
-          </div>
+            </span>
+          </button>
           <div class="flex shrink-0 items-center">
             <template v-if="!file.deletedAt">
               <Icon v-if="file.sharedCount" name="lucide:users" class="size-4 text-muted" />

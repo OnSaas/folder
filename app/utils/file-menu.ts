@@ -10,6 +10,7 @@ type MenuFile = {
 type Translate = (key: string) => string;
 
 export type FileMenuHandlers = {
+  select: () => void;
   favorite: () => void;
   trash: () => void;
   restore: () => void;
@@ -22,7 +23,12 @@ export type FileMenuHandlers = {
   addSync: () => void;
 };
 
-export function fileMenuGroups(file: MenuFile, t: Translate, handlers: FileMenuHandlers) {
+export function fileMenuGroups(
+  file: MenuFile,
+  t: Translate,
+  handlers: FileMenuHandlers,
+  selected = false
+) {
   if (file.deletedAt) {
     return [
       [
@@ -57,6 +63,11 @@ export function fileMenuGroups(file: MenuFile, t: Translate, handlers: FileMenuH
       },
     ],
     [
+      {
+        label: selected ? t("file.deselect") : t("file.select"),
+        icon: selected ? "lucide:square-check" : "lucide:square",
+        onSelect: handlers.select,
+      },
       {
         label: t("file.open"),
         icon: "lucide:eye",
