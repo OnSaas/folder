@@ -15,6 +15,7 @@ const defaults = () => ({
   forcePathStyle: true,
   username: "",
   password: "",
+  token: "",
   rootPrefix: "",
   clientId: "",
   clientSecret: "",
@@ -23,6 +24,7 @@ const defaults = () => ({
 });
 const editing = ref<Record<string, any>>(defaults());
 const saving = ref(false);
+const testingOpenList = ref(false);
 const formOpen = ref(false);
 const step = ref(1);
 const editingId = ref("");
@@ -59,6 +61,7 @@ const templates: Record<string, { endpoint: string; region: string }> = {
 const types = [
   { label: t("settings.typeS3"), value: "s3" },
   { label: t("settings.typeWebdav"), value: "webdav" },
+  { label: t("settings.typeOpenlist"), value: "openlist" },
   { label: t("settings.typeOnedrive"), value: "onedrive" },
   { label: t("settings.typeGdrive"), value: "gdrive" },
 ];
@@ -101,17 +104,43 @@ const testHintKeys: Record<string, string> = {
   cors: "settings.testCors",
   unreachable: "settings.testUnreachable",
 };
-const testHint = (hint?: string) =>
-  t(testHintKeys[String(hint)] || "settings.testUnreachable");
+const testHint = (hint?: string, type?: string) => {
+  if (type === "openlist") {
+    if (hint === "credentials") return t("settings.openlistCredentials");
+    if (hint === "permission") return t("settings.openlistPermission");
+    if (hint === "openlistRoot") return t("settings.openlistRoot");
+  }
+  return t(testHintKeys[String(hint)] || "settings.testUnreachable");
+};
 
-const testOne = async (id: string) => {
+async function testOpenListForm() {
+  testingOpenList.value = true;
+  try {
+    const { type, endpoint, username, password, token, rootPrefix } = editing.value;
+    const res = await $fetch("/api/storages/test", {
+      method: "POST",
+      body: { type, endpoint, username, password, token, rootPrefix },
+    });
+    toast.add({
+      title: res.ok ? t("settings.statusOk") : t("settings.statusError"),
+      description: res.ok ? undefined : testHint(res.message, type),
+      color: res.ok ? "success" : "error",
+    });
+  } catch (error) {
+    reportError(error);
+  } finally {
+    testingOpenList.value = false;
+  }
+}
+
+const testOne = async (id: string, type: string) => {
   try {
     const res = await $fetch<{ ok: boolean; message?: string }>(`/api/storages/${id}/test`, {
       method: "POST",
     });
     toast.add({
       title: res.ok ? t("settings.statusOk") : t("settings.statusError"),
-      description: res.ok ? undefined : testHint(res.message),
+      description: res.ok ? undefined : testHint(res.message, type),
       color: res.ok ? "success" : "error",
     });
     await refresh();
@@ -144,7 +173,7 @@ async function remove() {
 }
 
 function actions(item: Row) {
-  const entries = [{ label: t("settings.testConnection"), onSelect: () => testOne(item.id) }];
+  const entries: { label: string; onSelect: () => void | Promise<void> }[] = [{ label: t("settings.testConnection"), onSelect: () => testOne(item.id, item.type) }];
   if (item.id !== "primary") entries.push(
     { label: t("operations.edit"), onSelect: () => openForm(item) },
     { label: t(item.enabled ? "operations.disable" : "operations.enable"), onSelect: () => toggle(item) },
@@ -231,6 +260,30 @@ function status(item: Row) {
               <UInput v-model="editing.secretAccessKey" type="password" autocomplete="off" class="w-full" />
             </UFormField>
             <p v-if="editingId" class="text-xs text-muted">{{ t("settings.keepSecret") }}</p>
+          </template>
+          <template v-else-if="editing.type === 'openlist'">
+            <UFormField :label="t('settings.openlistEndpoint')">
+              <UInput v-model="editing.endpoint" type="url" required class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.username')">
+              <UInput v-model="editing.username" autocomplete="off" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.davPassword')">
+              <UInput v-model="editing.password" type="password" autocomplete="new-password" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.openlistToken')">
+              <UInput v-model="editing.token" type="password" autocomplete="off" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('settings.rootPrefix')">
+              <UInput v-model="editing.rootPrefix" class="w-full" />
+            </UFormField>
+            <p class="text-xs text-muted">{{ t(editingId ? "settings.keepSecret" : "settings.openlistAuthHelp") }}</p>
+            <UButton
+              type="button" color="neutral" variant="outline" class="justify-self-start"
+              :loading="testingOpenList"
+              :disabled="!editing.endpoint || !(editing.token || (editing.username && editing.password))"
+              @click="testOpenListForm"
+            >{{ t("settings.testConnection") }}</UButton>
           </template>
           <template v-else-if="editing.type === 'webdav'">
             <UFormField :label="t('settings.endpoint')"><UInput v-model="editing.endpoint" class="w-full" /></UFormField>

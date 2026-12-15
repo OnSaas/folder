@@ -64,7 +64,7 @@ export type StorageRecord = {
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   name: string;
-  type: "r2" | "s3" | "webdav" | "onedrive" | "gdrive";
+  type: "r2" | "s3" | "webdav" | "onedrive" | "gdrive" | "openlist";
   mountPath: string;
   readOnly: boolean;
   enabled: boolean;

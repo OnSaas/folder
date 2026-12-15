@@ -155,16 +155,17 @@ type StorageRoute = { identity: string; prefix: string };
 export async function syncStorageRoutes() {
   const routes = new Map<string, StorageRoute>();
   for (const storage of await storageRepository.list()) {
-    if (!["s3", "webdav", "r2"].includes(storage.type) || !storage.config.endpoint) continue;
+    if (!["s3", "webdav", "r2", "openlist"].includes(storage.type) || !storage.config.endpoint) continue;
     const url = String(storage.config.endpoint);
     if (!URL.canParse(url)) continue;
     const endpoint = new URL(url);
     endpoint.hash = "";
     endpoint.search = "";
     const prefix = sanitizeObjectPath(String(storage.config.rootPrefix ?? ""));
-    const identity = storage.type === "webdav"
-      ? `webdav:${endpoint.origin}`
-      : `s3:${endpoint.origin}${endpoint.pathname.replace(/\/$/, "")}:${String(storage.config.bucket || "")}`;
+    const instance = `${endpoint.origin}${endpoint.pathname.replace(/\/$/, "")}`;
+    let identity = `s3:${instance}:${String(storage.config.bucket || "")}`;
+    if (storage.type === "webdav") identity = `webdav:${endpoint.origin}`;
+    if (storage.type === "openlist") identity = `openlist:${instance.replace(/\/+$/, "")}`;
     routes.set(storage.id, {
       identity,
       prefix: storage.type === "webdav" ? joinPrefix(endpoint.pathname, prefix) : prefix,
@@ -240,7 +241,10 @@ export async function listSourcePage(
     if (exact && !exact.isDir) return { items: [exact] };
   }
   if (!driver.list) throw httpError(400, "Source storage does not support listing");
-  const page = await driver.list(job.sourcePrefix, { cursor, limit: SYNC_SCAN_PAGE });
+  const options = { cursor, limit: SYNC_SCAN_PAGE };
+  const page = driver.listRecursive
+    ? await driver.listRecursive(job.sourcePrefix, options)
+    : await driver.list(job.sourcePrefix, options);
   return { items: page.items.filter((item) => !item.isDir && !isInternalPath(item.path)), nextCursor: page.cursor };
 }
 

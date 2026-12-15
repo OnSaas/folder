@@ -59,6 +59,7 @@ export { MemoryDriver } from "./memory";
 export { S3Driver } from "./s3";
 export { WebDavDriver } from "./webdav";
 export { OneDriveDriver } from "./onedrive";
+export { OpenListDriver } from "./openlist";
 export { GDriveDriver } from "./gdrive";
 export { trashObjectKey } from "./types";
 export type { StorageDriver, DriverType, ObjectMeta } from "./types";
