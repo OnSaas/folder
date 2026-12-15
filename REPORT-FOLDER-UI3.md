@@ -1,6 +1,8 @@
 # Folder UI 3.0
 
-Base: `eb0965d` (origin/main had not moved). Shipped on `main` as merge `0be7f30804978d93eead68d1f5421c9378af9504` (PR #8). Branch `task/folder-ui-3` deleted.
+Base: `eb0965d` (origin/main had not moved when this work started). UI shipped on `main` as merge `0be7f30804978d93eead68d1f5421c9378af9504` (PR #8). Branch `task/folder-ui-3` deleted.
+
+After that merge, other work landed on `main`: `b198e89`, `471050b`, and merge `89abdec21ca55da0b578730d190972a63a52f262`. Those commits change sync, transfers, and WebDAV password handling. They are not part of this UI task. `HEAD` at the time of this note is `89abdec`.
 
 ## Commits
 
@@ -58,7 +60,7 @@ Base: `eb0965d` (origin/main had not moved). Shipped on `main` as merge `0be7f30
 
 ## What stayed
 
-Routes, APIs, storage, auth, and the sync engine are unchanged. Sidebar groups stay Files (Home, Recent, Favorites, Public), external storage only when a mount exists, Sync (Sync tasks, Transfer center), and System (Trash, Settings). Usage stays a meter, not a nav item. Settings sections stay inside the settings page. File actions, drag and drop, preview, trash confirm, and menus still work. No two-way sync control was added. Transfer percent is shown only for an immediate run that has `stats.scanned > 0` (`copied / scanned`); otherwise the bar is indeterminate. Upload queue percent is unchanged because the browser knows the file sizes. WebDAV addresses still copy the real value. The password in the WebDAV edit dialog is masked by default, with show and copy. The list never showed the password. Stored secrets were not changed.
+Routes, APIs, storage, auth, and the sync engine are unchanged. Sidebar groups stay Files (Home, Recent, Favorites, Public), external storage only when a mount exists, Sync (Sync tasks, Transfer center), and System (Trash, Settings). Usage stays a meter, not a nav item. Settings sections stay inside the settings page. File actions, drag and drop, preview, trash confirm, and menus still work. No two-way sync control was added. Transfer percent is shown only for an immediate run that has `stats.scanned > 0` (`copied / scanned`); otherwise the bar is indeterminate. Upload queue percent is unchanged because the browser knows the file sizes. The UI commits left WebDAV address copy as it was. The edit dialog masked the password and added show and copy. The list never showed the password, and those commits did not change stored secrets. Later core commits stopped returning the password to the browser. On current `main` the settings field is an empty masked input for a new password, with no show or copy control. Address copy is unchanged.
 
 ## Decisions
 
@@ -68,7 +70,7 @@ Routes, APIs, storage, auth, and the sync engine are unchanged. Sidebar groups s
 - Sync advanced options stay collapsed, and stay open while mirror delete is selected. The mirror warning stays visible outside that block.
 - `common.save` is used for save forms. Create flows keep `common.submit`.
 - Page titles are Recent and Public. Filter scope label is All files.
-- 21 unused translation keys were removed from both locales after a quoted-string search. Keys the server still looks up, including `bucket.exists`, were kept. Both locales have 295 keys, with no key only on one side.
+- 21 unused translation keys were removed from both locales after a quoted-string search. Keys the server still looks up, including `bucket.exists`, were kept. After the UI commits both locales had 295 keys and no key only on one side. Current `main` has 297 keys on each side, still in parity, after the later core commits.
 - English Trash is the short destructive label. Chinese stays 移到回收站.
 - File detail stacks under the preview below the `md` breakpoint so a 390px screen does not force a 384px side column.
 - Grid card names use `display: contents` alone. Pairing it with `flex` let `flex` win, which clipped the name into the thumbnail.
@@ -107,19 +109,20 @@ Chromium, local dev, outside the repo. Overflow was 0 on every shot. Home cards 
 
 ## Deploy and live check
 
-Actions run `49594369990`: https://github.com/OnSaas/folder/actions/runs/49594369990
+UI merge deploy `49594369990` succeeded: https://github.com/OnSaas/folder/actions/runs/49594369990
 
-Read-only checks against https://box.oonn.me after that run, using a browser user agent:
+The following report commit `a2dc722` started deploy `49594835245`, which was cancelled when `89abdec` was pushed. That concurrency rule keeps only one `main` deploy. Deploy `49595058891` of `89abdec` succeeded: https://github.com/OnSaas/folder/actions/runs/49595058891
+
+Read-only checks against https://box.oonn.me after `49595058891`, using a browser user agent:
 
 - `GET /` 200, title `Folder`
 - `GET /settings` 200, title `Folder`
 - `GET /sync` 200, title `Folder`
 - `GET /transfers` 200, title `Folder`
-- `GET /auth/signin` 200, title `Folder`
 - `OPTIONS /dav` 200, header `dav: 1`
 - `OPTIONS /webdav` 200, header `dav: 1`
 
-A client with no user agent received 403 from the edge. No production data was written.
+The same checks after the UI-only deploy also returned 200 and `dav: 1`, including `GET /auth/signin`. A client with no user agent received 403 from the edge. No production data was written.
 
 ## Open issues
 
@@ -127,6 +130,7 @@ A client with no user agent received 403 from the edge. No production data was w
 - `sync:tick` scheduled-task warning is pre-existing.
 - While mirror delete is selected, the advanced details block is forced open.
 - Dev screenshots include the Nuxt devtools timing badge. It is not part of the production UI.
+- Screenshots show the UI-branch WebDAV password row with show and copy. Current `main` no longer renders those controls.
 
 ## Rollback
 
@@ -134,6 +138,6 @@ A client with no user agent received 403 from the edge. No production data was w
 git revert 0be7f30804978d93eead68d1f5421c9378af9504
 ```
 
-Pushing that revert to `main` runs deploy again.
+Pushing that revert to `main` runs deploy again. `main` now also contains the later core commits, so a revert of only the UI merge will not by itself remove those.
 
 DONE
