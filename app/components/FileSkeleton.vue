@@ -6,29 +6,23 @@ const { dir } = defineProps<{
 <template>
   <div
     :class="[
-      'flex w-full min-w-0 overflow-hidden shadow shadow-neutral-400/20 dark:shadow-neutral-800/20',
-      dir === 'row' ? 'h-24 flex-row' : 'flex-col',
+      'w-full min-w-0',
+      dir === 'row'
+        ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_auto] sm:px-3'
+        : 'flex h-full flex-col overflow-hidden rounded-lg border border-default bg-elevated',
     ]"
   >
-    <div
-      :class="[
-        'relative shrink-0 overflow-hidden bg-neutral-50 dark:bg-neutral-800',
-        dir === 'row' ? 'size-24' : 'aspect-square w-full',
-      ]"
-    >
-      <USkeleton class="absolute inset-0" />
-    </div>
-    <div
-      :class="[
-        'flex min-w-0 shrink-0 items-center gap-2 bg-white dark:bg-neutral-950',
-        dir === 'row' ? 'h-24 flex-1 px-4' : 'h-16 w-full px-3',
-      ]"
-    >
-      <div class="flex min-w-0 flex-1 flex-col gap-1">
+    <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'contents' : '']">
+      <USkeleton :class="dir === 'row' ? 'size-8 rounded-md' : 'h-16 w-full'" />
+      <div :class="['min-w-0 flex-1 space-y-1', dir === 'col' ? 'px-2.5 py-2' : '']">
         <USkeleton class="h-4 w-2/3" />
-        <USkeleton class="h-3 w-1/3" />
+        <USkeleton v-if="dir === 'col'" class="h-3 w-1/3" />
       </div>
-      <USkeleton class="size-4 shrink-0 rounded-full" />
     </div>
+    <template v-if="dir === 'row'">
+      <USkeleton class="hidden h-3 sm:block" />
+      <USkeleton class="hidden h-3 sm:block" />
+      <USkeleton class="size-4" />
+    </template>
   </div>
 </template>

@@ -73,7 +73,8 @@
     "favoriteRemoved": "Removed from Favorites",
     "moveTo": "Move to",
     "publish": "Publish",
-    "moveToTrash": "Move to Trash",
+    "moveToTrash": "Trash",
+    "clearSelection": "Clear selection",
     "newFile": "New File",
     "path": "File Path",
     "size": "File Size",
@@ -109,8 +110,12 @@
     "modified": "Modified",
     "changeOrder": "Change Order"
   },
+  "view": {
+    "switch": "View"
+  },
   "filter": {
     "entireDrive": "Entire Drive",
+    "open": "Filter",
     "fileType": "File Type",
     "visibility": "Visibility",
     "public": "public",

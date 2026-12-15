@@ -74,6 +74,7 @@
     "moveTo": "移动到",
     "publish": "发布",
     "moveToTrash": "移到回收站",
+    "clearSelection": "清除选择",
     "newFile": "新建文件",
     "path": "文件路径",
     "size": "文件大小",
@@ -109,8 +110,12 @@
     "modified": "修改时间",
     "changeOrder": "切换排序"
   },
+  "view": {
+    "switch": "视图"
+  },
   "filter": {
     "entireDrive": "整个云盘",
+    "open": "筛选",
     "fileType": "文件类型",
     "visibility": "可见性",
     "public": "公开",

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 const { t } = useI18n();
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   item: any;
   mountPath: string;
   readonly?: boolean;
-}>();
+  dir?: "row" | "col";
+}>(), { dir: "row" });
 const emit = defineEmits(["open", "changed"]);
 
 const toast = useToast();
@@ -175,22 +176,34 @@ async function submitCopy() {
 </script>
 
 <template>
-  <UContextMenu :items="menuItems" size="xl">
+  <UContextMenu :items="menuItems">
     <div
-      class="flex w-full items-center gap-3 border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 p-3 cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-900"
+      :class="[
+        'flex min-w-0 cursor-pointer items-center gap-2',
+        dir === 'col'
+          ? 'h-full flex-col items-stretch rounded-lg border border-default bg-elevated hover:border-primary/60'
+          : 'min-h-11 px-2 hover:bg-muted sm:px-3',
+      ]"
       @dblclick="emit('open', item)"
     >
-      <Icon
-        :name="item.type === 'folder' ? 'lucide:folder' : 'lucide:file'"
-        class="size-8 shrink-0 opacity-70 *:stroke-[1px]"
-      />
-      <div class="min-w-0 grow">
-        <p class="text-sm font-medium truncate">{{ item.name }}</p>
-        <p class="text-xs opacity-60">
-          <span v-if="item.type !== 'folder'">{{ formatBytes(item.size || 0) }}</span>
-        </p>
+      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'h-16 justify-center bg-muted' : '']">
+        <Icon
+          :name="item.type === 'folder' ? 'lucide:folder' : 'lucide:file'"
+          class="size-6 shrink-0 text-(--folder-accent)"
+        />
       </div>
-      <Icon v-if="readonly" name="lucide:lock" class="size-4 opacity-50" />
+      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'min-w-0 flex-1']">
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-medium" :title="item.name">{{ item.name }}</p>
+          <p v-if="dir === 'col'" class="truncate text-xs text-muted tabular-nums">
+            <span v-if="item.type !== 'folder'">{{ formatBytes(item.size || 0) }}</span>
+          </p>
+        </div>
+        <Icon v-if="readonly" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
+        <span v-if="dir === 'row' && item.type !== 'folder'" class="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">
+          {{ formatBytes(item.size || 0) }}
+        </span>
+      </div>
     </div>
   </UContextMenu>
   <CrossStorageDialog v-if="crossOpen" v-model:open="crossOpen"

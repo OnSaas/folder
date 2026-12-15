@@ -123,6 +123,6 @@ const onSubmit = async () => {
       content: 'w-48',
     }"
   >
-    <UButton icon="lucide:plus" :label="$t('common.new')" />
+    <UButton icon="lucide:plus" color="neutral" variant="outline" :label="$t('common.new')" />
   </UDropdownMenu>
 </template>

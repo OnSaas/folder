@@ -19,7 +19,12 @@ watch(model, () => {
 </script>
 <template>
   <UPopover v-model:open="open">
-    <UButton :icon="active?.icon || 'lucide:grid-2x2'" />
+    <UButton
+      :icon="active?.icon || 'lucide:grid-2x2'"
+      color="neutral"
+      variant="outline"
+      :aria-label="$t('view.switch')"
+    />
     <template #content>
       <UTabs
         :content="false"
