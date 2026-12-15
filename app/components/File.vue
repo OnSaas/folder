@@ -8,6 +8,7 @@ const emit = defineEmits(["select", "open", "delete"]);
 const { selected: selectedIds } = useSelected();
 const { start, clear: clearDrag } = useDragDrop();
 const { locale } = useI18n();
+const menuOpen = useActiveMenu(useId());
 
 const stamp = (value?: string) => {
   if (!value) return "";
@@ -101,6 +102,7 @@ const onDragStart = (event: DragEvent) => {
             </template>
             <UDropdownMenu
               v-if="dir === 'col'"
+              v-model:open="menuOpen"
               :items="items"
               :content="{ align: 'end', collisionPadding: { top: 88, bottom: 96 } }"
               :ui="{ content: 'z-50' }"
@@ -125,6 +127,7 @@ const onDragStart = (event: DragEvent) => {
         <span class="hidden truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel || "—" }}</span>
         <span class="hidden truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
         <UDropdownMenu
+          v-model:open="menuOpen"
           :items="items"
           :content="{ align: 'end', collisionPadding: { top: 88, bottom: 96 } }"
           :ui="{ content: 'z-50' }"

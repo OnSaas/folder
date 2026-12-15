@@ -13,7 +13,8 @@
     "success": "成功",
     "selected": "已选 {count} 项",
     "copy": "复制",
-    "loading": "加载中"
+    "loading": "加载中",
+    "close": "关闭"
   },
   "navigation": {
     "home": "首页",

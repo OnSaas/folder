@@ -82,7 +82,6 @@ defineShortcuts({
   delete: () => {
     if (!selected.value.length) return;
     if (props.endpoint === "trash") {
-      toast.clear();
       toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
       return;
     }
@@ -91,7 +90,6 @@ defineShortcuts({
   backspace: () => {
     if (!selected.value.length) return;
     if (props.endpoint === "trash") {
-      toast.clear();
       toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
       return;
     }

@@ -8,7 +8,6 @@ export const useFileActions = () => {
   const { ask } = useConfirm();
 
   const notify = (title: string, color: "success" | "error" | "neutral" = "success") => {
-    toast.clear();
     toast.add({ title, color });
   };
 

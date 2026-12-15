@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits(["open", "select", "changed"]);
 
 const toast = useToast();
+const menuOpen = useActiveMenu(useId());
 
 const renameOpen = ref(false);
 const moveOpen = ref(false);
@@ -188,7 +189,7 @@ async function submitCopy() {
 </script>
 
 <template>
-  <UContextMenu :items="menuItems">
+  <AppContextMenu v-model:open="menuOpen" :items="menuItems">
     <div
       :class="[
         'flex min-w-0 cursor-pointer items-center gap-2',
@@ -226,7 +227,7 @@ async function submitCopy() {
         </span>
       </div>
     </div>
-  </UContextMenu>
+  </AppContextMenu>
   <CrossStorageDialog v-if="crossOpen" v-model:open="crossOpen"
     :source='mountStorage?.id || ""' :action="crossAction" :path="item.path" @changed="emit('changed')" />
 

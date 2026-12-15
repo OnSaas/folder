@@ -13,7 +13,8 @@
     "success": "Success",
     "selected": "{count} selected",
     "copy": "Copy",
-    "loading": "Loading"
+    "loading": "Loading",
+    "close": "Close"
   },
   "navigation": {
     "home": "Home",
