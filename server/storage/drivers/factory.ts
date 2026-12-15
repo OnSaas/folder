@@ -1,5 +1,6 @@
 import type { DriverType, StorageDriver } from "./types";
 import { S3Driver } from "./s3";
+import { OpenListDriver } from "./openlist";
 import { WebDavDriver } from "./webdav";
 import { OneDriveDriver } from "./onedrive";
 import { GDriveDriver } from "./gdrive";
@@ -11,6 +12,15 @@ export function buildDriverFromParts(
   secret: Record<string, string>,
   fetchImpl: typeof fetch = fetch
 ): StorageDriver {
+  if (type === "openlist") {
+    return new OpenListDriver(id, {
+      endpoint: String(config.endpoint || ""),
+      rootPrefix: String(config.rootPrefix || ""),
+      username: secret.username,
+      password: secret.password,
+      token: secret.token,
+    }, fetchImpl);
+  }
   if (type === "webdav") {
     return new WebDavDriver(
       id,

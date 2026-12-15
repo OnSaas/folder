@@ -9,7 +9,7 @@ import { assertSafeUrl } from "./ssrf";
 import { clearDriverCache } from "../storage/drivers";
 import { buildDriverFromParts } from "../storage/drivers/factory";
 
-const DRIVER_TYPES: DriverType[] = ["s3", "webdav", "onedrive", "gdrive"];
+const DRIVER_TYPES: DriverType[] = ["s3", "webdav", "onedrive", "gdrive", "openlist"];
 
 const SENSITIVE_KEY_PATTERN =
   /secret|password|passwd|token|credential|accesskey|privatekey|apikey|api[-_]?key/i;
@@ -55,10 +55,13 @@ export function assertStorageEnabled(rec: StorageRecord) {
 }
 
 async function assertSafeEndpoint(type: DriverType, config: Record<string, unknown>) {
-  if (type === "s3" || type === "webdav") {
+  if (type === "s3" || type === "webdav" || type === "openlist") {
     const endpoint = String(config.endpoint || "");
     if (!endpoint) throw createError({ status: 400, message: "Endpoint is required" });
-    await assertSafeUrl(endpoint, { allowHttp: config.allowHttp === true });
+    const url = await assertSafeUrl(endpoint, { allowHttp: config.allowHttp === true });
+    if (type === "openlist" && (url.search || url.hash)) {
+      throw createError({ status: 400, message: "Use an OpenList instance URL without a query or fragment" });
+    }
   }
 }
 
@@ -73,6 +76,16 @@ export function secretFromBody(type: DriverType, body: any) {
   }
   if (type === "webdav" && (body.username || body.password)) {
     return { username: String(body.username || ""), password: String(body.password || "") };
+  }
+  if (type === "openlist") {
+    const username = String(body.username || "").trim();
+    const password = String(body.password || "");
+    const token = String(body.token || "").trim();
+    if (!username && !password && !token) return null;
+    if (Boolean(username) !== Boolean(password)) {
+      throw createError({ status: 400, message: "Enter both the OpenList username and password" });
+    }
+    return { username, password, token };
   }
   if ((type === "onedrive" || type === "gdrive") && (body.refreshToken || body.clientId)) {
     return {
@@ -91,11 +104,20 @@ export async function buildProbeDriver(body: any, fetchImpl: typeof fetch = fetc
   }
   const config = configFromBody(type, body, null);
   await assertSafeEndpoint(type, config);
-  const secret = secretFromBody(type, body) || {};
-  return buildDriverFromParts("probe", type, config, secret as Record<string, string>, fetchImpl);
+  const secret = secretFromBody(type, body);
+  if (type === "openlist" && !secret) {
+    throw createError({ status: 400, message: "Enter an OpenList username and password or a token" });
+  }
+  return buildDriverFromParts("probe", type, config, (secret || {}) as Record<string, string>, fetchImpl);
 }
 
 export function configFromBody(type: DriverType, body: any, existing?: StorageRecord | null) {
+  if (type === "openlist") {
+    return {
+      endpoint: pick(body, existing, "endpoint").trim(),
+      rootPrefix: pick(body, existing, "rootPrefix"),
+    };
+  }
   if (type === "webdav") {
     return {
       endpoint: pick(body, existing, "endpoint"),
@@ -139,10 +161,13 @@ export async function saveStorageFromBody(body: any, existing?: StorageRecord | 
   }
   const config = configFromBody(type, body, existing);
   await assertSafeEndpoint(type, config);
-  let secret = existing?.secret ?? null;
+  let secret = existing?.type === type ? existing.secret : null;
   const nextSecret = secretFromBody(type, body);
   if (nextSecret) {
     secret = await encryptSecret(JSON.stringify(nextSecret));
+  }
+  if (type === "openlist" && !secret) {
+    throw createError({ status: 400, message: "Enter an OpenList username and password or a token" });
   }
   const now = Date.now();
   const record: StorageRecord = {

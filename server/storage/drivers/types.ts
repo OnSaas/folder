@@ -1,4 +1,4 @@
-export type DriverType = "r2" | "s3" | "webdav" | "onedrive" | "gdrive";
+export type DriverType = "r2" | "s3" | "webdav" | "onedrive" | "gdrive" | "openlist";
 
 export type ObjectMeta = {
   path: string;
@@ -52,6 +52,10 @@ export interface StorageDriver {
   list?(
     prefix: string,
     opts?: { cursor?: string; limit?: number }
+  ): Promise<{ items: ObjectMeta[]; cursor?: string }>;
+  listRecursive?(
+    prefix: string,
+    opts: { cursor?: string; limit: number }
   ): Promise<{ items: ObjectMeta[]; cursor?: string }>;
   move?(from: string, to: string): Promise<void>;
   copy?(from: string, to: string): Promise<void>;
