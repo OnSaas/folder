@@ -2,7 +2,7 @@ import { insertUpdateFile, updateContentType } from "~~/server/utils/db";
 import { toObjectPath } from "~~/server/utils/namespace";
 import { getContentType } from "~~/shared/utils/helper";
 import { getDriver, R2Driver } from "~~/server/storage/drivers";
-import { recordFileEvent } from "~~/server/utils/file-events";
+import { withFileEventOutbox } from "~~/server/utils/file-event-outbox";
 
 export default eventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event);
@@ -40,13 +40,13 @@ export default eventHandler(async (event) => {
       // Invalid content type format, fall back to a safe default based on extension
       contentType = getContentType(response.data.pathname);
     }
-    const file = await insertUpdateFile(bucket, id, {
+    const file = await withFileEventOutbox("web:upload", () => insertUpdateFile(bucket, id, {
       ...response.data,
       fullPath: toObjectPath(bucket.name, response.data.pathname),
       contentType,
       userId,
       dimensions,
-    });
+    }));
     if (file && file.id) {
       const metadata = await getDriver(file.storageId || "primary").head(file.objectPath);
       if (
@@ -57,18 +57,6 @@ export default eventHandler(async (event) => {
       ) {
         await updateContentType(file.id, metadata.contentType);
       }
-    }
-    if (file && file.id) {
-      await recordFileEvent({
-        op: "put",
-        source: "web:upload",
-        bucketName: bucket.name,
-        path: file.objectPath,
-        version: `${file.id}:${new Date(file.updatedAt).getTime()}`,
-        fileId: file.id,
-        size: file.size,
-        userId,
-      });
     }
   }
   return response;

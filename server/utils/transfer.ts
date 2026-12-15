@@ -1,5 +1,5 @@
 import { assertCopiedContent, hashTransferBody } from "./copy-verification";
-import type { StorageDriver } from "../storage/drivers/types";
+import type { ObjectMeta, StorageDriver } from "../storage/drivers/types";
 
 export type TransferMode = "copy" | "move";
 
@@ -30,7 +30,11 @@ export async function transferObject(
   dst: StorageDriver,
   fromPath: string,
   toPath: string,
-  mode: TransferMode = "copy"
+  mode: TransferMode = "copy",
+  systemWrite?: {
+    put(body: ReadableStream, options: { contentType?: string; size: number }): Promise<ObjectMeta>;
+    commit(target: ObjectMeta, digest: string): Promise<void>;
+  }
 ): Promise<TransferResult> {
   const got = await src.get(fromPath);
   if (!got) throw httpError(404, "Source file not found");
@@ -38,12 +42,11 @@ export async function transferObject(
     throw httpError(413, "File too large for live transfer; use a sync job");
   }
   const source = hashTransferBody(got.body);
-  await dst.put(toPath, source.stream, {
-    contentType: got.meta.contentType,
-    size: got.meta.size,
-  });
-
-  const destMeta = await dst.head(toPath);
+  const options = { contentType: got.meta.contentType, size: got.meta.size };
+  const written = systemWrite
+    ? await systemWrite.put(source.stream, options)
+    : await dst.put(toPath, source.stream, options);
+  const destMeta = systemWrite ? written : await dst.head(toPath);
   if (!destMeta) {
     throw new Error("Transfer verification failed: target object missing after copy");
   }
@@ -52,7 +55,9 @@ export async function transferObject(
       `Transfer verification failed: size mismatch (source ${got.meta.size}, target ${destMeta.size})`
     );
   }
-  await assertCopiedContent(dst, { ...destMeta, path: toPath }, source.digest());
+  const digest = source.digest();
+  if (systemWrite) await systemWrite.commit(destMeta, digest);
+  else await assertCopiedContent(dst, { ...destMeta, path: toPath }, digest);
 
   return {
     ok: true, mode, bytes: got.meta.size, verified: true, sourceDeleted: false,

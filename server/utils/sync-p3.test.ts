@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { prepareSystemWrite, recoverVerifiedSystemWrites } from "../services/files";
+import { eligibleReplayRun, requestDeadLetterReplay, saveDeadLetter } from "../sync/dead-letters";
+import { recoverFileEventOutbox, withFileEventOutbox } from "./file-event-outbox";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -128,7 +132,7 @@ class FailingDriver extends MemoryDriver {
     this.failures = failures;
   }
 
-  async put(path: string, body: any, opts: any) {
+  override async put(path: string, body: any, opts: any) {
     this.calls += 1;
     const failure = this.failures[0];
     if (failure) {
@@ -140,7 +144,7 @@ class FailingDriver extends MemoryDriver {
 }
 
 class LyingDriver extends MemoryDriver {
-  async head(path: string) {
+  override async head(path: string) {
     const meta = await super.head(path);
     return meta ? { ...meta, size: meta.size + 1 } : null;
   }
@@ -284,7 +288,7 @@ describe("P3 sync engine", () => {
     let activeRunId = "";
     let requestPause = true;
     class CheckpointDriver extends MemoryDriver {
-      async put(...args: Parameters<MemoryDriver["put"]>) {
+      override async put(...args: Parameters<MemoryDriver["put"]>) {
         if (requestPause) {
           requestPause = false;
           assert.equal((await store.getRun(activeRunId))?.currentPath, "checkpoint/a.txt");
@@ -364,7 +368,7 @@ describe("P3 sync engine", () => {
     const targetPath = "live/中文.txt";
     let runId = "";
     class CancellingDriver extends MemoryDriver {
-      async put(...args: Parameters<MemoryDriver["put"]>) {
+      override async put(...args: Parameters<MemoryDriver["put"]>) {
         const runs = await getTransfers({} as any);
         const live = runs.find(run => run.trigger === "immediate" && run.currentPath === sourcePath);
         assert.equal(live?.status, "running");
@@ -495,6 +499,30 @@ describe("P3 sync engine", () => {
     assert.deepEqual(trashCalls, ["managed/removed.txt"]);
     assert.ok(await target.head("managed/unmanaged.txt"));
     assert.equal(await store.getSnapshot(j.id, "docs/removed.txt"), null);
+  });
+
+  it("blocks System background trash and preserves the managed target", async () => {
+    const source = new MemoryDriver("system-trash-source");
+    setDriverOverride("system-trash-source", source);
+    await source.put("incoming/current.txt", new Uint8Array([1]), {});
+    await addFile(primary, "system-trash-existing", "files/trash-target/removed.txt", new Uint8Array([2]));
+    const retained = await primary.head("files/trash-target/removed.txt");
+    assert.ok(retained);
+    const task = job({
+      id: "system-trash-guard", sourceStorageId: "system-trash-source", targetStorageId: "primary",
+      sourcePrefix: "incoming", targetPrefix: "trash-target", deletePolicy: "trash", mirrorDeletes: true,
+    });
+    await store.saveJob(task);
+    await store.saveSnapshot({
+      jobId: task.id, sourcePath: "incoming/removed.txt", targetPath: "trash-target/removed.txt",
+      version: "old", targetVersion: sourceVersionOf(retained), size: 1, syncedAt: 1,
+    });
+    const result = await startSyncRun(task.id, "manual", { store, inline: true });
+    assert.ok(!result.skipped);
+    assert.equal(result.run.status, "blocked");
+    assert.equal(result.run.stats.deleted, 0);
+    assert.deepEqual(await primary.head(retained.path), retained);
+    assert.ok(await fileRepository.getByPath("files", retained.path));
   });
 
   it("indexes System transfers and retains sources without conditional deletion", async () => {
@@ -814,6 +842,168 @@ describe("Immediate transfer journal", () => {
   });
 });
 
+function sqliteAdapter(db: import("node:sqlite").DatabaseSync): import("../sync/d1").D1Database {
+  return {
+    prepare(query: string) {
+      const stmt = db.prepare(query);
+      let bound: unknown[] = [];
+      const api = {
+        bind(...values: unknown[]) {
+          bound = values;
+          return api;
+        },
+        async all<T = Record<string, unknown>>() {
+          return { results: stmt.all(...bound as import("node:sqlite").SQLInputValue[]) as T[], success: true };
+        },
+        async first<T = Record<string, unknown>>() {
+          return (stmt.get(...bound as import("node:sqlite").SQLInputValue[]) as T | undefined) ?? null;
+        },
+        async run() {
+          const result = stmt.run(...bound as import("node:sqlite").SQLInputValue[]);
+          return { success: true, meta: { changes: Number(result.changes) } };
+        },
+      };
+      return api;
+    },
+    async batch(statements: import("../sync/d1").D1Statement[]) {
+      db.exec("BEGIN");
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    async exec(query: string) {
+      db.exec(query);
+    },
+  };
+}
+
+async function roundTwoDatabase() {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql"]) {
+    db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), "utf8"));
+  }
+  const adapter = sqliteAdapter(db);
+  const runtime = globalThis as { __env__?: Record<string, unknown> };
+  const old = runtime.__env__;
+  runtime.__env__ = { ...old, SYNC_DB: adapter };
+  setKvOverride(new MemoryKv());
+  return {
+    db,
+    store: new D1SyncStore(adapter),
+    close() {
+      setKvOverride(null);
+      setSyncQueueOverride(null);
+      setDriverOverride("primary", null);
+      runtime.__env__ = old;
+      db.close();
+    },
+  };
+}
+
+describe("Round 2 recovery", () => {
+  it("retains the old System bytes and resumes verification after an interrupted overwrite", async () => {
+    const { db, close } = await roundTwoDatabase();
+    const path = "files/recover.txt";
+    const primary = new MemoryDriver();
+    setDriverOverride("primary", primary);
+    try {
+      await seedOwner();
+      await addFile(primary, "old-file", path, new Uint8Array([1]));
+      const write = await prepareSystemWrite({ id: "overwrite", bucketName: "files", path, userId: OWNER, source: "sync" });
+      const incoming = new Uint8Array([2, 3]);
+      const target = await write.put(incoming, { size: 2 });
+      const digest = createHash("sha256").update(incoming).digest("hex");
+      const get = primary.get.bind(primary);
+      primary.get = async () => { throw new Error("Interrupted after object write"); };
+      await assert.rejects(write.commit(target, digest), /Interrupted/);
+      primary.get = get;
+      const row = db.prepare("SELECT stage, payload FROM system_write_log").get();
+      assert.equal(row?.stage, "object_written");
+      assert.equal((await fileRepository.get("old-file"))?.size, 1);
+      const backup = await primary.get(JSON.parse(String(row?.payload)).backup);
+      assert.ok(backup);
+      assert.deepEqual(new Uint8Array(await new Response(backup.body).arrayBuffer()), new Uint8Array([1]));
+      db.exec("UPDATE system_write_log SET updated_at = 0");
+      await recoverVerifiedSystemWrites();
+      assert.equal(db.prepare("SELECT stage FROM system_write_log").get()?.stage, "completed");
+      assert.equal((await fileRepository.get("old-file"))?.size, 2);
+      assert.equal((await listPendingFileEvents()).length, 1);
+    } finally {
+      close();
+    }
+  });
+
+  it("replays a web or DAV event after publication fails after the KV commit", async () => {
+    const { db, close } = await roundTwoDatabase();
+    try {
+      await seedOwner();
+      const primary = new MemoryDriver();
+      db.exec(`CREATE TRIGGER event_write_failure BEFORE INSERT ON file_events
+        BEGIN SELECT RAISE(ABORT, 'outbox fault'); END`);
+      await withFileEventOutbox("dav:/dav", () => addFile(primary, "outbox-file", "files/event.txt", new Uint8Array([1])));
+      assert.ok(await fileRepository.getByPath("files", "files/event.txt"));
+      assert.equal(db.prepare("SELECT committed FROM file_event_outbox").get()?.committed, 1);
+      assert.equal((await listPendingFileEvents()).length, 0);
+      db.exec("DROP TRIGGER event_write_failure; UPDATE file_event_outbox SET retry_at = 0");
+      await recoverFileEventOutbox();
+      await recoverFileEventOutbox();
+      const events = await listPendingFileEvents();
+      assert.equal(events.length, 1);
+      assert.equal(events[0]?.source, "dav:/dav");
+      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM file_event_outbox").get()?.count, 0);
+    } finally {
+      close();
+    }
+  });
+
+  it("rolls back duplicate acceptance, fences stale state writes, and validates DLQ replay", async () => {
+    const { store, close } = await roundTwoDatabase();
+    try {
+      const currentJob = job({ id: "fenced" });
+      await store.saveJob(currentJob);
+      const event = await recordFileEvent({ op: "put", source: "web", bucketName: "files", path: "a.txt", version: 1 });
+      const now = Date.now();
+      const run = {
+        schemaVersion: SCHEMA_VERSION, id: "accepted", jobId: currentJob.id,
+        trigger: "event" as const, mode: "incremental" as const, status: "running" as const,
+        phase: "scan" as const, startedAt: now,
+        stats: { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 }, errors: [],
+      };
+      assert.equal(await store.acceptEventRun(event.id, run), true);
+      assert.equal(await store.acceptEventRun(event.id, { ...run, id: "duplicate" }), false);
+      assert.equal(await store.getRun("duplicate"), null);
+      assert.equal(await store.tryClaimRun(run.id, "old", now - 1000, now - 500), true);
+      await assert.rejects(store.withLease(run.id, "old").saveRun({ ...run, phase: "transfer" }));
+      assert.equal(await store.tryClaimRun(run.id, "new", now, now + 60_000), true);
+      await assert.rejects(store.withLease(run.id, "old").setCurrentPath(run.id, "stale"));
+      await store.withLease(run.id, "new").saveRun({ ...run, phase: "transfer" });
+      assert.equal((await store.getRun(run.id))?.phase, "transfer");
+      const dead = (id: string) => saveDeadLetter({ id, body: { type: "scan", runId: run.id }, ack() {}, retry() {} });
+      await dead("dead");
+      await dead("dead");
+      const sent: SyncQueueMessage[] = [];
+      setSyncQueueOverride({ async send(message) { sent.push(message); } });
+      await Promise.all([requestDeadLetterReplay("dead"), requestDeadLetterReplay("dead")]);
+      assert.equal(await requestDeadLetterReplay("dead"), "sent");
+      assert.deepEqual(sent, [{ type: "scan", runId: run.id, replayId: "dead" }]);
+      assert.equal((await eligibleReplayRun("dead"))?.run_id, run.id);
+      await dead("stale");
+      await store.saveJob({ ...currentJob, targetPrefix: "changed" });
+      assert.equal(await eligibleReplayRun("dead"), null);
+      assert.equal(await requestDeadLetterReplay("stale"), "conflict");
+    } finally {
+      close();
+    }
+  });
+});
+
 describe("P3 D1 migrations", () => {
   it("applies the migration and round-trips jobs, locks, items and snapshots", async () => {
     const { DatabaseSync } = await import("node:sqlite");
@@ -822,32 +1012,7 @@ describe("P3 D1 migrations", () => {
     db.exec(sql);
     db.exec(readFileSync(new URL("../../migrations/0003_file_events.sql", import.meta.url), "utf8"));
 
-    const adapter = {
-      prepare(query: string) {
-        const stmt = db.prepare(query);
-        let bound: unknown[] = [];
-        const api = {
-          bind(...values: unknown[]) {
-            bound = values;
-            return api;
-          },
-          async all() {
-            return { results: stmt.all(...bound as any[]) as Record<string, unknown>[], success: true };
-          },
-          async first() {
-            return (stmt.get(...bound as any[]) as Record<string, unknown>) || null;
-          },
-          async run() {
-            const result = stmt.run(...bound as any[]);
-            return { success: true, meta: { changes: Number(result.changes) } };
-          },
-        };
-        return api;
-      },
-      async exec(query: string) {
-        db.exec(query);
-      },
-    };
+    const adapter = sqliteAdapter(db);
     const kv = new MemoryKv();
     setKvOverride(kv);
     const legacy = await recordFileEvent({
@@ -872,7 +1037,7 @@ describe("P3 D1 migrations", () => {
       runtime.__env__ = previousEnv;
       setKvOverride(null);
     }
-    const d1 = new D1SyncStore(adapter as any);
+    const d1 = new D1SyncStore(adapter);
     const j = job({ id: "d1-job", nextRunAt: 1000, schedule: { kind: "interval", everyMinutes: 60 } });
     await d1.saveJob(j);
     const loaded = await d1.getJob("d1-job");

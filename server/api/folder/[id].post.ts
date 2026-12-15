@@ -1,6 +1,5 @@
 import { getDriver } from "~~/server/storage/drivers";
-import { recordFileEvent } from "~~/server/utils/file-events";
-import { fileRepository } from "~~/server/repositories/file";
+import { withFileEventOutbox } from "../../utils/file-event-outbox";
 import { tError } from "~~/server/utils/i18n";
 
 export default defineEventHandler(async (event) => {
@@ -55,36 +54,15 @@ export default defineEventHandler(async (event) => {
       contentType,
       size: 0,
     });
-    const created = await insertUpdateFile(bucket.name, parent.id, {
+    const created = await withFileEventOutbox("web:api", () => insertUpdateFile(bucket.name, parent.id, {
       name: fileName,
       fullPath,
       contentType: contentType,
       size: 0,
       userId,
-    });
-    await recordFileEvent({
-      op: "put",
-      source: "web:api",
-      bucketName: bucket.name,
-      path: created.objectPath,
-      version: `${created.id}:${new Date(created.updatedAt).getTime()}`,
-      fileId: created.id,
-      size: 0,
-      userId,
-    });
+    }));
     return created;
   } else {
-    const ensured = await ensurePath(bucket.name, fullPath, userId);
-    const folder = await fileRepository.getByPath(bucket.name, fullPath);
-    await recordFileEvent({
-      op: "mkdir",
-      source: "web:api",
-      bucketName: bucket.name,
-      path: fullPath,
-      version: folder ? `${folder.id}:${folder.updatedAt}` : Date.now(),
-      fileId: folder?.id || null,
-      userId,
-    });
-    return ensured;
+    return withFileEventOutbox("web:api", () => ensurePath(bucket.name, fullPath, userId));
   }
 });

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { prepareSystemWrite } from "../services/files";
 import { parsePasswordHash, verifyPassword } from "./password";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
@@ -20,7 +22,7 @@ import {
   clientIp,
   recordAuthFailure,
 } from "./rate-limit";
-import { recordFileEvent } from "./file-events";
+import { withFileEventOutbox } from "./file-event-outbox";
 
 export const DAV_ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND";
 
@@ -409,17 +411,7 @@ export async function handleDav(event: any) {
     const parentRel = rel.split("/").slice(0, -1).join("/");
     const parent = await resolveNode(bucket.name, parentRel);
     if (parentRel && parent.kind === "missing") throw createError({ status: 409, message: "Conflict" });
-    await ensurePath(bucket.name, fullPath, user.id);
-    const created = await fileRepository.getByPath(bucket.name, fullPath);
-    await recordFileEvent({
-      op: "mkdir",
-      source: `dav:${mount}`,
-      bucketName: bucket.name,
-      path: fullPath,
-      version: created ? `${created.id}:${created.updatedAt}` : Date.now(),
-      fileId: created?.id || null,
-      userId: user.id,
-    });
+    await withFileEventOutbox(`dav:${mount}`, () => ensurePath(bucket.name, fullPath, user.id));
     setResponseStatus(event, 201);
     setResponseHeader(event, "Location", hrefFor(rel, mount) + "/");
     return "";
@@ -449,27 +441,13 @@ export async function handleDav(event: any) {
       });
     }
     const contentType = getHeader(event, "content-type") || getContentType(fullPath);
-    await getDriver().put(fullPath, bytes, { contentType, size: bytes.byteLength });
-    const parentRel = rel.split("/").slice(0, -1).join("/");
-    const parent = parentRel
-      ? await fileRepository.getByPath(bucket.name, cleanPath(`${bucket.name}/${parentRel}`))
-      : { id: "root" };
-    const saved = await insertUpdateFile(bucket.name, parent?.id || "root", {
-      fullPath,
-      contentType,
-      size: bytes.byteLength,
-      userId: user.id,
+    const write = await prepareSystemWrite({
+      bucketName: bucket.name, path: fullPath, userId: user.id,
+      id: crypto.randomUUID(), source: `dav:${mount}`, op: "put",
     });
-    await recordFileEvent({
-      op: "put",
-      source: `dav:${mount}`,
-      bucketName: bucket.name,
-      path: fullPath,
-      version: `${saved.id}:${new Date(saved.updatedAt).getTime()}`,
-      fileId: saved.id,
-      size: bytes.byteLength,
-      userId: user.id,
-    });
+    const target = await write.put(bytes, { contentType, size: bytes.byteLength });
+    if (target.size !== bytes.byteLength) throw new Error("目标文件大小不匹配");
+    await write.commit(target, createHash("sha256").update(bytes).digest("hex"));
     setResponseStatus(event, node.kind === "file" ? 204 : 201);
     return "";
   }
@@ -478,19 +456,8 @@ export async function handleDav(event: any) {
     if (node.kind === "root" || node.kind === "missing" || !node.file) {
       throw createError({ status: 404, message: "Not Found" });
     }
-    const deletedAt = Date.now();
-    const removedPath = node.file.path;
     const removedId = node.file.id;
-    await deleteFiles(bucket.name, [removedId]);
-    await recordFileEvent({
-      op: "delete",
-      source: `dav:${mount}`,
-      bucketName: bucket.name,
-      path: removedPath,
-      version: `${removedId}:${deletedAt}`,
-      fileId: removedId,
-      userId: user.id,
-    });
+    await withFileEventOutbox(`dav:${mount}`, () => deleteFiles(bucket.name, [removedId]));
     setResponseStatus(event, 204);
     return "";
   }
@@ -511,7 +478,8 @@ export async function handleDav(event: any) {
       throw createError({ status: 412, message: "Precondition Failed" });
     }
     if (dest.kind !== "missing" && dest.file && overwrite) {
-      await deleteFiles(bucket.name, [dest.file.id]);
+      const id = dest.file.id;
+      await withFileEventOutbox(`dav:${mount}`, () => deleteFiles(bucket.name, [id]));
     }
     const destFull = cleanPath(`${bucket.name}/${destRel}`);
     const destName = destRel.split("/").pop() || node.file.name;
@@ -523,37 +491,14 @@ export async function handleDav(event: any) {
       throw createError({ status: 409, message: "Conflict" });
     }
     const parentId = destParentRel ? destParent!.id : "root";
+    const file = node.file;
     if (method === "COPY") {
-      await copyNode(bucket.name, node.file, destFull, user.id);
-      const copied = await fileRepository.getByPath(bucket.name, destFull);
-      await recordFileEvent({
-        op: "copy",
-        source: `dav:${mount}`,
-        bucketName: bucket.name,
-        path: destFull,
-        version: copied ? `${copied.id}:${copied.updatedAt}` : Date.now(),
-        previousPath: node.file.path,
-        fileId: copied?.id || null,
-        size: node.file.type === "folder" ? null : node.file.size,
-        userId: user.id,
-      });
+      await withFileEventOutbox(`dav:${mount}`, () => copyNode(bucket.name, file, destFull, user.id), { copyFrom: file.path });
     } else {
-      const previousPath = node.file.path;
-      await moveFile(bucket.name, node.file.id, parentId);
-      if (destName !== node.file.name) {
-        await renameFile(bucket.name, node.file.id, destName);
-      }
-      const moved = await fileRepository.get(node.file.id);
-      await recordFileEvent({
-        op: "move",
-        source: `dav:${mount}`,
-        bucketName: bucket.name,
-        path: moved ? moved.path : destFull,
-        version: moved ? `${moved.id}:${moved.updatedAt}` : Date.now(),
-        previousPath,
-        fileId: node.file.id,
-        userId: user.id,
-      });
+      await withFileEventOutbox(`dav:${mount}`, async () => {
+        await moveFile(bucket.name, file.id, parentId);
+        if (destName !== file.name) await renameFile(bucket.name, file.id, destName);
+      }, { move: true });
     }
     setResponseStatus(event, dest.kind === "missing" ? 201 : 204);
     return "";

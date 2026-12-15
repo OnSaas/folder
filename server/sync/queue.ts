@@ -3,7 +3,7 @@ import { cloudflareEnv } from "./runtime";
 export type SyncQueueMessage =
   | { type: "tick"; reason?: string }
   | { type: "event"; reason?: string }
-  | { type: "scan"; runId: string }
+  | { type: "scan"; runId: string; replayId?: string }
   | { type: "batch"; runId: string; itemIds: string[] };
 
 export type SyncQueueProducer = {

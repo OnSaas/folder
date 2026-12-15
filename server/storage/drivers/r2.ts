@@ -1,3 +1,4 @@
+import { cloudflareEnv } from "../../sync/runtime";
 import type {
   DriverCaps,
   ObjectMeta,
@@ -103,7 +104,7 @@ export class R2Driver implements StorageDriver {
     };
   }
 
-  async get(path: string) {
+  private async getViaBlob(path: string) {
     const body = await this.blob.get(path);
     if (!body) return null;
     const meta = (await this.head(path)) || {
@@ -117,31 +118,69 @@ export class R2Driver implements StorageDriver {
   async put(
     path: string,
     body: ReadableStream | ArrayBuffer | Uint8Array,
-    opts: { contentType?: string; size?: number }
-  ) {
+    opts: { contentType?: string; size?: number },
+    expected?: { etag?: string } | null,
+  ): Promise<ObjectMeta> {
+    const native = cloudflareEnv()?.BLOB as {
+      put(key: string, value: unknown, options: {
+        httpMetadata: { contentType?: string };
+        onlyIf: Headers;
+      }): Promise<{ size: number; httpEtag: string; uploaded: Date } | null>;
+    } | undefined;
+    if (expected !== undefined && (!native || (expected && !expected.etag))) {
+      throw new Error("目标缺少安全覆盖所需的 R2 版本条件");
+    }
+    const write = async (value: unknown) => {
+      if (expected === undefined) {
+        await this.blob.put(path, value, { contentType: opts.contentType });
+        return undefined;
+      }
+      const onlyIf = expected
+        ? new Headers({ "If-Match": expected.etag! })
+        : new Headers({ "If-None-Match": "*" });
+      const result = await native!.put(decodeURIComponent(path), value, { onlyIf, httpMetadata: { contentType: opts.contentType } });
+      if (!result) throw new Error("目标已变化，需人工处理");
+      return { path, size: result.size, etag: result.httpEtag, updatedAt: result.uploaded.getTime(), contentType: opts.contentType };
+    };
+
     const FixedLength = (globalThis as {
       FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
     }).FixedLengthStream;
+    let written: ObjectMeta | undefined;
     if (body instanceof ReadableStream && FixedLength && opts.size !== undefined) {
       const pair = new FixedLength(opts.size);
       const controller = new AbortController();
       const copying = body.pipeTo(pair.writable, { signal: controller.signal });
       try {
-        await Promise.all([copying, this.blob.put(path, pair.readable, { contentType: opts.contentType })]);
+        [written] = await Promise.all([write(pair.readable), copying]);
       } finally {
         controller.abort();
       }
     } else {
-      await this.blob.put(path, body, { contentType: opts.contentType });
+      written = await write(body);
     }
-    return (
-      (await this.head(path)) || {
-        path,
-        size: opts.size || 0,
-        contentType: opts.contentType,
-        updatedAt: Date.now(),
-      }
-    );
+    return written ?? await this.head(path) ?? {
+      path, size: opts.size || 0, contentType: opts.contentType, updatedAt: Date.now(),
+    };
+  }
+
+  async get(path: string) {
+    const native = cloudflareEnv()?.BLOB as {
+      get(key: string): Promise<{
+        body: ReadableStream; size: number; httpEtag: string; uploaded: Date;
+        httpMetadata?: { contentType?: string };
+      } | null>;
+    } | undefined;
+    if (!native) return this.getViaBlob(path);
+    const object = await native.get(decodeURIComponent(path));
+    if (!object) return null;
+    return {
+      body: object.body,
+      meta: {
+        path, size: object.size, etag: object.httpEtag, updatedAt: object.uploaded.getTime(),
+        contentType: object.httpMetadata?.contentType,
+      },
+    };
   }
 
   async delete(path: string) {

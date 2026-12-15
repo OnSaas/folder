@@ -98,6 +98,7 @@ if (d1Id) {
   process.exit(1);
 }
 
+out.vars = { ...out.vars, SYNC_QUEUE_DLQ_NAME: SYNC_QUEUE_DLQ };
 out.queues = {
   producers: [{ binding: "SYNC_QUEUE", queue: SYNC_QUEUE }],
   consumers: [
@@ -108,6 +109,7 @@ out.queues = {
       max_retries: 5,
       dead_letter_queue: SYNC_QUEUE_DLQ,
     },
+    ...(d1Id ? [{ queue: SYNC_QUEUE_DLQ, max_batch_size: 10, max_retries: 5 }] : []),
   ],
 };
 // Cron triggers are opt-in: the Workers Free plan caps an account at 5 cron

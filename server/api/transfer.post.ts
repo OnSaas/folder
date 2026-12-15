@@ -52,13 +52,9 @@ export default defineEventHandler(async (event) => {
         throw createError({ status: 409, message: "A file or folder already exists at the target path" });
       }
 
-      const commit = toPrimary ? await prepareSystemWrite({ bucketName: bucket.name, path: targetKey, userId: user.id, id: transferId, source: "web:transfer" }) : null;
-      const result = await transferObject(src, dst, sourceKey, targetKey);
-      if (commit) {
-        const target = await dst.head(targetKey);
-        if (!target || target.size !== result.bytes) throw new Error("目标已变化，需人工处理");
-        await commit(target);
-      } else {
+      const commit = toPrimary ? await prepareSystemWrite({ bucketName: bucket.name, path: targetKey, userId: user.id, id: transferId, source: "web:transfer", createOnly: true }) : null;
+      const result = await transferObject(src, dst, sourceKey, targetKey, "copy", commit ?? undefined);
+      if (!commit) {
         await recordActivity({
           op: "copy", source: "transfer", bucketName: bucket.name, path: toPath,
           storageName: dstRec.name, userId: user.id, version: transferId, activityOnly: true,

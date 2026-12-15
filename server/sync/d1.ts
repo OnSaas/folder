@@ -26,6 +26,7 @@ export type D1Statement = {
 export type D1Database = {
   prepare(query: string): D1Statement;
   exec(query: string): Promise<unknown>;
+  batch(statements: D1Statement[]): Promise<D1Result[]>;
 };
 
 function num(value: unknown, fallback = 0) {
@@ -158,7 +159,14 @@ function snapshotFromRow(row: Record<string, unknown>): SyncSnapshot {
 }
 
 export class D1SyncStore implements SyncStore {
-  constructor(readonly db: D1Database) {}
+  constructor(
+    readonly db: D1Database,
+    private readonly lease?: { runId: string; token: string },
+  ) {}
+
+  withLease(runId: string, token: string) {
+    return new D1SyncStore(this.db, { runId, token });
+  }
 
   private async rows<T = Record<string, unknown>>(query: string, ...params: unknown[]) {
     const stmt = params.length ? this.db.prepare(query).bind(...params) : this.db.prepare(query);
@@ -168,7 +176,20 @@ export class D1SyncStore implements SyncStore {
 
   private async run(query: string, ...params: unknown[]) {
     const stmt = params.length ? this.db.prepare(query).bind(...params) : this.db.prepare(query);
-    return stmt.run();
+    if (!this.lease) return stmt.run();
+    // Batch rolls back the mutation when the claim is expired or superseded.
+    const guard = this.db.prepare(`SELECT CASE WHEN EXISTS (
+      SELECT 1 FROM sync_runs WHERE id = ? AND worker_token = ? AND worker_until >
+        CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+    ) THEN 1 ELSE json('expired sync worker lease') END`)
+      .bind(this.lease.runId, this.lease.token);
+    const [, result] = await this.db.batch([guard, stmt]);
+    if (!result?.success) throw new Error("Sync worker state commit failed");
+    return result;
+  }
+
+  async assertWorkerLease() {
+    if (this.lease) await this.run("SELECT 1");
   }
 
   async listJobs() {
@@ -288,7 +309,7 @@ export class D1SyncStore implements SyncStore {
     return (result.meta?.changes ?? 0) > 0;
   }
 
-  async unlockJob(id: string) {
+  async unlockJob(id: string, _now?: number) {
     await this.run("UPDATE sync_jobs SET lock_until = 0 WHERE id = ?", id);
   }
 
@@ -325,13 +346,13 @@ export class D1SyncStore implements SyncStore {
     return rows.map(runFromRow);
   }
 
-  async saveRun(run: SyncRun) {
-    await this.run(
-      `INSERT INTO sync_runs (
+  private runStatement(run: SyncRun) {
+    const query = `INSERT INTO sync_runs (
         id, job_id, trigger, mode, status, phase, started_at, finished_at,
         lease_until, cursor, scanned, copied, skipped, deleted, failed, bytes,
-        error, created_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        error, created_at, updated_at, job_configuration
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
+        (SELECT config FROM sync_job_configurations WHERE id = ?))
       ON CONFLICT(id) DO UPDATE SET
         job_id=excluded.job_id,
         trigger=excluded.trigger,
@@ -349,7 +370,8 @@ export class D1SyncStore implements SyncStore {
         failed=excluded.failed,
         bytes=excluded.bytes,
         error=excluded.error,
-        updated_at=excluded.updated_at`,
+        updated_at=excluded.updated_at`;
+    const params = [
       run.id,
       run.jobId,
       run.trigger,
@@ -368,9 +390,35 @@ export class D1SyncStore implements SyncStore {
       run.stats.bytes,
       run.errors.length ? run.errors[run.errors.length - 1]?.message ?? null : null,
       run.startedAt,
-      Date.now()
-    );
+      Date.now(),
+      run.jobId,
+    ];
+    return { query, params };
+  }
+
+  async saveRun(run: SyncRun) {
+    const { query, params } = this.runStatement(run);
+    await this.run(query, ...params);
     return run;
+  }
+
+  async acceptEventRun(eventId: string, run: SyncRun) {
+    const { query, params } = this.runStatement(run);
+    // The unique delivery insert must fail on duplicates so D1 rolls back
+    // the run insert as part of the same transaction.
+    try {
+      await this.db.batch([
+        this.db.prepare(query).bind(...params),
+        this.db.prepare(`INSERT INTO file_event_deliveries (event_id, job_id, run_id)
+          VALUES (?, ?, ?)`).bind(eventId, run.jobId, run.id),
+      ]);
+      return true;
+    } catch (error) {
+      const delivery = await this.db.prepare(`SELECT run_id FROM file_event_deliveries
+        WHERE event_id = ? AND job_id = ?`).bind(eventId, run.jobId).first();
+      if (delivery) return false;
+      throw error;
+    }
   }
 
   async beginImmediateCompletion(id: string) {

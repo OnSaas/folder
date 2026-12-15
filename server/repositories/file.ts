@@ -1,3 +1,4 @@
+import { stageFileMutation } from "../utils/file-event-outbox";
 import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
 import { keys } from "../storage/keys";
 import {
@@ -24,6 +25,7 @@ export const fileRepository = {
 
   async create(data: Omit<FileRecord, "schemaVersion">): Promise<FileRecord> {
     const record: FileRecord = { ...data, schemaVersion: SCHEMA_VERSION };
+    const publish = await stageFileMutation(record);
     await setJson(keys.file(record.id), record);
     await addToList(keys.userFiles(record.userId), record.id);
     if (record.deletedAt) {
@@ -38,6 +40,7 @@ export const fileRepository = {
         await addToList(keys.userRoot(record.userId), record.id);
       }
     }
+    await publish?.();
     return record;
   },
 
@@ -48,6 +51,7 @@ export const fileRepository = {
       schemaVersion: SCHEMA_VERSION,
       updatedAt: Date.now(),
     };
+    const publish = await stageFileMutation(next, before);
     await setJson(keys.file(next.id), next);
 
     if (before) {
@@ -86,6 +90,7 @@ export const fileRepository = {
       }
       await removeFromList(keys.trash(next.userId), next.id);
     }
+    await publish?.();
     return next;
   },
 

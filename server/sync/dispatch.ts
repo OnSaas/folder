@@ -1,3 +1,5 @@
+import { eligibleReplayRun, isDeadLetterQueue, saveDeadLetter } from "./dead-letters";
+import { D1SyncStore } from "./d1";
 import {
   consumeFileEvents,
   finalizeRun,
@@ -21,6 +23,8 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
     return;
   }
   if (message.type === "scan" || message.type === "batch") {
+    if (message.type === "scan" && message.replayId &&
+        (await eligibleReplayRun(message.replayId))?.run_id !== message.runId) return;
     const run = await store.getRun(message.runId);
     if (!run || run.trigger === "immediate" || !["running", "queued"].includes(run.status)) return;
     const token = crypto.randomUUID();
@@ -32,14 +36,15 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
       return;
     }
     try {
-      const current = await store.getRun(run.id);
-      if (current?.phase === "scan") await scanRunStep(store, run.id);
+      const worker = store instanceof D1SyncStore ? store.withLease(run.id, token) : store;
+      const current = await worker.getRun(run.id);
+      if (current?.phase === "scan") await scanRunStep(worker, run.id);
       if (current?.phase === "transfer") {
-        const pending = await store.listItems(run.id, "pending");
+        const pending = await worker.listItems(run.id, "pending");
         const ready = pending.filter(item => (item.nextAttemptAt ?? 0) <= now);
-        await processItemBatch(store, run.id, ready.slice(0, SYNC_BATCH_SIZE).map(item => item.id));
+        await processItemBatch(worker, run.id, ready.slice(0, SYNC_BATCH_SIZE).map(item => item.id));
       }
-      if (current?.phase === "cleanup") await finalizeRun(store, run.id);
+      if (current?.phase === "cleanup") await finalizeRun(worker, run.id);
     } finally {
       await store.releaseRun(run.id, token);
     }
@@ -56,7 +61,8 @@ export async function handleSyncQueueBatch(batch: SyncQueueBatchLike): Promise<{
   let retried = 0;
   for (const message of batch.messages) {
     try {
-      await handleSyncMessage(message.body as SyncQueueMessage);
+      if (isDeadLetterQueue(batch.queue)) await saveDeadLetter(message);
+      else await handleSyncMessage(message.body as SyncQueueMessage);
       message.ack();
       acked += 1;
     } catch {

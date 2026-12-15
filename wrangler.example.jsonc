@@ -36,7 +36,8 @@
         "max_batch_timeout": 30,
         "max_retries": 5,
         "dead_letter_queue": "folder-sync-dlq"
-      }
+      },
+      { "queue": "folder-sync-dlq", "max_batch_size": 10, "max_retries": 5 }
     ]
   },
   "assets": {

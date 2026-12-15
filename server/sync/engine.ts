@@ -1,3 +1,6 @@
+import { recoverDeadLetterReplays } from "./dead-letters";
+import { recoverFileEventOutbox } from "../utils/file-event-outbox";
+import { D1SyncStore } from "./d1";
 import { ulid } from "ulidx";
 import {
   SCHEMA_VERSION,
@@ -36,6 +39,7 @@ const MAX_RUN_ERRORS = 50;
 const MAX_RETRIES = 10;
 
 type EngineOptions = {
+  eventId?: string;
   store?: SyncStore;
   inline?: boolean;
   now?: number;
@@ -340,7 +344,19 @@ export async function startSyncRun(
     stats: emptyStats(),
     errors: [],
   };
-  await store.saveRun(run);
+  if (opts.eventId && store instanceof D1SyncStore) {
+    try {
+      if (!await store.acceptEventRun(opts.eventId, run)) {
+        await store.unlockJob(job.id, now);
+        return { skipped: true as const, reason: "accepted" };
+      }
+    } catch (error) {
+      await store.unlockJob(job.id, now);
+      throw error;
+    }
+  } else {
+    await store.saveRun(run);
+  }
   await store.saveJob({
     ...job,
     pausedReason: null,
@@ -350,19 +366,27 @@ export async function startSyncRun(
   });
 
   const inline = opts.inline ?? !getSyncQueue();
-  try {
-    if (inline) {
-      await runInline(store, run, opts.deadline ?? now + INLINE_BUDGET_MS);
-    } else {
-      await sendSyncMessage({ type: "scan", runId: run.id });
+  if (inline) {
+    const token = crypto.randomUUID();
+    const claimedAt = Date.now();
+    if (await store.tryClaimRun(run.id, token, claimedAt, claimedAt + SYNC_LEASE_MS)) {
+      const worker = store instanceof D1SyncStore ? store.withLease(run.id, token) : store;
+      try {
+        await runInline(worker, run, opts.deadline ?? now + INLINE_BUDGET_MS);
+      } catch (error) {
+        const current = await worker.getRun(run.id);
+        if (current && runIsActive(current)) await failRun(worker, current, error, now);
+        throw error;
+      } finally {
+        await store.releaseRun(run.id, token);
+      }
     }
-  } catch (err) {
-    if (inline) {
-      await failRun(store, run, err, now);
-      throw err;
+  } else {
+    try {
+      if (!await sendSyncMessage({ type: "scan", runId: run.id })) throw new Error("Missing sync queue");
+    } catch {
+      console.warn("调度异常：运行已保存，等待重新投递", run.id);
     }
-    run.errors.push({ path: "", message: "调度异常：运行已保存，等待重新投递" });
-    await store.saveRun(run);
   }
   const latestRun = (await store.getRun(run.id)) || run;
   const latestJob = (await store.getJob(job.id)) || job;
@@ -571,24 +595,28 @@ async function processItem(
   const sourceDriverPath = await driverPathFor(job.sourceStorageId || "primary", item.sourcePath, bucketName);
   const targetDriverPath = await driverPathFor(job.targetStorageId, item.targetPath, bucketName);
   if (item.op === "delete") throw new Error("已阻止：待人工确认的历史删除请求");
-  const commit = job.targetStorageId === "primary"
-    ? await prepareSystemWrite({ bucketName, path: targetDriverPath, userId: (await ensureOwnerAndBucket()).user.id, id: item.id, source: "sync", activityOnly: true })
-    : null;
-
   const got = await src.get(sourceDriverPath);
   if (!got) throw new Error("Source object missing");
-  const verifyContent = job.mode === "transfer";
+  const assertLease = store instanceof D1SyncStore ? () => store.assertWorkerLease() : undefined;
+  const commit = job.targetStorageId === "primary"
+    ? await prepareSystemWrite({
+      bucketName, path: targetDriverPath, userId: (await ensureOwnerAndBucket()).user.id,
+      id: item.id, source: "sync", activityOnly: true,
+    }, assertLease)
+    : null;
+  const verifyContent = job.mode === "transfer" || Boolean(commit);
   const source = verifyContent ? hashTransferBody(got.body) : null;
-  await dst.put(targetDriverPath, source?.stream ?? got.body, {
-    contentType: got.meta.contentType,
-    size: got.meta.size,
-  });
-  const target = await dst.head(targetDriverPath);
+  const options = { contentType: got.meta.contentType, size: got.meta.size };
+  const body = source?.stream ?? got.body;
+  if (!commit) await assertLease?.();
+  const written = commit ? await commit.put(body, options) : await dst.put(targetDriverPath, body, options);
+  const target = commit ? written : await dst.head(targetDriverPath);
   if (!target) throw new Error("Target object missing after write");
   if (target.size !== got.meta.size) throw new Error(`Target size mismatch: ${target.size} != ${got.meta.size}`);
-  if (source) await assertCopiedContent(dst, { ...target, path: targetDriverPath }, source.digest());
-  if (commit) {
-    await commit({ ...target, contentType: got.meta.contentType ?? target.contentType });
+  if (source) {
+    const digest = source.digest();
+    if (commit) await commit.commit({ ...target, contentType: got.meta.contentType ?? target.contentType }, digest);
+    else await assertCopiedContent(dst, { ...target, path: targetDriverPath }, digest);
   }
   const warning = job.mode === "transfer" && job.deleteSource ? SOURCE_RETAINED : null;
   item.status = "done";
@@ -876,12 +904,12 @@ export async function consumeFileEvents(
     try {
       for (const job of matching) {
         if (await fileEventDelivery(event.id, job.id)) continue;
-        const result = await startSyncRun(job.id, "event", { store, now });
+        const result = await startSyncRun(job.id, "event", { store, now, eventId: event.id });
         if (!result.skipped) {
-          await fileEventDelivery(event.id, job.id, result.run.id);
+          if (!(store instanceof D1SyncStore)) await fileEventDelivery(event.id, job.id, result.run.id);
           started.push(result.run.id);
           fired = true;
-        } else {
+        } else if (result.reason !== "accepted") {
           waiting = true;
         }
       }
@@ -932,6 +960,8 @@ export async function runSchedulerTick(opts: EngineOptions = {}) {
   try {
     await importLegacyJobs(store);
     await recoverVerifiedSystemWrites();
+    await recoverFileEventOutbox();
+    await recoverDeadLetterReplays();
     const events = await consumeFileEvents(store, now);
     await pruneProcessedFileEvents(now);
     const recovering = new Set<string>();
