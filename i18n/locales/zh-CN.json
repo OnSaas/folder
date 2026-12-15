@@ -4,6 +4,7 @@
     "delete": "删除",
     "confirm": "确认",
     "submit": "创建",
+    "save": "保存",
     "update": "更新",
     "apply": "应用",
     "reset": "重置",
@@ -19,25 +20,25 @@
     "settings": "设置",
     "recent": "最近",
     "favorites": "收藏",
-    "published": "已发布",
+    "published": "已公开",
     "trash": "回收站",
     "groupFiles": "文件",
     "groupStorage": "存储",
     "groupSync": "同步",
     "groupSystem": "系统",
-    "sync": "备份",
     "upTo": "返回 {name}"
   },
   "pages": {
-    "recent": "最近添加或修改",
+    "recent": "最近",
     "favorites": "收藏",
-    "published": "已发布",
+    "published": "已公开",
     "trash": "回收站"
   },
   "header": {
     "openSidebar": "打开侧栏",
     "closeSidebar": "收起侧栏",
-    "search": "搜索"
+    "search": "搜索",
+    "account": "账户"
   },
   "language": {
     "label": "语言",
@@ -52,7 +53,6 @@
     "logout": "退出"
   },
   "file": {
-    "upload": "上传文件",
     "download": "下载",
     "rename": "重命名",
     "delete": "删除文件",
@@ -70,9 +70,10 @@
     "alreadyTrashed": "已在回收站，请使用恢复",
     "favoriteAdded": "已加入收藏",
     "favoriteRemoved": "已取消收藏",
-    "moveTo": "移动到",
+    "moveTo": "移动",
     "publish": "发布",
     "moveToTrash": "移到回收站",
+    "clearSelection": "清除选择",
     "newFile": "新建文件",
     "path": "文件路径",
     "size": "文件大小",
@@ -80,10 +81,7 @@
     "visibility": "可见性",
     "addedOn": "添加时间",
     "modifiedOn": "修改时间",
-    "type": "类型",
-    "copyTo": "复制到",
-    "copyToStorage": "复制到存储",
-    "pasteHere": "粘贴到此处"
+    "type": "类型"
   },
   "folder": {
     "newFolder": "新建文件夹"
@@ -106,24 +104,26 @@
     "name": "名称",
     "created": "创建时间",
     "modified": "修改时间",
-    "changeOrder": "切换排序"
+    "changeOrder": "排序"
+  },
+  "view": {
+    "switch": "视图"
   },
   "filter": {
-    "entireDrive": "整个云盘",
-    "fileType": "文件类型",
+    "entireDrive": "全部文件",
+    "open": "筛选",
+    "fileType": "类型",
     "visibility": "可见性",
     "public": "公开",
     "private": "私有"
   },
   "move": {
     "title": "移动 {name} {type}",
-    "description": "将 {type} 移动到其他文件夹",
-    "selectFolder": "选择目标文件夹",
+    "selectFolder": "文件夹",
     "action": "移动"
   },
   "rename": {
     "title": "重命名 {name} {type}",
-    "description": "修改 {name} 的名称",
     "newName": "新的 {type} 名称"
   },
   "copy": {
@@ -140,20 +140,15 @@
   },
   "upload": {
     "drop": "把文件拖到这里",
-    "progress": "总体进度",
-    "files": "上传文件",
-    "folder": "上传文件夹",
+    "files": "上传",
+    "folder": "文件夹",
     "queue": "上传队列",
-    "collapse": "收起",
-    "expand": "展开",
     "clear": "清除已完成",
     "target": "目标",
     "failed": "失败",
-    "failedRetry": "上传失败，请重试",
-    "noItems": "暂无上传"
+    "failedRetry": "上传失败，请重试"
   },
   "create": {
-    "description": "新建一个 {type}",
     "nameRequired": "名称必填",
     "needExtension": "文件名必须包含扩展名",
     "noSlash": "名称不能包含 '/'",
@@ -164,8 +159,6 @@
     "language": "语言",
     "dav": "WebDAV",
     "davHint": "自行设置 WebDAV 用户名和密码，客户端填下方任一地址",
-    "davUrl": "WebDAV 地址 (/dav)",
-    "webdavUrl": "WebDAV 地址 (/webdav)",
     "davUsername": "用户名",
     "davUsernameRequired": "请填写用户名",
     "davPassword": "WebDAV 密码",
@@ -183,20 +176,20 @@
     "davExampleRcloneTitle": "rclone",
     "storage": "存储",
     "storages": "存储",
-    "addStorage": "添加存储",
+    "addStorage": "添加",
     "mountPath": "挂载路径",
     "mountPathRequired": "请填写挂载路径",
-    "storageType": "类型",
     "endpoint": "服务地址",
     "region": "区域",
     "bucketName": "存储桶",
     "accessKey": "访问密钥",
     "secretKey": "私密密钥",
     "keepSecret": "留空则不改现有密钥",
+    "preset": "预设",
+    "showSecret": "显示密码",
+    "hideSecret": "隐藏密码",
     "testConnection": "测试连接",
-    "saveBeforeTest": "保存后测试",
     "deleteStorage": "删除存储",
-    "mounts": "挂载",
     "mkdir": "新建文件夹",
     "uploadHere": "上传",
     "confirmDelete": "确定删除？挂载没有回收站",
@@ -230,8 +223,6 @@
     "clientSecret": "客户端密钥",
     "refreshToken": "刷新令牌",
     "rootFolderId": "根目录 ID",
-    "oauthHint": "填写自己的授权应用刷新令牌。密钥加密保存，不会回传",
-    "general": "通用",
     "sectionGeneral": "通用",
     "sectionDav": "WebDAV",
     "sectionStorage": "存储",
@@ -266,7 +257,6 @@
   "errors": {
     "fileNotFound": "文件不存在",
     "folderNotFound": "文件夹不存在",
-    "bucketNotFound": "存储桶不存在",
     "generic": "出错了，请重试",
     "unauthorized": "未授权",
     "invalidPath": "无效路径",
@@ -304,6 +294,7 @@
   "operations": {
     "immediateFiles": "已复制 {copied}/{total} 个文件",
     "addSync": "创建同步任务",
+    "advanced": "高级",
     "transferTab": "传输",
     "sync": "同步任务",
     "transfers": "传输中心",
@@ -343,7 +334,6 @@
     "examplePath": "包含文件名的路径",
     "copyAcross": "复制到其他存储",
     "moveAcross": "移动到其他存储",
-    "currentFile": "最近检查点：{path}",
     "status": {
       "queued": "排队中",
       "running": "运行中",

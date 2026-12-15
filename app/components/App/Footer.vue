@@ -25,18 +25,19 @@ watch([deleting, restoring], (flags) => {
 </script>
 <template>
   <footer
-    class="px-4 sm:px-18 bg-white dark:bg-neutral-950 fixed bottom-0 left-0 right-0 z-10 border-t border-neutral-200 dark:border-neutral-700/50"
+    v-if="selected.length"
+    class="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex justify-center px-3"
   >
-    <div
-      v-if="selected.length"
-      class="flex flex-wrap items-center justify-end gap-1 border-b border-neutral-200 dark:border-neutral-700/50 p-1"
-    >
-      <label class="shrink-0 whitespace-nowrap px-2 text-sm font-medium">{{
+    <div class="pointer-events-auto flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-default bg-elevated px-2 py-1 shadow-md">
+      <span class="shrink-0 px-2 text-sm font-medium tabular-nums">{{
         $t("common.selected", { count: selected.length })
-      }}</label>
+      }}</span>
       <UButton
         v-if="selected.length === 1 && !onTrash"
         icon="lucide:folder-input"
+        size="sm"
+        color="neutral"
+        variant="ghost"
         :label="$t('file.moveTo')"
         class="shrink-0"
         @click="openMove(selectedFiles[0])"
@@ -44,6 +45,9 @@ watch([deleting, restoring], (flags) => {
       <UButton
         v-if="selected.length === 1 && !onTrash"
         icon="lucide:download"
+        size="sm"
+        color="neutral"
+        variant="ghost"
         :label="$t('file.download')"
         :to="downloadFile(selected[0] as string)"
         target="_blank"
@@ -52,6 +56,9 @@ watch([deleting, restoring], (flags) => {
       <UButton
         v-if="selected.length === 1 && !onTrash"
         icon="lucide:copy"
+        size="sm"
+        color="neutral"
+        variant="ghost"
         :label="$t('copy.action')"
         class="shrink-0"
         @click="openCopy(selectedFiles[0])"
@@ -59,9 +66,10 @@ watch([deleting, restoring], (flags) => {
       <UDropdownMenu v-if="menuSource" :items="menuItems" :ui="{ content: 'z-50' }">
         <UButton
           icon="lucide:ellipsis"
+          size="sm"
           color="neutral"
           variant="ghost"
-          class="shrink-0"
+          class="min-h-11 min-w-11 shrink-0 sm:min-h-8 sm:min-w-8"
           :aria-label="t('file.more')"
         />
       </UDropdownMenu>
@@ -69,6 +77,9 @@ watch([deleting, restoring], (flags) => {
         v-if="onTrash"
         :loading="restoring"
         icon="lucide:undo-2"
+        size="sm"
+        color="neutral"
+        variant="ghost"
         :label="t('file.restore')"
         class="shrink-0"
         @click="restoreFiles(selected)"
@@ -77,13 +88,20 @@ watch([deleting, restoring], (flags) => {
         v-else
         :loading="deleting"
         icon="lucide:trash"
+        size="sm"
+        color="neutral"
+        variant="ghost"
         :label="t('file.moveToTrash')"
         class="shrink-0"
         @click="deleteFiles(selected)"
       />
       <UButton
-        trailingIcon="lucide:x"
-        class="shrink-0"
+        icon="lucide:x"
+        size="sm"
+        color="neutral"
+        variant="ghost"
+        class="min-h-11 min-w-11 shrink-0 sm:min-h-8 sm:min-w-8"
+        :aria-label="t('file.clearSelection')"
         @click="resetSelected"
       />
     </div>

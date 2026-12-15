@@ -27,8 +27,9 @@ const inFolder = computed(() => {
 const heading = computed(() => {
   if (props.title) return props.title;
   if (inFolder.value) return folder.value?.name || "";
-  return "";
+  return t("navigation.home");
 });
+const isList = computed(() => view.value === "list" || view.value === "table");
 
 const parentLink = computed(() => {
   if (props.endpoint || !inFolder.value || !folder.value) return null;
@@ -123,15 +124,29 @@ watch(filesTick, () => refresh());
   <FilePreview v-if="files" :files="files" />
   <AppMain :title="heading" :parent="parentLink">
     <template #actions>
-      <Upload v-if="!endpoint" type="folder" @success="refresh" />
-      <NewFile v-if="!endpoint" />
-      <div class="ml-auto flex flex-wrap items-end gap-4">
+      <div class="ml-auto flex flex-wrap items-center gap-2">
         <SortFiles v-if="!endpoint" @update="onSort" />
-        <Filter v-if="!endpoint" @update="onFilter" class="ml-auto" />
+        <Filter v-if="!endpoint" @update="onFilter" />
         <ToggleButton v-model="view" />
+        <NewFile v-if="!endpoint" />
+        <Upload v-if="!endpoint" type="folder" @success="refresh" />
       </div>
     </template>
-    <AppView :name="view" v-slot="{ dir }" :loading="loading && files.length === 0">
+    <div
+      v-if="isList && files.length"
+      class="hidden rounded-t-lg border border-b-0 border-default bg-muted text-xs text-muted sm:grid sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3 sm:py-2"
+    >
+      <span>{{ t("sort.name") }}</span>
+      <span>{{ t("file.size") }}</span>
+      <span>{{ t("sort.modified") }}</span>
+      <span class="sr-only">{{ t("file.more") }}</span>
+    </div>
+    <AppView
+      :name="view"
+      :class="isList && files.length ? 'sm:rounded-t-none sm:border-t-0' : ''"
+      v-slot="{ dir }"
+      :loading="loading && files.length === 0"
+    >
       <DropTarget
         v-for="(file, index) in files"
         :key="file.id"
@@ -150,10 +165,10 @@ watch(filesTick, () => refresh());
     </AppView>
     <div
       v-if="!loading && files.length === 0"
-      class="flex flex-col items-center justify-center min-h-[50vh] border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-black rounded-lg p-8 opacity-50"
+      class="flex min-h-40 flex-col items-center justify-center gap-2 rounded-lg border border-default bg-elevated p-8 text-muted"
     >
-      <Icon name="lucide:hard-drive" class="size-16 *:stroke-[1px]" />
-      <div class="text-lg">{{ $t("empty.noFiles") }}</div>
+      <Icon name="lucide:hard-drive" class="size-8" />
+      <div class="text-sm">{{ $t("empty.noFiles") }}</div>
     </div>
     <UButton
       v-if="!isEnd && !loading"

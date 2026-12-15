@@ -27,6 +27,7 @@ watch(
             ? 'lucide:arrow-down-wide-narrow'
             : 'lucide:arrow-up-narrow-wide'
         "
+        :aria-label="$t('sort.changeOrder')"
         @click="sort.order = sort.order === 'asc' ? 'desc' : 'asc'"
       />
     </UTooltip>

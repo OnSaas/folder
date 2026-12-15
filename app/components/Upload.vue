@@ -29,15 +29,16 @@ const uploadFiles = (event) => {
   <div>
     <UButtonGroup>
       <UButton
-        color="primary"
-        variant="solid"
+        color="neutral"
+        variant="outline"
         :icon="type === 'files' ? 'lucide:file-up' : 'lucide:folder-up'"
+        :aria-label="type === 'folder' ? $t('upload.files') : $t('upload.folder')"
         @click="type = type === 'folder' ? 'files' : 'folder'"
-        class="opacity-80"
       />
       <UButton
         color="primary"
         variant="solid"
+        icon="lucide:upload"
         :label="type === 'folder' ? $t('upload.folder') : $t('upload.files')"
         @click="$refs.fileInput.click()"
       />

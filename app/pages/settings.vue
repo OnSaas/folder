@@ -32,6 +32,7 @@ const saving = ref(false);
 const error = ref("");
 const copiedUser = ref(false);
 const copiedPass = ref(false);
+const showPass = ref(false);
 const davOpen = ref(false);
 let userTimer: ReturnType<typeof setTimeout> | undefined;
 let passTimer: ReturnType<typeof setTimeout> | undefined;
@@ -157,10 +158,10 @@ const saveDav = async () => {
             type="button"
             :aria-current="active === section.key ? 'page' : undefined"
             :class="[
-              'flex h-9 items-center gap-2 px-3 text-left text-sm',
+              'flex min-h-11 items-center gap-2 rounded-md px-3 text-left text-sm sm:min-h-9',
               active === section.key
-                ? 'bg-neutral-200/70 font-medium dark:bg-neutral-800'
-                : 'hover:bg-neutral-200/40 dark:hover:bg-neutral-800/50',
+                ? 'bg-primary/10 font-medium text-primary'
+                : 'hover:bg-elevated',
             ]"
             @click="select(section.key)"
           >
@@ -175,10 +176,10 @@ const saveDav = async () => {
             type="button"
             :aria-current="active === section.key ? 'page' : undefined"
             :class="[
-              'h-9 shrink-0 px-3 text-sm whitespace-nowrap',
+              'min-h-11 shrink-0 rounded-md px-3 text-sm whitespace-nowrap',
               active === section.key
-                ? 'bg-neutral-200/70 font-medium dark:bg-neutral-800'
-                : 'hover:bg-neutral-200/40 dark:hover:bg-neutral-800/50',
+                ? 'bg-primary/10 font-medium text-primary'
+                : 'hover:bg-elevated',
             ]"
             @click="select(section.key)"
           >
@@ -189,7 +190,7 @@ const saveDav = async () => {
 
       <div class="flex min-w-0 max-w-3xl grow flex-col gap-8">
         <section v-show="active === 'general'" class="flex flex-col gap-4">
-          <h3 class="text-lg font-medium">{{ t("settings.sectionGeneral") }}</h3>
+          <h2 class="text-base font-medium">{{ t("settings.sectionGeneral") }}</h2>
           <ul class="divide-y divide-default rounded-md border border-default">
             <li class="flex h-14 items-center justify-between gap-3 px-4">
               <span class="text-sm">{{ t("settings.language") }}</span>
@@ -204,7 +205,7 @@ const saveDav = async () => {
 
         <section v-show="active === 'dav'" class="flex min-w-0 flex-col gap-4">
           <div class="flex items-center gap-1">
-            <h3 class="text-lg font-medium">{{ t("settings.dav") }}</h3>
+            <h2 class="text-base font-medium">{{ t("settings.dav") }}</h2>
             <UPopover>
               <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('settings.davExamples')" />
               <template #content>
@@ -255,8 +256,16 @@ const saveDav = async () => {
                   </UInput>
                 </UFormField>
                 <UFormField :label="t('settings.davPassword')">
-                  <UInput v-model="password" type="text" autocomplete="off" class="w-full" @input="davTouched = true">
+                  <UInput v-model="password" :type="showPass ? 'text' : 'password'" autocomplete="off" class="w-full" @input="davTouched = true">
                     <template #trailing>
+                      <UButton
+                        :icon="showPass ? 'lucide:eye-off' : 'lucide:eye'"
+                        color="neutral"
+                        variant="ghost"
+                        size="xs"
+                        :aria-label="t(showPass ? 'settings.hideSecret' : 'settings.showSecret')"
+                        @click="showPass = !showPass"
+                      />
                       <UButton
                         :icon="copiedPass ? 'lucide:check' : 'lucide:copy'"
                         color="neutral"

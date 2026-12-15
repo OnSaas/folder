@@ -8,7 +8,7 @@ const { t } = useI18n();
 const { data: storages } = await useFetch("/api/storages");
 
 const statusColor = (status?: string) =>
-  status === "ok" ? "bg-green-500" : status === "error" ? "bg-red-500" : "bg-neutral-400";
+  status === "ok" ? "bg-success" : status === "error" ? "bg-error" : "bg-(--ui-text-muted)";
 
 type NavItem = {
   label: string;
@@ -74,34 +74,35 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
   <div
     id="app-aside"
     :class="[
-      'border-r border-neutral-100 dark:border-neutral-700/50 h-screen px-4 pt-24 pb-12 fixed top-0 bottom-0 left-0 z-8 bg-white dark:bg-neutral-950 overflow-y-auto transition-all duration-200 ease-in-out w-60',
+      'fixed top-14 bottom-0 left-0 z-[8] flex w-56 flex-col overflow-y-auto border-r border-default bg-muted px-3 py-4 transition-transform duration-150 ease-out',
       aside ? 'translate-x-0' : '-translate-x-full',
     ]"
   >
-    <div class="flex flex-col gap-5">
-      <div v-for="group in groups" :key="group.key" class="flex flex-col gap-1">
-        <p class="px-2 text-xs uppercase tracking-wide opacity-50">{{ group.title }}</p>
+    <div class="flex min-h-0 flex-1 flex-col gap-5">
+      <div v-for="group in groups" :key="group.key" class="flex flex-col gap-0.5">
+        <p class="px-2 pb-1 text-[11px] font-medium tracking-wide text-muted">{{ group.title }}</p>
         <NuxtLink
           v-for="item in group.items"
           :key="item.to"
           :to="item.to"
           :aria-current="isActive(item.to) ? 'page' : undefined"
-          class="flex h-9 min-w-0 items-center gap-2 rounded-md px-2 text-sm hover:bg-elevated"
-          :class="{ 'bg-elevated font-medium': isActive(item.to) }"
+          class="flex min-h-11 min-w-0 items-center gap-2 rounded-md px-2 text-sm sm:min-h-9"
+          :class="isActive(item.to) ? 'bg-primary/10 font-medium text-primary' : 'text-default hover:bg-elevated'"
         >
           <Icon :name="item.icon" class="size-4 shrink-0" />
           <span
             v-if="item.status"
             :class="['size-1.5 shrink-0 rounded-full', statusColor(item.status)]"
+            aria-hidden="true"
           />
           <span class="truncate">{{ item.label }}</span>
-          <span v-if="item.readOnly" class="ml-auto shrink-0 text-xs opacity-50">{{ t("settings.readOnly") }}</span>
+          <span v-if="item.readOnly" class="ml-auto shrink-0 text-xs text-muted">{{ t("settings.readOnly") }}</span>
         </NuxtLink>
       </div>
+    </div>
 
-      <div class="pt-2">
-        <Usage />
-      </div>
+    <div class="mt-4 shrink-0">
+      <Usage />
     </div>
   </div>
 </template>

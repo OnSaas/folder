@@ -12,26 +12,26 @@ useHead({
 });
 </script>
 <template>
-  <div class="flex flex-col gap-6 pb-48">
+  <div class="flex flex-col gap-4 pb-16">
     <NuxtLink
       v-if="parent"
       :to="parent.to"
       data-parent-link
-      class="inline-flex max-w-full items-center gap-1 self-start text-sm font-light text-neutral-600 hover:text-neutral-950 dark:text-neutral-300 dark:hover:text-white"
+      class="inline-flex max-w-full items-center gap-1 self-start text-sm text-muted hover:text-default"
       :title="parent.label"
       :aria-label="t('navigation.upTo', { name: parent.label })"
     >
       <Icon name="lucide:arrow-left" class="size-4 shrink-0" />
       <span class="truncate">{{ parent.label }}</span>
     </NuxtLink>
-    <div class="flex justify-start items-center flex-wrap gap-4 w-full">
-      <h2
+    <div class="flex w-full flex-wrap items-center justify-start gap-3">
+      <h1
         v-if="title"
-        class="text-2xl text-neutral-950 dark:text-neutral-100 font-light"
+        class="text-[22px] leading-7 font-semibold tracking-tight text-highlighted"
       >
         {{ title }}
-      </h2>
-      <UBadge v-if="badge" size="xs" variant="subtle" class="shrink-0">{{ badge }}</UBadge>
+      </h1>
+      <UBadge v-if="badge" size="sm" variant="subtle" color="neutral" class="shrink-0">{{ badge }}</UBadge>
       <slot name="actions" />
     </div>
     <slot />

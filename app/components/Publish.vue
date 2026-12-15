@@ -4,7 +4,7 @@ const props = defineProps<{
   file: IFile;
   publishing: boolean;
 }>();
-const emit = defineEmits(["update"]);
+const emit = defineEmits(["update", "close"]);
 const domain = ref<string>();
 const visibility = ref<string>(props.file.visibility);
 const visibilityItems = computed(() =>
@@ -36,11 +36,16 @@ const onConfirm = () => {
           />
         </div>
         <template v-if="visibility === 'public' && file.type === 'folder'">
-          <div class="text-sm font-light">
-            {{ $t("publish.websiteHint") }}
-          </div>
           <div class="flex flex-row items-center justify-between gap-4">
-            <label class="text-sm font-light min-w-24">{{ $t("publish.domain") }}</label>
+            <span class="flex min-w-24 items-center gap-1 text-sm">
+              {{ $t("publish.domain") }}
+              <UPopover>
+                <UButton icon="lucide:info" color="neutral" variant="ghost" size="xs" :aria-label="$t('publish.websiteHint')" />
+                <template #content>
+                  <p class="max-w-64 p-3 text-sm">{{ $t("publish.websiteHint") }}</p>
+                </template>
+              </UPopover>
+            </span>
             <UInput
               v-model="domain"
               type="url"
@@ -53,7 +58,8 @@ const onConfirm = () => {
       </div>
     </template>
     <template #footer>
-      <div class="flex items-center justify-end w-full">
+      <div class="flex w-full items-center justify-end gap-2">
+        <UButton color="neutral" variant="ghost" @click="emit('close')">{{ $t("common.cancel") }}</UButton>
         <UButton
           :loading="publishing"
           color="primary"

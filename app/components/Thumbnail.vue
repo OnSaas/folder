@@ -55,13 +55,13 @@ const gridItems = computed(() => {
   <img
     v-else-if="file.preview"
     :src="getPreviewUrl(file.preview, file.deletedAt)"
-    alt="preview"
+    :alt="file.name"
     class="absolute inset-0 w-full h-full object-contain"
   />
   <div
     v-else
     class="absolute inset-0 w-full h-full flex justify-center items-center"
   >
-    <Icon :name="fileIcon(file.type)" class="size-24" />
+    <Icon :name="fileIcon(file.type)" class="size-6 text-(--folder-accent)" />
   </div>
 </template>

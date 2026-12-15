@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { formatTimeAgo } from "@vueuse/core";
 const { file, dir, selected } = defineProps<{
   file: IFile;
   dir: "row" | "col";
@@ -8,12 +7,23 @@ const { file, dir, selected } = defineProps<{
 const emit = defineEmits(["select", "open", "delete"]);
 const { selected: selectedIds } = useSelected();
 const { start, clear: clearDrag } = useDragDrop();
-const summary = computed(() => {
-  let text = file.type;
-  if (file.size) text += " / " + formatBytes(file.size as number);
-  if (file.dimensions) text += " / " + file.dimensions;
-  return text;
-});
+const { locale } = useI18n();
+
+const stamp = (value?: string) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(locale.value, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+const when = computed(() => stamp(file.deletedAt || file.updatedAt));
+const sizeLabel = computed(() => (file.type === "folder" || !file.size ? "" : formatBytes(file.size)));
+const meta = computed(() => [sizeLabel.value, when.value].filter(Boolean).join(" · "));
 
 const onDragStart = (event: DragEvent) => {
   if (file.deletedAt) return;
@@ -29,75 +39,86 @@ const onDragStart = (event: DragEvent) => {
       data-file-card
       :draggable="!file.deletedAt"
       :class="[
-        'group flex w-full min-w-0 overflow-hidden shadow shadow-neutral-400/20 dark:shadow-neutral-800/20',
+        'group w-full min-w-0 overflow-hidden',
         file.deletedAt ? 'opacity-80' : '',
-        dir === 'row' ? 'h-24 flex-row' : 'flex-col',
+        dir === 'row'
+          ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3'
+          : 'flex h-full flex-col rounded-lg border bg-elevated',
+        dir === 'col' && (selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-primary/60'),
+        dir === 'row' && (selected ? 'bg-primary/10' : 'hover:bg-muted'),
       ]"
       @click.stop="emit('select', file.id, $event)"
       @dblclick="!file.deletedAt && emit('open', file.id)"
       @dragstart="onDragStart"
       @dragend="clearDrag"
     >
-      <div
-        :class="[
-          'relative shrink-0 overflow-hidden',
-          selected
-            ? 'bg-primary-100 dark:bg-primary-800'
-            : 'bg-neutral-50 group-hover:bg-neutral-100 dark:bg-neutral-800 dark:group-hover:bg-neutral-700',
-          dir === 'row' ? 'size-24' : 'aspect-square w-full',
-        ]"
-      >
-        <Thumbnail :file="file" :layout="dir" />
-      </div>
-      <div
-        :class="[
-          'flex min-w-0 shrink-0 items-center gap-2 overflow-hidden',
-          dir === 'row' ? 'h-24 flex-1 px-4' : 'h-16 w-full px-3',
-          selected
-            ? 'bg-primary-500 text-white'
-            : 'bg-white group-hover:bg-neutral-50 dark:bg-neutral-950 dark:group-hover:bg-neutral-900 text-neutral-700 dark:text-neutral-200',
-        ]"
-      >
-        <div class="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-          <div class="h-5 truncate text-sm font-semibold leading-5" :title="file.name">
-            {{ file.name }}
+      <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 items-center gap-2'">
+        <div
+          :class="[
+            'relative shrink-0 overflow-hidden bg-muted',
+            dir === 'row' ? 'size-8 rounded-md' : 'h-16 w-full',
+          ]"
+        >
+          <Thumbnail :file="file" :layout="dir" />
+        </div>
+        <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'min-w-0 flex-1']">
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-sm font-medium leading-5 text-highlighted" :title="file.name">
+              {{ file.name }}
+            </div>
+            <div v-if="dir === 'col'" class="truncate text-xs leading-4 text-muted tabular-nums" :title="meta">
+              {{ meta }}
+            </div>
           </div>
-          <div class="flex h-4 min-w-0 items-center gap-2 text-xs uppercase leading-4 opacity-70">
-            <span class="min-w-0 flex-1 truncate" :title="summary">{{ summary }}</span>
-            <span v-if="file.deletedAt" class="shrink-0 normal-case">
-              {{ formatTimeAgo(new Date(file.deletedAt)) }}
-            </span>
+          <div class="flex shrink-0 items-center">
+            <template v-if="!file.deletedAt">
+              <Icon v-if="file.sharedCount" name="lucide:users" class="size-4 text-muted" />
+              <VisibilityIcon :visibility="file.visibility" />
+            </template>
+            <UDropdownMenu
+              v-if="dir === 'col'"
+              :items="items"
+              :content="{ align: 'end', collisionPadding: { top: 88, bottom: 96 } }"
+              :ui="{ content: 'z-50' }"
+            >
+              <UButton
+                icon="lucide:ellipsis"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                data-file-menu
+                :aria-label="$t('file.more')"
+                class="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
+                @click.stop
+                @mousedown.stop
+                @dblclick.stop
+              />
+            </UDropdownMenu>
           </div>
         </div>
-        <div class="flex shrink-0 items-center gap-1">
-          <template v-if="!file.deletedAt">
-            <Icon
-              v-if="file.sharedCount"
-              name="lucide:users"
-              class="size-4 opacity-70"
-            />
-            <VisibilityIcon :visibility="file.visibility" />
-          </template>
-          <UDropdownMenu
-            :items="items"
-            :content="{ align: 'end', collisionPadding: { top: 88, bottom: 96 } }"
-            :ui="{ content: 'z-50' }"
-          >
-            <UButton
-              icon="lucide:ellipsis"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              data-file-menu
-              :aria-label="$t('file.more')"
-              :class="selected ? 'text-white hover:bg-white/15' : ''"
-              @click.stop
-              @mousedown.stop
-              @dblclick.stop
-            />
-          </UDropdownMenu>
-        </div>
       </div>
+      <template v-if="dir === 'row'">
+        <span class="hidden truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel || "—" }}</span>
+        <span class="hidden truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
+        <UDropdownMenu
+          :items="items"
+          :content="{ align: 'end', collisionPadding: { top: 88, bottom: 96 } }"
+          :ui="{ content: 'z-50' }"
+        >
+          <UButton
+            icon="lucide:ellipsis"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            data-file-menu
+            :aria-label="$t('file.more')"
+            class="min-h-11 min-w-11 sm:min-h-8 sm:min-w-8"
+            @click.stop
+            @mousedown.stop
+            @dblclick.stop
+          />
+        </UDropdownMenu>
+      </template>
     </div>
   </FileMenu>
 </template>

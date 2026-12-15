@@ -5,7 +5,7 @@ defineProps<{
   error: string;
 }>();
 const parent = ref<IFile | null>(null);
-const emit = defineEmits(["update"]);
+const emit = defineEmits(["submit", "close"]);
 const onSelect = (folder: IFile) => {
   parent.value = folder;
 };
@@ -17,7 +17,6 @@ const onMove = () => {
 <template>
   <UModal
     :title="$t('move.title', { name: file.name, type: file.type })"
-    :description="$t('move.description', { type: file.type })"
   >
     <template #body>
       <UAlert
@@ -50,9 +49,11 @@ const onMove = () => {
       </UAlert>
     </template>
     <template #footer>
+      <UButton color="neutral" variant="ghost" @click="emit('close')">{{ $t("common.cancel") }}</UButton>
       <UButton
         @click="onMove"
         :loading="loading"
+        :disabled="!parent"
         color="primary"
         variant="solid"
         >{{ $t("move.action") }}</UButton

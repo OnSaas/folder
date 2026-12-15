@@ -4,6 +4,7 @@
     "delete": "Delete",
     "confirm": "Confirm",
     "submit": "Create",
+    "save": "Save",
     "update": "Update",
     "apply": "Apply",
     "reset": "Reset",
@@ -19,25 +20,25 @@
     "settings": "Settings",
     "recent": "Recent",
     "favorites": "Favorites",
-    "published": "Published",
+    "published": "Public",
     "trash": "Trash",
     "groupFiles": "Files",
     "groupStorage": "Storage",
     "groupSync": "Sync",
     "groupSystem": "System",
-    "sync": "Backup",
     "upTo": "Back to {name}"
   },
   "pages": {
-    "recent": "Recently Added or Modified",
+    "recent": "Recent",
     "favorites": "Favorites",
-    "published": "Published",
+    "published": "Public",
     "trash": "Trash"
   },
   "header": {
-    "openSidebar": "Open Sidebar",
-    "closeSidebar": "Close Sidebar",
-    "search": "Search"
+    "openSidebar": "Open sidebar",
+    "closeSidebar": "Close sidebar",
+    "search": "Search",
+    "account": "Account"
   },
   "language": {
     "label": "Language",
@@ -45,14 +46,13 @@
     "zhCN": "简体中文"
   },
   "auth": {
-    "signIn": "Sign In",
+    "signIn": "Sign in",
     "password": "Password",
     "passwordPlaceholder": "Password",
     "passwordRequired": "Enter a password",
     "logout": "Logout"
   },
   "file": {
-    "upload": "Upload file",
     "download": "Download",
     "rename": "Rename",
     "delete": "Delete file",
@@ -70,9 +70,10 @@
     "alreadyTrashed": "Already in Trash, use Restore",
     "favoriteAdded": "Added to Favorites",
     "favoriteRemoved": "Removed from Favorites",
-    "moveTo": "Move to",
+    "moveTo": "Move",
     "publish": "Publish",
-    "moveToTrash": "Move to Trash",
+    "moveToTrash": "Trash",
+    "clearSelection": "Clear selection",
     "newFile": "New File",
     "path": "File Path",
     "size": "File Size",
@@ -80,10 +81,7 @@
     "visibility": "Visibility",
     "addedOn": "Added On",
     "modifiedOn": "Modified On",
-    "type": "Type",
-    "copyTo": "Copy to",
-    "copyToStorage": "Copy to storage",
-    "pasteHere": "Paste here"
+    "type": "Type"
   },
   "folder": {
     "newFolder": "New Folder"
@@ -106,24 +104,26 @@
     "name": "Name",
     "created": "Created",
     "modified": "Modified",
-    "changeOrder": "Change Order"
+    "changeOrder": "Sort"
+  },
+  "view": {
+    "switch": "View"
   },
   "filter": {
-    "entireDrive": "Entire Drive",
-    "fileType": "File Type",
+    "entireDrive": "All files",
+    "open": "Filter",
+    "fileType": "Type",
     "visibility": "Visibility",
-    "public": "public",
-    "private": "private"
+    "public": "Public",
+    "private": "Private"
   },
   "move": {
     "title": "Move {name} {type}",
-    "description": "Move {type} to another folder",
-    "selectFolder": "Select Destination Folder",
+    "selectFolder": "Folder",
     "action": "Move"
   },
   "rename": {
     "title": "Rename {name} {type}",
-    "description": "Change the name of {name}",
     "newName": "New {type} name"
   },
   "copy": {
@@ -140,20 +140,15 @@
   },
   "upload": {
     "drop": "Drop files here",
-    "progress": "Overall Progress",
-    "files": "Upload Files",
-    "folder": "Upload Folder",
+    "files": "Upload",
+    "folder": "Folder",
     "queue": "Uploads",
-    "collapse": "Collapse",
-    "expand": "Expand",
     "clear": "Clear finished",
     "target": "Target",
     "failed": "Failed",
-    "failedRetry": "Upload failed, try again",
-    "noItems": "No uploads"
+    "failedRetry": "Upload failed, try again"
   },
   "create": {
-    "description": "Create a new {type}",
     "nameRequired": "Name is required",
     "needExtension": "File name must include extension",
     "noSlash": "Name cannot contain '/'",
@@ -164,8 +159,6 @@
     "language": "Language",
     "dav": "WebDAV",
     "davHint": "Set a WebDAV username and password, then use either URL below",
-    "davUrl": "WebDAV URL (/dav)",
-    "webdavUrl": "WebDAV URL (/webdav)",
     "davUsername": "Username",
     "davUsernameRequired": "Username is required",
     "davPassword": "WebDAV password",
@@ -183,20 +176,20 @@
     "davExampleRcloneTitle": "rclone",
     "storage": "Storage",
     "storages": "Storages",
-    "addStorage": "Add storage",
+    "addStorage": "Add",
     "mountPath": "Mount path",
     "mountPathRequired": "Enter a mount path",
-    "storageType": "Type",
     "endpoint": "Endpoint",
     "region": "Region",
     "bucketName": "Bucket",
     "accessKey": "Access key",
     "secretKey": "Secret key",
     "keepSecret": "Leave blank to keep the current secret",
+    "preset": "Preset",
+    "showSecret": "Show password",
+    "hideSecret": "Hide password",
     "testConnection": "Test connection",
-    "saveBeforeTest": "Save then test",
     "deleteStorage": "Delete storage",
-    "mounts": "Mounts",
     "mkdir": "New folder",
     "uploadHere": "Upload",
     "confirmDelete": "Delete this object? Mounts have no trash",
@@ -230,8 +223,6 @@
     "clientSecret": "Client secret",
     "refreshToken": "Refresh token",
     "rootFolderId": "Root folder ID",
-    "oauthHint": "Paste a refresh token from your own OAuth app. The client secret stays encrypted and is never returned",
-    "general": "General",
     "sectionGeneral": "General",
     "sectionDav": "WebDAV",
     "sectionStorage": "Storage",
@@ -266,7 +257,6 @@
   "errors": {
     "fileNotFound": "File not found",
     "folderNotFound": "Folder not found",
-    "bucketNotFound": "Bucket not found",
     "generic": "Something went wrong, try again",
     "unauthorized": "Unauthorized",
     "invalidPath": "Invalid Path",
@@ -304,6 +294,7 @@
   "operations": {
     "immediateFiles": "{copied} of {total} files copied",
     "addSync": "Create sync task",
+    "advanced": "Advanced",
     "transferTab": "Transfers",
     "sync": "Sync tasks",
     "transfers": "Transfer center",
@@ -343,7 +334,6 @@
     "examplePath": "Path including file name",
     "copyAcross": "Copy to storage",
     "moveAcross": "Move to storage",
-    "currentFile": "Last checkpoint: {path}",
     "status": {
       "queued": "Queued",
       "running": "Running",

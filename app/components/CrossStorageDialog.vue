@@ -53,7 +53,12 @@ async function submit() {
         <UFormField :label="t('operations.examplePath')">
           <UInput v-model="path" class="w-full" required />
         </UFormField>
-        <UButton type="submit" :disabled="!target || !path.trim()" :loading="busy">{{ t("common.submit") }}</UButton>
+        <div class="flex justify-end gap-2">
+          <UButton color="neutral" variant="ghost" type="button" @click="open = false">{{ t("common.cancel") }}</UButton>
+          <UButton type="submit" color="primary" variant="solid" :disabled="!target || !path.trim()" :loading="busy">
+            {{ t(action === "move" ? "move.action" : "common.copy") }}
+          </UButton>
+        </div>
       </form>
     </template>
   </UModal>

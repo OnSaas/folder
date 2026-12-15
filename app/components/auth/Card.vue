@@ -31,9 +31,9 @@ const submit = async () => {
 };
 </script>
 <template>
-  <div class="max-w-md w-full flex flex-col items-center gap-6">
-    <img :src="isDark ? '/logo-dark.png' : '/logo.png'" class="w-30 mx-auto" />
-    <UCard class="w-full">
+  <div class="mx-auto flex w-full max-w-sm flex-col items-center gap-6">
+    <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="Folder" class="h-10 w-auto" />
+    <UCard class="w-full shadow-none ring-default">
       <form class="flex flex-col gap-4" @submit.prevent="submit">
         <UFormField :label="$t('auth.password')" :error="error || localError">
           <UInput

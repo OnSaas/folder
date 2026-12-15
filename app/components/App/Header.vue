@@ -7,9 +7,9 @@ const label = computed(() =>
 </script>
 <template>
   <header
-    class="flex items-center gap-2 sm:gap-4 pr-4 sm:pr-18 bg-white dark:bg-neutral-950 fixed top-0 left-0 right-0 z-10 shadow-lg shadow-neutral-400/5 dark:shadow-neutral-900/5"
+    class="fixed top-0 right-0 left-0 z-10 flex h-14 items-center gap-1 border-b border-default bg-elevated px-2 sm:gap-2 sm:px-4"
   >
-    <Logo class="shrink-0" />
+    <Logo class="hidden sm:flex" />
     <UTooltip
       :text="label"
       arrow
@@ -19,8 +19,8 @@ const label = computed(() =>
       <UButton
         :icon="aside ? 'lucide:x' : 'lucide:menu'"
         variant="ghost"
-        size="xl"
-        class="shrink-0"
+        color="neutral"
+        class="min-h-11 min-w-11 shrink-0 sm:min-h-9 sm:min-w-9"
         :aria-label="label"
         :aria-expanded="aside"
         aria-controls="app-aside"
@@ -31,7 +31,8 @@ const label = computed(() =>
     <div class="min-w-0 flex-1">
       <Search />
     </div>
-    <div class="flex items-center gap-1 sm:gap-2 shrink-0">
+    <div class="flex shrink-0 items-center">
+      <ColorMode />
       <ProfileMenu />
     </div>
   </header>

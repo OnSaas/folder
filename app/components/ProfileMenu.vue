@@ -86,7 +86,13 @@ const items = computed(() => [
         content: 'w-52',
       }"
     >
-      <UButton icon="lucide:user" variant="text" size="xl" :aria-label="t('navigation.settings')" />
+      <UButton
+        icon="lucide:user"
+        variant="ghost"
+        color="neutral"
+        class="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9"
+        :aria-label="t('header.account')"
+      />
     </UDropdownMenu>
   </div>
 </template>

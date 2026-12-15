@@ -50,7 +50,7 @@ onBeforeUnmount(() => {
   <div class="flex flex-col gap-1 min-w-0">
     <p class="text-sm font-medium">{{ label }}</p>
     <div
-      class="flex items-center gap-2 border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 px-3 py-2 min-w-0"
+      class="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-default bg-muted px-3"
     >
       <span class="font-mono text-sm truncate select-all min-w-0 flex-1">{{ value }}</span>
       <UButton

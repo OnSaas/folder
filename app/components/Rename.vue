@@ -7,7 +7,7 @@ const props = defineProps<{
 const { t } = useI18n();
 const name = ref<string>(props.file.name);
 const touched = ref(false);
-const emit = defineEmits(["submit"]);
+const emit = defineEmits(["submit", "close"]);
 const localError = computed(() => {
   if (!touched.value) return "";
   const issue = nameIssue(name.value, "name");
@@ -24,7 +24,6 @@ const onSubmit = () => {
 <template>
   <UModal
     :title="$t('rename.title', { name: file.name, type: file.type })"
-    :description="$t('rename.description', { name: file.name })"
   >
     <template #body>
       <UAlert
@@ -41,8 +40,9 @@ const onSubmit = () => {
       </UFormField>
     </template>
     <template #footer>
+      <UButton color="neutral" variant="ghost" @click="emit('close')">{{ $t("common.cancel") }}</UButton>
       <UButton
-        v-if="name && !localError"
+        :disabled="!name || Boolean(localError)"
         @click="onSubmit"
         :loading="loading"
         color="primary"
