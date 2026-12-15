@@ -81,7 +81,8 @@ export async function executeImmediateTransfer(
         await prepared.removeSource();
         run.stats.deleted = 1;
       }
-      run.status = "success";
+      run.status = result.warning ? "partial" : "success";
+      if (result.warning) run.errors.push({ path: input.sourcePath, message: result.warning });
       item.status = "done";
     } else {
       run.status = "cancelled";

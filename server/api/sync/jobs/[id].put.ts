@@ -1,6 +1,6 @@
 import { withIdleSyncJob, listSyncJobs, saveSyncJob } from "~~/server/sync/service";
 import { parseJobBody, assertSourceStorage, assertTargetStorage } from "~~/server/utils/sync";
-import { assertNoJobConflicts, validateJob } from "~~/server/sync/engine";
+import { assertNoJobConflicts, syncStorageRoutes, validateJob } from "~~/server/sync/engine";
 import { nextRunAt } from "~~/server/utils/sync-match";
 
 export default defineEventHandler(async (event) => {
@@ -22,7 +22,7 @@ export default defineEventHandler(async (event) => {
       nextRunAt: scheduleChanged ? nextRunAt(parsed.schedule, now) : parsed.nextRunAt,
     };
     validateJob(next);
-    assertNoJobConflicts(next, (await listSyncJobs()).filter((job) => job.id !== id));
+    assertNoJobConflicts(next, await listSyncJobs(), await syncStorageRoutes());
     return saveSyncJob(next);
   });
 });

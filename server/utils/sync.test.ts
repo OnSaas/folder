@@ -174,7 +174,7 @@ describe("sync engine", () => {
     assert.ok(await dest.head("backup/old.bin"));
   });
 
-  it("mirror deletes dest extras", async () => {
+  it("blocks mirror cleanup without the D1 engine", async () => {
     const job = await syncJobRepository.save({
       schemaVersion: SCHEMA_VERSION,
       id: "job2",
@@ -195,7 +195,8 @@ describe("sync engine", () => {
     const result = await runSyncJob(job, "manual");
     assert.equal(result.skipped, false);
     if (result.skipped) return;
-    assert.equal(await dest.head("backup/old.bin"), null);
+    assert.ok(await dest.head("backup/old.bin"));
+    assert.notEqual(result.run.status, "success");
     assert.ok(await dest.head("backup/keep.pdf"));
   });
 });

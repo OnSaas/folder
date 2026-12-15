@@ -1,5 +1,7 @@
 import {
   consumeFileEvents,
+  finalizeRun,
+  SYNC_BATCH_SIZE,
   processItemBatch,
   runSchedulerTick,
   scanRunStep,
@@ -30,8 +32,14 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
       return;
     }
     try {
-      if (message.type === "scan") await scanRunStep(store, run.id);
-      else await processItemBatch(store, run.id, message.itemIds);
+      const current = await store.getRun(run.id);
+      if (current?.phase === "scan") await scanRunStep(store, run.id);
+      if (current?.phase === "transfer") {
+        const pending = await store.listItems(run.id, "pending");
+        const ready = pending.filter(item => (item.nextAttemptAt ?? 0) <= now);
+        await processItemBatch(store, run.id, ready.slice(0, SYNC_BATCH_SIZE).map(item => item.id));
+      }
+      if (current?.phase === "cleanup") await finalizeRun(store, run.id);
     } finally {
       await store.releaseRun(run.id, token);
     }

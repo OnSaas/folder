@@ -130,6 +130,23 @@ describe("P2 driver capability model", () => {
     assert.equal(await driver.checksum!("a.txt"), "deadbeef");
   });
 
+  it("uses the OneDrive recycle bin with a matching ETag and retains changed files", async () => {
+    const received: string[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).hostname === "login.microsoftonline.com") return jsonRes({ access_token: "t" });
+      assert.equal(request.method, "DELETE");
+      const etag = request.headers.get("if-match") || "";
+      received.push(etag);
+      return new Response(null, { status: etag === '"current"' ? 204 : 412 });
+    };
+    const driver = new OneDriveDriver("o", { clientId: "c", clientSecret: "s", refreshToken: "r" }, fetchImpl);
+    assert.equal(await driver.trashIfVersion("item.txt", '"historic"'), false);
+    assert.equal(await driver.trashIfVersion("item.txt", '"current"'), true);
+    assert.equal(await driver.trashIfVersion("item.txt", "*"), false);
+    assert.deepEqual(received, ['"historic"', '"current"']);
+  });
+
   it("onedrive and gdrive expose quota via their APIs", async () => {
     const odFetch: typeof fetch = async (input) => {
       const url = new URL(new Request(input).url);
@@ -158,7 +175,7 @@ describe("P2 driver capability model", () => {
 });
 
 describe("P2 cross-storage transfer safety", () => {
-  it("copy keeps the source; move deletes it only after verification", async () => {
+  it("retains the source when the driver has no atomic conditional delete", async () => {
     const src = new MemoryDriver("src");
     const dst = new MemoryDriver("dst");
     await src.put("box/a.txt", new TextEncoder().encode("payload"), { size: 7, contentType: "text/plain" });
@@ -167,8 +184,8 @@ describe("P2 cross-storage transfer safety", () => {
     assert.ok(await src.head("box/a.txt"));
     assert.ok(await dst.head("box/a.txt"));
     const moved = await transferObject(src, dst, "box/a.txt", "box/b.txt", "move");
-    assert.equal(moved.sourceDeleted, true);
-    assert.equal(await src.head("box/a.txt"), null);
+    assert.equal(moved.sourceDeleted, false);
+    assert.ok(await src.head("box/a.txt"));
     assert.ok(await dst.head("box/b.txt"));
   });
 
@@ -196,12 +213,13 @@ describe("P2 cross-storage transfer safety", () => {
     assert.ok(await src.head("box/a.txt"), "source must survive a failed verification");
   });
 
-  it("checksum mismatch on same-type drivers aborts the move", async () => {
+  it("same-size corruption aborts transfer even without driver checksums", async () => {
     const src = new MemoryDriver("src");
     await src.put("box/a.txt", new TextEncoder().encode("12345"), { size: 5 });
     const dst = new MemoryDriver("dst");
     const origPut = dst.put.bind(dst);
     dst.put = async (path, body, opts) => {
+      if (body instanceof ReadableStream) await new Response(body).arrayBuffer();
       const meta = await origPut(path, new TextEncoder().encode("99999"), opts);
       return meta;
     };

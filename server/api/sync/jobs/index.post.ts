@@ -2,7 +2,7 @@ import { ulid } from "ulidx";
 import { SCHEMA_VERSION } from "~~/server/storage/types";
 import { listSyncJobs, saveSyncJob } from "~~/server/sync/service";
 import { parseJobBody, assertSourceStorage, assertTargetStorage } from "~~/server/utils/sync";
-import { assertNoJobConflicts, validateJob } from "~~/server/sync/engine";
+import { assertNoJobConflicts, syncStorageRoutes, validateJob } from "~~/server/sync/engine";
 
 export default defineEventHandler(async (event) => {
   const body = await readBody(event);
@@ -18,6 +18,6 @@ export default defineEventHandler(async (event) => {
     updatedAt: now,
   };
   validateJob(job);
-  assertNoJobConflicts(job, await listSyncJobs());
+  assertNoJobConflicts(job, await listSyncJobs(), await syncStorageRoutes());
   return saveSyncJob(job);
 });

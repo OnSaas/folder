@@ -7,12 +7,11 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: 401, message: tError(event, "errors.unauthorized") });
   }
   const record = await userRepository.get(user.id);
-  const password = record?.davPassword || "";
   return {
-    enabled: Boolean(record?.davUsername && (password || record?.davPasswordHash)),
+    enabled: Boolean(record?.davUsername && (record.davPassword || record.davPasswordHash)),
     path: "/dav",
     paths: ["/dav", "/webdav"],
     username: record?.davUsername || "",
-    password,
+    resetRecommended: Boolean(record?.davPassword || (record?.davPasswordHash && !record.davPasswordHash.startsWith("pbkdf2$"))),
   };
 });

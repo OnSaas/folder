@@ -1,3 +1,4 @@
+import { parsePasswordHash, verifyPassword } from "./password";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
@@ -172,6 +173,8 @@ export async function resolveDavUser(username: string, password: string) {
   if (!user) return null;
   if (user.davPassword) {
     if (!timingSafeEqual(password, user.davPassword)) return null;
+  } else if (user.davPasswordHash && parsePasswordHash(user.davPasswordHash)) {
+    if (!await verifyPassword(password, user.davPasswordHash)) return null;
   } else if (user.davPasswordHash) {
     const hash = await sha256Hex(password);
     if (!timingSafeEqual(hash, user.davPasswordHash)) return null;

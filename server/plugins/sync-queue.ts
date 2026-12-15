@@ -1,3 +1,4 @@
+import { SYNC_EVENT_DEBOUNCE_MS } from "../sync/engine";
 import { handleSyncQueueBatch } from "../sync/dispatch";
 import { getSyncQueue, sendSyncMessage } from "../sync/queue";
 import { getSyncStore } from "../sync/runtime";
@@ -12,6 +13,6 @@ export default defineNitroPlugin((nitroApp) => {
 
   onFileEvent(async () => {
     if (!getSyncStore() || !getSyncQueue()) return;
-    await sendSyncMessage({ type: "event", reason: "file-event" }, { delaySeconds: 1 });
+    await sendSyncMessage({ type: "event", reason: "file-event" }, { delaySeconds: Math.ceil(SYNC_EVENT_DEBOUNCE_MS / 1000) });
   });
 });

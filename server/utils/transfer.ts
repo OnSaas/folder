@@ -1,6 +1,9 @@
+import { assertCopiedContent, hashTransferBody } from "./copy-verification";
 import type { StorageDriver } from "../storage/drivers/types";
 
 export type TransferMode = "copy" | "move";
+
+export const SOURCE_RETAINED = "需人工处理：已复制，无法按版本安全删除源文件";
 
 export const TRANSFER_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -10,6 +13,7 @@ export type TransferResult = {
   bytes: number;
   verified: boolean;
   sourceDeleted: boolean;
+  warning?: string;
 };
 
 function httpError(status: number, message: string): Error {
@@ -21,9 +25,6 @@ function httpError(status: number, message: string): Error {
   return err;
 }
 
-// Cross-storage copy/move with source-safe semantics: the target is
-// verified (size always; checksum when both drivers expose a comparable
-// one) before the source is deleted. Any failure leaves the source intact.
 export async function transferObject(
   src: StorageDriver,
   dst: StorageDriver,
@@ -36,7 +37,8 @@ export async function transferObject(
   if (got.meta.size > TRANSFER_MAX_BYTES) {
     throw httpError(413, "File too large for live transfer; use a sync job");
   }
-  await dst.put(toPath, got.body, {
+  const source = hashTransferBody(got.body);
+  await dst.put(toPath, source.stream, {
     contentType: got.meta.contentType,
     size: got.meta.size,
   });
@@ -50,20 +52,10 @@ export async function transferObject(
       `Transfer verification failed: size mismatch (source ${got.meta.size}, target ${destMeta.size})`
     );
   }
-  let verified = true;
-  if (src.checksum && dst.checksum && src.type === dst.type) {
-    const srcSum = await src.checksum(fromPath);
-    const dstSum = await dst.checksum(toPath);
-    if (srcSum && dstSum && srcSum !== dstSum) {
-      throw new Error("Transfer verification failed: checksum mismatch");
-    }
-    verified = Boolean(srcSum && dstSum);
-  }
+  await assertCopiedContent(dst, { ...destMeta, path: toPath }, source.digest());
 
-  let sourceDeleted = false;
-  if (mode === "move") {
-    await src.delete(fromPath);
-    sourceDeleted = true;
-  }
-  return { ok: true, mode, bytes: got.meta.size, verified, sourceDeleted };
+  return {
+    ok: true, mode, bytes: got.meta.size, verified: true, sourceDeleted: false,
+    ...(mode === "move" ? { warning: SOURCE_RETAINED } : {}),
+  };
 }

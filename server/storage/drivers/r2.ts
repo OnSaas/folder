@@ -119,7 +119,21 @@ export class R2Driver implements StorageDriver {
     body: ReadableStream | ArrayBuffer | Uint8Array,
     opts: { contentType?: string; size?: number }
   ) {
-    await this.blob.put(path, body, { contentType: opts.contentType });
+    const FixedLength = (globalThis as {
+      FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array>;
+    }).FixedLengthStream;
+    if (body instanceof ReadableStream && FixedLength && opts.size !== undefined) {
+      const pair = new FixedLength(opts.size);
+      const controller = new AbortController();
+      const copying = body.pipeTo(pair.writable, { signal: controller.signal });
+      try {
+        await Promise.all([copying, this.blob.put(path, pair.readable, { contentType: opts.contentType })]);
+      } finally {
+        controller.abort();
+      }
+    } else {
+      await this.blob.put(path, body, { contentType: opts.contentType });
+    }
     return (
       (await this.head(path)) || {
         path,

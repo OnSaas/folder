@@ -6,21 +6,24 @@ import {
   type TransferItem,
 } from "../storage/types";
 import type { ObjectMeta, StorageDriver } from "../storage/drivers/types";
-import { trashObjectKey } from "../storage/drivers/types";
+import { prepareSystemWrite, recoverVerifiedSystemWrites } from "../services/files";
+import { assertCopiedContent, hashTransferBody } from "../utils/copy-verification";
+import { SOURCE_RETAINED } from "../utils/transfer";
 import { getDriver, getStoredDriver } from "../storage/drivers";
 import { fileRepository } from "../repositories/file";
+import { storageRepository } from "../repositories/storage";
 import { ensureOwnerAndBucket } from "../utils/owner";
 import { sanitizeObjectPath } from "../utils/object-path";
 import { toObjectPath } from "../utils/namespace";
 import { isExcluded, isIncluded, nextRunAt, shouldCopy } from "../utils/sync-match";
-import { listPendingFileEvents, markFileEventFailed, markFileEventProcessed } from "../utils/file-events";
+import { fileEventDelivery, listPendingFileEvents, markFileEventFailed, markFileEventProcessed, pruneProcessedFileEvents } from "../utils/file-events";
 import { getJson, setJson, delKey } from "../storage/kv";
 import { keys } from "../storage/keys";
 import { syncJobRepository } from "../repositories/sync";
 import { stopAtCheckpoint } from "./checkpoint";
 import type { SyncStore } from "./store";
 import { getSyncQueue, sendSyncMessage } from "./queue";
-import { getSyncStore, requireSyncStore } from "./runtime";
+import { getD1Binding, getSyncStore, requireSyncStore } from "./runtime";
 
 export const SYNC_LEASE_MS = 120_000;
 export const SYNC_SCAN_PAGE = 200;
@@ -112,10 +115,9 @@ function withoutBucket(path: string, bucketName: string) {
   return clean;
 }
 
-// Deterministic idempotency key: the same job+source+version always maps to the
-// same transfer item, so redelivered batches and resumed runs are no-ops.
-export async function transferItemId(jobId: string, sourcePath: string, version: string) {
-  const data = new TextEncoder().encode(`${jobId}\n${sourcePath}\n${version}`);
+// A transfer item is idempotent within one run; later runs recheck the destination.
+export async function transferItemId(runId: string, sourcePath: string, version: string) {
+  const data = new TextEncoder().encode(`${runId}\n${sourcePath}\n${version}`);
   const digest = await crypto.subtle.digest("SHA-256", data as BufferSource);
   const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
   return `ti_${hex.slice(0, 40)}`;
@@ -131,35 +133,66 @@ export function validateJob(job: SyncJob) {
   if (sourceStorageId === job.targetStorageId) {
     throw httpError(400, "Source and target storage must differ");
   }
-  if (job.targetStorageId === "primary" && job.mode !== "transfer") {
-    throw httpError(400, "Target cannot be primary unless mode is transfer");
+  if ([job.sourcePrefix, job.targetPrefix].some(isInternalPath)) {
+    throw httpError(400, "不能同步内部路径");
   }
   if (job.deletePolicy === "mirror" && !job.mirrorDeletes) {
     throw httpError(400, "Mirror deletion requires mirrorDeletes=true");
   }
 }
 
-export function assertNoJobConflicts(job: SyncJob, others: SyncJob[]) {
-  const sourceStorageId = job.sourceStorageId || "primary";
-  if (sourceStorageId === job.targetStorageId && overlaps(job.sourcePrefix, job.targetPrefix)) {
-    throw httpError(409, "Source and target directories overlap");
+function isInternalPath(path: string) {
+  const clean = sanitizeObjectPath(path);
+  return clean === ".trash" || clean.startsWith(".trash/");
+}
+
+type StorageRoute = { identity: string; prefix: string };
+
+export async function syncStorageRoutes() {
+  const routes = new Map<string, StorageRoute>();
+  for (const storage of await storageRepository.list()) {
+    if (!["s3", "webdav", "r2"].includes(storage.type) || !storage.config.endpoint) continue;
+    const url = String(storage.config.endpoint);
+    if (!URL.canParse(url)) continue;
+    const endpoint = new URL(url);
+    endpoint.hash = "";
+    endpoint.search = "";
+    const prefix = sanitizeObjectPath(String(storage.config.rootPrefix ?? ""));
+    const identity = storage.type === "webdav"
+      ? `webdav:${endpoint.origin}`
+      : `s3:${endpoint.origin}${endpoint.pathname.replace(/\/$/, "")}:${String(storage.config.bucket || "")}`;
+    routes.set(storage.id, {
+      identity,
+      prefix: storage.type === "webdav" ? joinPrefix(endpoint.pathname, prefix) : prefix,
+    });
   }
-  for (const other of others) {
-    if (other.id === job.id) continue;
-    if (
-      other.targetStorageId === job.targetStorageId &&
-      overlaps(job.targetPrefix, other.targetPrefix)
-    ) {
+  return routes;
+}
+
+export function assertNoJobConflicts(job: SyncJob, others: SyncJob[], routes = new Map<string, StorageRoute>()) {
+  const identity = (id: string) => routes.get(id)?.identity ?? id;
+  const source = (edge: SyncJob) => identity(edge.sourceStorageId || "primary");
+  const target = (edge: SyncJob) => identity(edge.targetStorageId);
+  const sourcePath = (edge: SyncJob) => joinPrefix(routes.get(edge.sourceStorageId || "primary")?.prefix ?? "", edge.sourcePrefix);
+  const targetPath = (edge: SyncJob) => joinPrefix(routes.get(edge.targetStorageId)?.prefix ?? "", edge.targetPrefix);
+  const edges = others.filter(other => other.id !== job.id && other.enabled);
+  for (const other of edges) {
+    if (target(other) === target(job) && overlaps(targetPath(job), targetPath(other))) {
       throw httpError(409, `Target directory overlaps job ${other.id}`);
     }
-    const otherSource = other.sourceStorageId || "primary";
-    if (
-      otherSource === job.targetStorageId &&
-      other.targetStorageId === sourceStorageId &&
-      overlaps(job.sourcePrefix, other.targetPrefix) &&
-      overlaps(job.targetPrefix, other.sourcePrefix)
-    ) {
-      throw httpError(409, `Job would write back to the source of job ${other.id}`);
+  }
+
+  const queue = [job];
+  const visited = new Set([job.id]);
+  for (const edge of queue) {
+    if (target(edge) === source(job) && overlaps(targetPath(edge), sourcePath(job))) {
+      throw httpError(409, "已阻止：同步任务形成环路");
+    }
+    for (const next of edges) {
+      if (!visited.has(next.id) && target(edge) === source(next) && overlaps(targetPath(edge), sourcePath(next))) {
+        queue.push(next);
+        visited.add(next.id);
+      }
     }
   }
 }
@@ -204,19 +237,7 @@ export async function listSourcePage(
   }
   if (!driver.list) throw httpError(400, "Source storage does not support listing");
   const page = await driver.list(job.sourcePrefix, { cursor, limit: SYNC_SCAN_PAGE });
-  return { items: page.items.filter((item) => !item.isDir), nextCursor: page.cursor };
-}
-
-async function listAll(driver: StorageDriver, prefix: string) {
-  if (!driver.list) return [];
-  const items: ObjectMeta[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await driver.list(prefix, { cursor, limit: 500 });
-    items.push(...page.items);
-    cursor = page.cursor;
-  } while (cursor && items.length < 10_000);
-  return items;
+  return { items: page.items.filter((item) => !item.isDir && !isInternalPath(item.path)), nextCursor: page.cursor };
 }
 
 export async function importLegacyJobs(store: SyncStore) {
@@ -281,7 +302,7 @@ export async function startSyncRun(
   if (job.deletedAt) return { skipped: true as const, reason: "deleted" };
   if (job.pausedReason && !opts.retry) return { skipped: true as const, reason: "paused" };
   validateJob(job);
-  assertNoJobConflicts(job, await store.listJobs());
+  assertNoJobConflicts(job, await store.listJobs(), await syncStorageRoutes());
 
   const locked = await lockJob(store, job.id, now);
   if (!locked) return { skipped: true as const, reason: "locked" };
@@ -291,6 +312,13 @@ export async function startSyncRun(
     return { skipped: true as const, reason: "unavailable" };
   }
   job = currentJob;
+  try {
+    validateJob(job);
+    assertNoJobConflicts(job, await store.listJobs(), await syncStorageRoutes());
+  } catch (error) {
+    await store.unlockJob(job.id, now);
+    throw error;
+  }
 
   const mode =
     job.mode === "full" ||
@@ -329,8 +357,12 @@ export async function startSyncRun(
       await sendSyncMessage({ type: "scan", runId: run.id });
     }
   } catch (err) {
-    await failRun(store, run, err, now);
-    throw err;
+    if (inline) {
+      await failRun(store, run, err, now);
+      throw err;
+    }
+    run.errors.push({ path: "", message: "调度异常：运行已保存，等待重新投递" });
+    await store.saveRun(run);
   }
   const latestRun = (await store.getRun(run.id)) || run;
   const latestJob = (await store.getJob(job.id)) || job;
@@ -402,6 +434,7 @@ export async function scanRunStep(
     return false;
   }
   const items: TransferItem[] = [];
+  const bucketName = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
 
   for (const meta of page.items) {
     const rel = relativePath(meta.path, job.sourcePrefix);
@@ -412,7 +445,7 @@ export async function scanRunStep(
     const targetPath = joinPrefix(job.targetPrefix, rel || meta.path.split("/").pop() || "");
     const version = sourceVersionOf(meta);
     const route = JSON.stringify([job.sourceStorageId || "primary", meta.path, job.targetStorageId, targetPath]);
-    const itemId = await transferItemId(job.id, route, version);
+    const itemId = await transferItemId(run.id, route, version);
     if (!isIncluded(meta.path, meta.path.split("/").pop() || "", job.includes)) {
       run.stats.skipped += 1;
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
@@ -423,15 +456,9 @@ export async function scanRunStep(
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
       continue;
     }
-    const existing = await store.getItem(itemId);
-    if (existing && existing.status === "done") {
-      run.stats.skipped += 1;
-      continue;
-    }
-    const snapshot = await store.getSnapshot(job.id, meta.path);
     let destMeta: ObjectMeta | null = null;
     try {
-      destMeta = await targetDriver.head(targetPath);
+      destMeta = await targetDriver.head(await driverPathFor(job.targetStorageId, targetPath, bucketName));
     } catch (err) {
       const message = errorMessage(err);
       if (isAuthError(message)) {
@@ -443,12 +470,10 @@ export async function scanRunStep(
       return false;
     }
 
-    if (run.mode === "incremental" && existing?.status === "skipped" && snapshot?.targetPath === targetPath && snapshot.version === version && destMeta) {
-      run.stats.skipped += 1;
-      items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
-      continue;
-    }
-    if (!shouldCopy(job.conflict, meta, destMeta)) {
+    const previous = await store.getSnapshot(job.id, meta.path);
+    if ((run.mode === "incremental" && destMeta && previous?.targetPath === targetPath
+      && previous.version === version && previous.targetVersion === sourceVersionOf(destMeta))
+      || !shouldCopy(job.conflict, meta, destMeta)) {
       run.stats.skipped += 1;
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
       continue;
@@ -528,27 +553,6 @@ async function pauseForAuth(
   await store.unlockJob(job.id, now);
 }
 
-async function verifyTarget(
-  src: StorageDriver,
-  dst: StorageDriver,
-  sourcePath: string,
-  targetPath: string,
-  sourceMeta: ObjectMeta,
-  sourceChecksum: string | null
-) {
-  const target = await dst.head(targetPath);
-  if (!target) throw new Error("Target object missing after write");
-  if (target.size !== sourceMeta.size) {
-    throw new Error(`Target size mismatch: ${target.size} != ${sourceMeta.size}`);
-  }
-  if (sourceChecksum && src.type === dst.type && src.caps.checksum && dst.caps.checksum) {
-    const targetChecksum = dst.checksum ? await dst.checksum(targetPath) : null;
-    if (targetChecksum && targetChecksum !== sourceChecksum) {
-      throw new Error("Target checksum mismatch");
-    }
-  }
-}
-
 async function driverPathFor(storageId: string, logicalPath: string, bucketName: string) {
   return (storageId || "primary") === "primary"
     ? toObjectPath(bucketName, logicalPath)
@@ -566,47 +570,42 @@ async function processItem(
 ) {
   const sourceDriverPath = await driverPathFor(job.sourceStorageId || "primary", item.sourcePath, bucketName);
   const targetDriverPath = await driverPathFor(job.targetStorageId, item.targetPath, bucketName);
-  if (item.op === "delete") {
-    if (dst.move && job.deletePolicy === "trash") {
-      await dst.move(targetDriverPath, trashObjectKey(targetDriverPath, now));
-    } else {
-      await dst.delete(targetDriverPath);
-    }
-    item.status = "done";
-    item.updatedAt = now;
-    await store.updateItem(item);
-    return { deleted: true, bytes: 0 };
-  }
+  if (item.op === "delete") throw new Error("已阻止：待人工确认的历史删除请求");
+  const commit = job.targetStorageId === "primary"
+    ? await prepareSystemWrite({ bucketName, path: targetDriverPath, userId: (await ensureOwnerAndBucket()).user.id, id: item.id, source: "sync", activityOnly: true })
+    : null;
 
   const got = await src.get(sourceDriverPath);
   if (!got) throw new Error("Source object missing");
-  const sourceMeta = got.meta;
-  const sourceChecksum =
-    src.checksum && src.caps.checksum ? await src.checksum(sourceDriverPath) : null;
-  await dst.put(targetDriverPath, got.body, {
+  const verifyContent = job.mode === "transfer";
+  const source = verifyContent ? hashTransferBody(got.body) : null;
+  await dst.put(targetDriverPath, source?.stream ?? got.body, {
     contentType: got.meta.contentType,
     size: got.meta.size,
   });
-  await verifyTarget(src, dst, sourceDriverPath, targetDriverPath, sourceMeta, sourceChecksum);
-
-  if (job.mode === "transfer" && job.deleteSource) {
-    await src.delete(sourceDriverPath);
+  const target = await dst.head(targetDriverPath);
+  if (!target) throw new Error("Target object missing after write");
+  if (target.size !== got.meta.size) throw new Error(`Target size mismatch: ${target.size} != ${got.meta.size}`);
+  if (source) await assertCopiedContent(dst, { ...target, path: targetDriverPath }, source.digest());
+  if (commit) {
+    await commit({ ...target, contentType: got.meta.contentType ?? target.contentType });
   }
-
+  const warning = job.mode === "transfer" && job.deleteSource ? SOURCE_RETAINED : null;
   item.status = "done";
-  item.targetVersion = sourceVersionOf(sourceMeta);
+  item.targetVersion = sourceVersionOf(target);
   item.updatedAt = now;
-  item.error = null;
+  item.error = warning;
   await store.updateItem(item);
   await store.saveSnapshot({
     jobId: job.id,
     sourcePath: item.sourcePath,
     targetPath: item.targetPath,
     version: item.sourceVersion,
+    targetVersion: item.targetVersion,
     size: item.size,
     syncedAt: now,
   });
-  return { deleted: false, bytes: item.size };
+  return { bytes: item.size, warning };
 }
 
 export async function processItemBatch(
@@ -624,7 +623,7 @@ export async function processItemBatch(
   let src: StorageDriver;
   let dst: StorageDriver;
   try {
-    src = await resolveDriver(job.sourceStorageId || "primary", job.mode === "transfer" && job.deleteSource);
+    src = await resolveDriver(job.sourceStorageId || "primary", false);
     dst = await resolveDriver(job.targetStorageId, true);
   } catch (err) {
     await failRun(store, run, err, now);
@@ -645,10 +644,10 @@ export async function processItemBatch(
     await store.setCurrentPath(run.id, item.sourcePath);
     try {
       const result = await processItem(store, item, job, src, dst, now, bucketName);
-      if (result.deleted) run.stats.deleted += 1;
-      else {
-        run.stats.copied += 1;
-        run.stats.bytes += result.bytes;
+      run.stats.copied += 1;
+      run.stats.bytes += result.bytes;
+      if (result.warning && run.errors.length < MAX_RUN_ERRORS) {
+        run.errors.push({ path: item.sourcePath, message: result.warning });
       }
     } catch (err) {
       const message = errorMessage(err);
@@ -700,71 +699,37 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
   const s = store ?? requireSyncStore();
   const job = await s.getJob(jobId);
   if (!job) throw httpError(404, "Job not found");
-  const dst = await resolveDriver(job.targetStorageId, true);
-  const isPrimaryTarget = job.targetStorageId === "primary";
-  const bucketName = isPrimaryTarget ? (await ensureOwnerAndBucket()).bucket.name : "";
-  const remotePrefix = isPrimaryTarget
-    ? toObjectPath(bucketName, job.targetPrefix)
-    : job.targetPrefix;
-  const remote = await listAll(dst, remotePrefix);
-  const snapshots = await s.listSnapshots(job.id);
-  let wanted = new Set(snapshots.map((snapshot) => snapshot.targetPath));
-  if (runId) {
-    for (const item of await s.listItems(runId)) wanted.add(item.targetPath);
-  } else {
-    const runs = await s.listRuns(job.id, 1);
-    if (runs[0]) {
-      for (const item of await s.listItems(runs[0].id)) wanted.add(item.targetPath);
+  const run = runId ? await s.getRun(runId) : (await s.listRuns(jobId, 1))[0];
+  const source = job.sourceStorageId || "primary";
+  const sourceType = source === "primary" ? "r2" : (await resolveDriver(source)).type;
+  const completeListing = source === "primary" || sourceType === "s3" || sourceType === "r2";
+  const complete = completeListing && run && run.jobId === jobId && (run.phase === "cleanup" || run.phase === "done")
+    && run.stats.scanned > 0 && !run.stats.failed && !run.stopRequested
+    && !["cancelled", "paused", "failed"].includes(run.status);
+  const candidates: string[] = [];
+  let canTrash = false;
+  if (complete) {
+    const wanted = new Set((await s.listItems(run.id)).map(item => item.targetPath));
+    const dst = await resolveDriver(job.targetStorageId, true);
+    canTrash = Boolean(dst.trashIfVersion);
+    const bucket = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
+    for (const snapshot of await s.listSnapshots(job.id)) {
+      if (wanted.has(snapshot.targetPath) || isInternalPath(snapshot.targetPath) ||
+          relativePath(snapshot.targetPath, job.targetPrefix) === null ||
+          relativePath(snapshot.sourcePath, job.sourcePrefix) === null) continue;
+      const name = snapshot.sourcePath.split("/").pop() || "";
+      if (!isIncluded(snapshot.sourcePath, name, job.includes) || isExcluded(snapshot.sourcePath, name, job.excludes)) continue;
+      const target = await dst.head(await driverPathFor(job.targetStorageId, snapshot.targetPath, bucket));
+      if (target && !target.isDir) candidates.push(snapshot.targetPath);
     }
   }
-  const wantedDriver = new Set(
-    [...wanted].map((path) => (isPrimaryTarget ? toObjectPath(bucketName, path) : path))
-  );
-  const candidates = remote
-    .filter((item) => !item.isDir)
-    .filter((item) => !wantedDriver.has(item.path))
-    .map((item) => (isPrimaryTarget ? withoutBucket(item.path, bucketName) : item.path))
-    .sort();
+  candidates.sort();
   const threshold = job.deleteThreshold ?? 100;
-  return {
-    candidates,
-    count: candidates.length,
-    threshold,
-    allowed: job.mirrorDeletes === true && (threshold <= 0 || candidates.length <= threshold),
-  };
-}
-
-async function performMirrorDeletes(store: SyncStore, run: SyncRun, job: SyncJob, now: number) {
-  const preview = await previewMirrorDeletes(job.id, store, run.id);
-  if (preview.count === 0) return;
-  if (!preview.allowed) {
-    run.errors.push({
-      path: "",
-      message: `Delete threshold exceeded (${preview.count} > ${preview.threshold}); run preview first`,
-    });
-    return;
-  }
-  const dst = await resolveDriver(job.targetStorageId, true);
-  const bucketName =
-    job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
-  for (const logicalPath of preview.candidates) {
-    if (await stopAtCheckpoint(store, run, job)) return;
-    const path =
-      job.targetStorageId === "primary" ? toObjectPath(bucketName, logicalPath) : logicalPath;
-    try {
-      if (job.deletePolicy === "trash" && dst.move) {
-        await dst.move(path, trashObjectKey(path, now));
-      } else {
-        await dst.delete(path);
-      }
-      run.stats.deleted += 1;
-    } catch (err) {
-      run.stats.failed += 1;
-      if (run.errors.length < MAX_RUN_ERRORS) {
-        run.errors.push({ path, message: errorMessage(err) });
-      }
-    }
-  }
+  const reason = !complete ? "已阻止：缺少本次完整且非空的源扫描"
+    : candidates.length > threshold && threshold > 0 ? `已阻止：超过删除阈值（threshold ${candidates.length}/${threshold}）`
+    : job.deletePolicy === "trash" && !canTrash ? "已阻止：驱动不支持按版本安全回收"
+    : job.deletePolicy === "mirror" && candidates.length ? "已阻止：驱动不支持按版本安全删除" : undefined;
+  return { candidates, count: candidates.length, threshold, allowed: job.mirrorDeletes === true && !reason, reason };
 }
 
 export async function finalizeRun(
@@ -789,7 +754,7 @@ export async function finalizeRun(
         {
           type: "batch",
           runId: run.id,
-          itemIds: pending.map((item) => item.id),
+          itemIds: pending.slice(0, SYNC_BATCH_SIZE).map((item) => item.id),
         },
         { delaySeconds: Math.max(1, Math.ceil((next - now) / 1000)) }
       );
@@ -797,18 +762,46 @@ export async function finalizeRun(
     return run;
   }
 
+  let blocked = false;
   if (job.mirrorDeletes && (job.deletePolicy === "mirror" || job.deletePolicy === "trash")) {
     run.phase = "cleanup";
     await store.saveRun(run);
-    await performMirrorDeletes(store, run, job, now);
+    const preview = await previewMirrorDeletes(job.id, store, run.id);
+    if (!preview.allowed) {
+      blocked = true;
+      run.errors.push({ path: "", message: preview.reason || "已阻止：删除策略不可用" });
+    } else if (job.deletePolicy === "trash" && preview.count > 0) {
+      const dst = await resolveDriver(job.targetStorageId, true);
+      const src = await resolveDriver(job.sourceStorageId || "primary");
+      const bucket = (job.sourceStorageId || "primary") === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
+      const candidates = new Set(preview.candidates);
+      for (const snapshot of await store.listSnapshots(job.id)) {
+        if (!candidates.has(snapshot.targetPath)) continue;
+        if (await stopAtCheckpoint(store, run, job)) return run;
+        try {
+          const sourcePath = await driverPathFor(job.sourceStorageId || "primary", snapshot.sourcePath, bucket);
+          const target = await dst.head(snapshot.targetPath);
+          if (!target?.etag || sourceVersionOf(target) !== snapshot.targetVersion ||
+              await src.head(sourcePath) || await stopAtCheckpoint(store, run, job) ||
+              !await dst.trashIfVersion?.(snapshot.targetPath, target.etag)) {
+            throw new Error("源或目标已变化，需人工处理");
+          }
+          await store.deleteSnapshot(job.id, snapshot.sourcePath);
+          run.stats.deleted += 1;
+        } catch (error) {
+          blocked = true;
+          if (run.errors.length < MAX_RUN_ERRORS) run.errors.push({ path: snapshot.targetPath, message: errorMessage(error) });
+        }
+      }
+    }
     if (!runIsActive(run) || await stopAtCheckpoint(store, run, job)) return run;
   }
 
-  run.status = run.stats.failed
+  run.status = blocked ? "blocked" : run.stats.failed
     ? run.stats.copied || run.stats.deleted
       ? "partial"
       : "failed"
-    : "success";
+    : run.errors.some(error => !error.message.startsWith("调度异常：")) ? "partial" : "success";
   run.phase = "done";
   run.finishedAt = now;
   run.leaseUntil = 0;
@@ -837,12 +830,13 @@ function eventPathFor(event: { bucketName: string; path: string }) {
   return withoutBucket(event.path, event.bucketName);
 }
 
-function jobMatchesEvent(job: SyncJob, event: { bucketName: string; path: string }) {
+function jobMatchesEvent(job: SyncJob, event: { bucketName: string; path: string; previousPath?: string | null }) {
   if ((job.sourceStorageId || "primary") !== "primary") return false;
-  if (!job.enabled || !job.eventTrigger || job.pausedReason) return false;
-  const path = eventPathFor(event);
+  if (!job.enabled || !job.eventTrigger) return false;
+  const paths = [eventPathFor(event)];
+  if (event.previousPath) paths.push(eventPathFor({ ...event, path: event.previousPath }));
   const prefix = sanitizeObjectPath(job.sourcePrefix);
-  return !prefix || path === prefix || path.startsWith(`${prefix}/`);
+  return paths.some(path => !prefix || path === prefix || path.startsWith(`${prefix}/`));
 }
 
 export async function consumeFileEvents(
@@ -854,14 +848,15 @@ export async function consumeFileEvents(
   const jobs = (await store.listJobs()).filter((job) => job.enabled && job.eventTrigger);
   const latest = new Map<string, (typeof events)[number]>();
   let merged = 0;
+  const durable = Boolean(getD1Binding());
   for (const event of events) {
     const key = `${event.bucketName}\u0000${event.path}`;
-    const prev = latest.get(key);
+    const prev = durable ? undefined : latest.get(key);
     if (prev) {
       merged += 1;
       await markFileEventProcessed(prev.id);
     }
-    latest.set(key, event);
+    latest.set(durable ? event.id : key, event);
   }
 
   const started: string[] = [];
@@ -877,15 +872,21 @@ export async function consumeFileEvents(
       continue;
     }
     let fired = false;
+    let waiting = false;
     try {
       for (const job of matching) {
+        if (await fileEventDelivery(event.id, job.id)) continue;
         const result = await startSyncRun(job.id, "event", { store, now });
         if (!result.skipped) {
+          await fileEventDelivery(event.id, job.id, result.run.id);
           started.push(result.run.id);
           fired = true;
+        } else {
+          waiting = true;
         }
       }
-      if (fired) await markFileEventProcessed(event.id);
+      if (durable ? !waiting : fired) await markFileEventProcessed(event.id);
+      else if (durable && waiting) await markFileEventFailed(event.id, "等待同步任务空闲");
     } catch (err) {
       await markFileEventFailed(event.id, errorMessage(err));
     }
@@ -895,7 +896,7 @@ export async function consumeFileEvents(
 
 // ---- scheduler tick ------------------------------------------------------
 
-type SchedulerState = { failures: number; nextAt: number };
+type SchedulerState = { failures: number; nextAt: number; lastTickAt?: number };
 
 const SCHED_KEY = keys.syncScheduler();
 
@@ -920,8 +921,8 @@ async function scheduleNextTick(store: SyncStore, now: number) {
     SYNC_TICK_MIN_SECONDS * 2 ** Math.min(10, state.failures)
   );
   const nextAt = now + delay * 1000;
-  await setJson(SCHED_KEY, { failures: state.failures, nextAt });
   const sent = await sendSyncMessage({ type: "tick", reason: "chain" }, { delaySeconds: delay });
+  if (sent) await setJson(SCHED_KEY, { ...state, nextAt });
   return { scheduled: sent, delay };
 }
 
@@ -930,10 +931,23 @@ export async function runSchedulerTick(opts: EngineOptions = {}) {
   const store = opts.store ?? requireSyncStore();
   try {
     await importLegacyJobs(store);
+    await recoverVerifiedSystemWrites();
     const events = await consumeFileEvents(store, now);
+    await pruneProcessedFileEvents(now);
+    const recovering = new Set<string>();
+    if (getSyncQueue()) {
+      const stalled = (await store.listRecentRuns(100, true))
+        .filter(run => runIsActive(run) && (run.leaseUntil ?? 0) <= now).slice(0, 10);
+      for (const run of stalled) {
+        const job = await store.getJob(run.jobId);
+        if (!job?.enabled || job.pausedReason || recovering.has(job.id)) continue;
+        if (await sendSyncMessage({ type: "scan", runId: run.id })) recovering.add(job.id);
+      }
+    }
     const due = await store.listDueJobs(now);
     const started: string[] = [];
     for (const job of due.slice(0, 25)) {
+      if (recovering.has(job.id)) continue;
       try {
         const result = await startSyncRun(job.id, "schedule", { store, now, inline: opts.inline });
         if (!result.skipped) started.push(result.run.id);
@@ -941,13 +955,13 @@ export async function runSchedulerTick(opts: EngineOptions = {}) {
         // One broken job must not stop the tick chain or other due jobs.
       }
     }
-    await setJson(SCHED_KEY, { failures: 0, nextAt: 0 });
+    await setJson(SCHED_KEY, { failures: 0, nextAt: 0, lastTickAt: now });
     await scheduleNextTick(store, now);
-    return { started, events, due: due.length };
+    return { started, events, due: due.length, recovering: recovering.size };
   } catch (err) {
     const state = await getSchedulerState();
     const failures = state.failures + 1;
-    await setJson(SCHED_KEY, { failures, nextAt: 0 });
+    await setJson(SCHED_KEY, { failures, nextAt: 0, lastTickAt: now });
     const delay = Math.min(
       SYNC_TICK_MAX_SECONDS,
       SYNC_TICK_MIN_SECONDS * 2 ** Math.min(10, failures)

@@ -140,6 +140,14 @@ export class OneDriveDriver implements StorageDriver {
     if (res.status !== 404 && !res.ok) driverError(res.status, await res.text());
   }
 
+  async trashIfVersion(path: string, etag: string) {
+    if (!path || !etag || etag === "*") return false;
+    const res = await this.graph("DELETE", this.itemPath(path), { headers: { "If-Match": etag } });
+    if (res.status === 404 || res.status === 412 || res.status === 409) return false;
+    if (!res.ok) driverError(res.status, await res.text());
+    return res.status === 204;
+  }
+
   async list(prefix: string) {
     const url = prefix
       ? `${this.itemPath(prefix)}:/children`

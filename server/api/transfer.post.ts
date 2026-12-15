@@ -1,12 +1,12 @@
-import { getStoredDriver, trashObjectKey } from "~~/server/storage/drivers";
+import { getStoredDriver } from "~~/server/storage/drivers";
 import { sanitizeObjectPath } from "~~/server/utils/object-path";
 import { assertStorageEnabled } from "~~/server/utils/storages";
 import { storageRepository } from "~~/server/repositories/storage";
 import { fileRepository } from "~~/server/repositories/file";
-import { transferObject } from "~~/server/utils/transfer";
+import { SOURCE_RETAINED, transferObject } from "~~/server/utils/transfer";
 import { ensureOwnerAndBucket } from "~~/server/utils/owner";
 import { toObjectPath } from "~~/server/utils/namespace";
-import { ensurePath, insertUpdateFile } from "~~/server/utils/db";
+import { prepareSystemWrite } from "~~/server/services/files";
 import { recordFileEvent } from "~~/server/utils/file-events";
 import { executeImmediateTransfer, immediateJournal } from "~~/server/utils/immediate-transfer";
 
@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
       if (!srcRec || !dstRec) throw createError({ status: 404, message: "Storage not found" });
       assertStorageEnabled(srcRec);
       assertStorageEnabled(dstRec);
-      if (dstRec.readOnly || (move && srcRec.readOnly)) {
+      if (dstRec.readOnly) {
         throw createError({ status: 403, message: "Storage is read-only" });
       }
 
@@ -52,61 +52,20 @@ export default defineEventHandler(async (event) => {
         throw createError({ status: 409, message: "A file or folder already exists at the target path" });
       }
 
-      const parent = toPrimary ? await ensurePath(bucket.name, targetKey, user.id, true) : null;
-      const result = await transferObject(src, dst, sourceKey, targetKey, "copy");
-      await copied(result.bytes);
-      if (parent) {
+      const commit = toPrimary ? await prepareSystemWrite({ bucketName: bucket.name, path: targetKey, userId: user.id, id: transferId, source: "web:transfer" }) : null;
+      const result = await transferObject(src, dst, sourceKey, targetKey);
+      if (commit) {
         const target = await dst.head(targetKey);
-        const saved = await insertUpdateFile(bucket.name, parent.id, {
-          fullPath: targetKey, contentType: target?.contentType || "application/octet-stream",
-          size: result.bytes, userId: user.id,
-        });
-        await recordActivity({
-          op: "copy", source: "web:transfer", bucketName: bucket.name, path: targetKey,
-          fileId: saved.id, userId: user.id, version: transferId,
-        });
+        if (!target || target.size !== result.bytes) throw new Error("目标已变化，需人工处理");
+        await commit(target);
       } else {
         await recordActivity({
           op: "copy", source: "transfer", bucketName: bucket.name, path: toPath,
           storageName: dstRec.name, userId: user.id, version: transferId, activityOnly: true,
         });
       }
-
-      return {
-        result,
-        removeSource: move ? async () => {
-          if (sourceFile) {
-            const deletedAt = Date.now();
-            const trashKey = trashObjectKey(sourceKey, deletedAt);
-            await transferObject(src, src, sourceKey, trashKey);
-            const trashed = { ...sourceFile, deletedAt, trashKey };
-            try {
-              await fileRepository.update(trashed, sourceFile);
-              await src.delete(sourceKey);
-            } catch (error) {
-              // Restore the original path if the driver applied deletion before reporting an error.
-              if (!await src.head(sourceKey)) await transferObject(src, src, trashKey, sourceKey);
-              await fileRepository.update(sourceFile, trashed);
-              throw error;
-            }
-            await recordActivity({
-              op: "delete", source: "web:transfer", bucketName: bucket.name, path: sourceKey,
-              fileId: sourceFile.id, userId: user.id, version: transferId,
-            });
-          } else {
-            try {
-              await src.delete(sourceKey);
-            } catch (error) {
-              if (!await src.head(sourceKey)) await transferObject(dst, src, targetKey, sourceKey);
-              throw error;
-            }
-            await recordActivity({
-              op: "move", source: "transfer", bucketName: bucket.name, path: toPath,
-              storageName: dstRec.name, userId: user.id, version: transferId, activityOnly: true,
-            });
-          }
-        } : undefined,
-      };
+      await copied(result.bytes);
+      return { result: { ...result, warning: move ? SOURCE_RETAINED : undefined } };
     }
   );
 

@@ -168,6 +168,21 @@ describe("S1/P1 dual-path WebDAV", () => {
     }
   });
 
+  it("stores reset DAV credentials as a slow hash and accepts them on both mounts", async () => {
+    const original = await userRepository.get("owner");
+    if (!original) throw new Error("Missing test owner");
+    try {
+      const updated = await userRepository.setDavCredentials("owner", "ada", "password123");
+      assert.equal(updated?.davPassword, null);
+      assert.match(updated?.davPasswordHash || "", /^pbkdf2\$sha256\$/);
+      for (const mount of ["/dav", "/webdav"]) {
+        assert.equal((await dav({ method: "PROPFIND", path: mount, headers: { depth: "0" } })).status, 207);
+      }
+    } finally {
+      await userRepository.update(original);
+    }
+  });
+
   it("serves identical DAV content and public visibility across both aliases", async () => {
     const folder = "公开目录";
     const enc = encodeURIComponent(folder);

@@ -31,11 +31,8 @@ const password = ref("");
 const saving = ref(false);
 const error = ref("");
 const copiedUser = ref(false);
-const copiedPass = ref(false);
-const showPass = ref(false);
 const davOpen = ref(false);
 let userTimer: ReturnType<typeof setTimeout> | undefined;
-let passTimer: ReturnType<typeof setTimeout> | undefined;
 const toast = useToast();
 const { copy, isSupported } = useClipboard({ legacy: true });
 
@@ -60,7 +57,7 @@ watch(
   (value) => {
     if (!value) return;
     username.value = value.username || "";
-    password.value = value.password || "";
+    password.value = "";
   },
   { immediate: true }
 );
@@ -103,24 +100,14 @@ const copyUsername = async () => {
   }, 2000);
 };
 
-const copyPassword = async () => {
-  if (!(await copyValue(password.value))) return;
-  copiedPass.value = true;
-  if (passTimer) clearTimeout(passTimer);
-  passTimer = setTimeout(() => {
-    copiedPass.value = false;
-  }, 2000);
-};
-
 onBeforeUnmount(() => {
   if (userTimer) clearTimeout(userTimer);
-  if (passTimer) clearTimeout(passTimer);
 });
 
 const davTouched = ref(false);
 const davIssue = () => {
   if (!username.value.trim()) return t("settings.davUsernameRequired");
-  if (password.value.length < 8) return t("settings.davPasswordShort");
+  if ((!davReady.value || password.value) && password.value.length < 8) return t("settings.davPasswordShort");
   return "";
 };
 watch([username, password], () => {
@@ -255,27 +242,8 @@ const saveDav = async () => {
                     </template>
                   </UInput>
                 </UFormField>
-                <UFormField :label="t('settings.davPassword')">
-                  <UInput v-model="password" :type="showPass ? 'text' : 'password'" autocomplete="off" class="w-full" @input="davTouched = true">
-                    <template #trailing>
-                      <UButton
-                        :icon="showPass ? 'lucide:eye-off' : 'lucide:eye'"
-                        color="neutral"
-                        variant="ghost"
-                        size="xs"
-                        :aria-label="t(showPass ? 'settings.hideSecret' : 'settings.showSecret')"
-                        @click="showPass = !showPass"
-                      />
-                      <UButton
-                        :icon="copiedPass ? 'lucide:check' : 'lucide:copy'"
-                        color="neutral"
-                        variant="ghost"
-                        size="xs"
-                        :aria-label="t('settings.copy')"
-                        @click="copyPassword"
-                      />
-                    </template>
-                  </UInput>
+                <UFormField :label="t('settings.davPassword')" :description="dav?.resetRecommended ? t('settings.davResetRecommended') : undefined">
+                  <UInput v-model="password" type="password" autocomplete="new-password" class="w-full" @input="davTouched = true" />
                 </UFormField>
                 <UButton type="submit" :loading="saving">{{ t("settings.saveDav") }}</UButton>
               </form>

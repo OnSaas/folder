@@ -39,7 +39,7 @@ onMounted(() => { poll = setInterval(() => { if (!document.hidden && !busy.value
 onBeforeUnmount(() => clearInterval(poll));
 const choices = computed(() => (storages.value || []).map(item => ({ label: item.name, value: item.id })));
 const targets = computed(() => choices.value.filter(item =>
-  item.value !== "primary" && item.value !== editing.value.sourceStorageId &&
+  item.value !== editing.value.sourceStorageId &&
   storages.value?.some(storage => storage.id === item.value && !storage.readOnly && storage.enabled)
 ));
 const storagePath = (id: string, path: string) => {

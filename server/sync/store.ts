@@ -35,6 +35,7 @@ export type SyncStore = {
   getSnapshot(jobId: string, sourcePath: string): Promise<SyncSnapshot | null>;
   listSnapshots(jobId: string): Promise<SyncSnapshot[]>;
   saveSnapshot(snapshot: SyncSnapshot): Promise<void>;
+  deleteSnapshot(jobId: string, sourcePath: string): Promise<void>;
 };
 
 function clone<T>(value: T): T {
@@ -206,6 +207,10 @@ export class MemorySyncStore implements SyncStore {
     return [...this.snapshots.values()]
       .filter((snapshot) => snapshot.jobId === jobId)
       .map(clone);
+  }
+
+  async deleteSnapshot(jobId: string, sourcePath: string) {
+    this.snapshots.delete(this.snapshotKey(jobId, sourcePath));
   }
 
   async saveSnapshot(snapshot: SyncSnapshot) {

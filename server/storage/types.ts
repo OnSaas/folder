@@ -126,7 +126,7 @@ export type SyncRun = {
   jobId: string;
   trigger: "schedule" | "manual" | "event" | "immediate";
   mode: SyncMode | "copy" | "move";
-  status: "queued" | "running" | "success" | "partial" | "failed" | "cancelled" | "paused";
+  status: "queued" | "running" | "success" | "partial" | "blocked" | "failed" | "cancelled" | "paused";
   phase?: SyncRunPhase;
   stopRequested?: SyncStopRequest;
   currentPath?: string;
@@ -170,6 +170,7 @@ export type SyncSnapshot = {
   sourcePath: string;
   targetPath: string;
   version: string;
+  targetVersion?: string;
   size: number;
   syncedAt: number;
 };

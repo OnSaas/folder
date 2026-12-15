@@ -151,6 +151,7 @@ function snapshotFromRow(row: Record<string, unknown>): SyncSnapshot {
     sourcePath: String(row.source_path),
     targetPath: String(row.target_path),
     version: String(row.version || ""),
+    targetVersion: row.target_version == null ? undefined : String(row.target_version),
     size: num(row.size),
     syncedAt: num(row.synced_at),
   };
@@ -498,21 +499,27 @@ export class D1SyncStore implements SyncStore {
     return rows.map(snapshotFromRow);
   }
 
+  async deleteSnapshot(jobId: string, sourcePath: string) {
+    await this.run("DELETE FROM sync_snapshots WHERE job_id = ? AND source_path = ?", jobId, sourcePath);
+  }
+
   async saveSnapshot(snapshot: SyncSnapshot) {
     await this.run(
-      `INSERT INTO sync_snapshots (job_id, source_path, target_path, version, size, synced_at)
-       VALUES (?,?,?,?,?,?)
+      `INSERT INTO sync_snapshots (job_id, source_path, target_path, version, size, synced_at, target_version)
+       VALUES (?,?,?,?,?,?,?)
        ON CONFLICT(job_id, source_path) DO UPDATE SET
          target_path=excluded.target_path,
          version=excluded.version,
          size=excluded.size,
-         synced_at=excluded.synced_at`,
+         synced_at=excluded.synced_at,
+         target_version=excluded.target_version`,
       snapshot.jobId,
       snapshot.sourcePath,
       snapshot.targetPath,
       snapshot.version,
       snapshot.size,
-      snapshot.syncedAt
+      snapshot.syncedAt,
+      snapshot.targetVersion ?? null
     );
   }
 }

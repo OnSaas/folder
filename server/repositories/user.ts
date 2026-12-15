@@ -1,3 +1,4 @@
+import { hashPassword } from "../utils/password";
 import { SCHEMA_VERSION, type UserRecord, type LocaleCode } from "../storage/types";
 import { keys } from "../storage/keys";
 import { delKey, getJson, setJson } from "../storage/kv";
@@ -63,7 +64,8 @@ export const userRepository = {
     if (!user) return null;
     const next: UserRecord = { ...user, davUsername: username };
     if (password) {
-      next.davPassword = password;
+      next.davPasswordHash = await hashPassword(password);
+      next.davPassword = null;
     }
     return userRepository.update(next, user);
   },

@@ -25,7 +25,7 @@ watch(open, (value) => {
 async function submit() {
   busy.value = true;
   try {
-    await $fetch("/api/transfer", {
+    const result = await $fetch("/api/transfer", {
       method: "POST",
       body: {
         action: props.action, fromPath: props.path, fromStorageId: props.source,
@@ -33,7 +33,7 @@ async function submit() {
       },
     });
     open.value = false;
-    toast.add({ title: t("common.success"), color: "success" });
+    toast.add(result.warning ? { title: result.warning, color: "warning" } : { title: t("common.success"), color: "success" });
     emit("changed");
   } catch (error: any) {
     toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });

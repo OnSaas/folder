@@ -1,13 +1,12 @@
 import { ulid } from "ulidx";
 import { SCHEMA_VERSION, type FileRecord, type SyncJob, type SyncRun } from "../storage/types";
-import type { ObjectMeta, StorageDriver } from "../storage/drivers/types";
+import type { StorageDriver } from "../storage/drivers/types";
 import { keys } from "../storage/keys";
 import { getJson, setJson, delKey } from "../storage/kv";
 import { fileRepository } from "../repositories/file";
 import { storageRepository } from "../repositories/storage";
 import { syncJobRepository, syncRunRepository } from "../repositories/sync";
 import { getDriver, getStoredDriver } from "../storage/drivers";
-import { trashObjectKey } from "../storage/drivers/types";
 import { sanitizeObjectPath } from "./object-path";
 import { toObjectPath, toDisplayPath } from "./namespace";
 import { ensureOwnerAndBucket } from "./owner";
@@ -90,23 +89,8 @@ async function copyObject(
   return got.meta.size;
 }
 
-async function listAll(driver: StorageDriver, prefix: string) {
-  if (!driver.list) return [];
-  const items: ObjectMeta[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await driver.list(prefix, { cursor, limit: 500 });
-    items.push(...page.items);
-    cursor = page.cursor;
-  } while (cursor && items.length < 5000);
-  return items;
-}
-
 async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now = Date.now()) {
-  if (job.targetStorageId === "primary") {
-    throw createError({ status: 400, message: "Target cannot be primary" });
-  }
-  if (job.mode === "transfer" || (job.sourceStorageId || "primary") !== "primary") {
+  if (job.targetStorageId === "primary" || job.mode === "transfer" || (job.sourceStorageId || "primary") !== "primary") {
     throw createError({
       status: 503,
       message: "Transfer and non-primary sources require the D1 sync engine (SYNC_DB)",
@@ -192,35 +176,8 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
     }
 
     if (index >= ordered.length && (job.deletePolicy === "mirror" || job.deletePolicy === "trash")) {
-      const prefix = sanitizeObjectPath(job.targetPrefix);
-      const remote = await listAll(dst, prefix ? `${prefix}/` : "");
-      const wanted = new Set(
-        ordered
-          .filter((file) => relativePath(file.path, sourceObjectPrefix) !== null)
-          .filter((file) => !isExcluded(file.path, file.name, job.excludes))
-          .map((file) => joinPrefix(job.targetPrefix, relativePath(file.path, sourceObjectPrefix) || file.name))
-      );
-      for (const item of remote) {
-        if (item.isDir) continue;
-        if (wanted.has(item.path)) continue;
-        try {
-          if (job.deletePolicy === "trash") {
-            if (dst.move) await dst.move(item.path, trashObjectKey(item.path, Date.now()));
-            else await dst.delete(item.path);
-          } else {
-            await dst.delete(item.path);
-          }
-          run.stats.deleted += 1;
-        } catch (err) {
-          run.stats.failed += 1;
-          if (run.errors.length < MAX_ERRORS) {
-            run.errors.push({
-              path: item.path,
-              message: err instanceof Error ? err.message : String(err),
-            });
-          }
-        }
-      }
+      run.stats.failed += 1;
+      run.errors.push({ path: "", message: "已阻止：删除策略需要 D1 同步引擎" });
     }
 
     const unfinished = index < ordered.length;
@@ -330,9 +287,6 @@ export function parseJobBody(
   if (sourceStorageId === targetStorageId) {
     throw createError({ status: 400, message: "Source and target storage must differ" });
   }
-  if (targetStorageId === "primary" && mode !== "transfer") {
-    throw createError({ status: 400, message: "Target cannot be primary" });
-  }
   const scheduleKind = String(body.schedule?.kind || existing?.schedule.kind || "manual");
   let schedule: SyncJob["schedule"] = { kind: "manual" };
   if (scheduleKind === "interval") {
@@ -419,7 +373,7 @@ export function parseJobBody(
 
 export async function assertTargetStorage(id: string) {
   const rec = await storageRepository.get(id);
-  if (!rec || rec.id === "primary" || rec.readOnly) {
+  if (!rec || rec.readOnly) {
     throw createError({ status: 400, message: "Target storage not found" });
   }
   if (rec.enabled === false) {

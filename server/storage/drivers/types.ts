@@ -48,6 +48,7 @@ export interface StorageDriver {
     opts: { contentType?: string; size?: number }
   ): Promise<ObjectMeta>;
   delete(path: string): Promise<void>;
+  trashIfVersion?(path: string, etag: string): Promise<boolean>;
   list?(
     prefix: string,
     opts?: { cursor?: string; limit?: number }
