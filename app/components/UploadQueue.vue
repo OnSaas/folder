@@ -28,7 +28,10 @@ const statusIcon = (status: string) =>
   >
     <div class="overflow-hidden rounded-lg border border-default bg-elevated shadow-md">
       <button
-        class="w-full flex items-center gap-2 px-3 py-2 text-sm"
+        type="button"
+        class="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-sm"
+        :aria-expanded="state.open"
+        :aria-label="t('upload.queue')"
         @click="state.open = !state.open"
       >
         <Icon :name="state.open ? 'lucide:chevron-down' : 'lucide:chevron-up'" class="size-4" />

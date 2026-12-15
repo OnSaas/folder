@@ -42,7 +42,7 @@ const onDragStart = (event: DragEvent) => {
         'group w-full min-w-0 overflow-hidden',
         file.deletedAt ? 'opacity-80' : '',
         dir === 'row'
-          ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_auto] sm:px-3'
+          ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3'
           : 'flex h-full flex-col rounded-lg border bg-elevated',
         dir === 'col' && (selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-primary/60'),
         dir === 'row' && (selected ? 'bg-primary/10' : 'hover:bg-muted'),

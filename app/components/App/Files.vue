@@ -134,7 +134,7 @@ watch(filesTick, () => refresh());
     </template>
     <div
       v-if="isList && files.length"
-      class="hidden rounded-t-lg border border-b-0 border-default bg-muted text-xs text-muted sm:grid sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_auto] sm:px-3 sm:py-2"
+      class="hidden rounded-t-lg border border-b-0 border-default bg-muted text-xs text-muted sm:grid sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3 sm:py-2"
     >
       <span>{{ t("sort.name") }}</span>
       <span>{{ t("file.size") }}</span>

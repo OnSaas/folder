@@ -8,7 +8,7 @@ const { dir } = defineProps<{
     :class="[
       'w-full min-w-0',
       dir === 'row'
-        ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_auto] sm:px-3'
+        ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3'
         : 'flex h-full flex-col overflow-hidden rounded-lg border border-default bg-elevated',
     ]"
   >
