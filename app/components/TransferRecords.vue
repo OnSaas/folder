@@ -76,7 +76,7 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
                 </UTooltip>
                 <span class="truncate text-sm font-medium">{{ run.trigger === "immediate" ? t(run.mode === "move" ? "operations.moveAcross" : "operations.copyAcross") : run.name }}</span>
               </div>
-              <p class="truncate text-xs text-muted">{{ run.trigger === "immediate" ? t("operations.immediateFiles", { copied: run.stats.copied, total: run.stats.scanned }) : t("operations.files", { count: run.stats.copied }) }} · {{ formatBytes(run.stats.bytes) }} · {{ formatWhen(run.startedAt) }}</p>
+              <p class="truncate text-xs text-muted max-sm:whitespace-normal max-sm:break-words">{{ run.trigger === "immediate" ? t("operations.immediateFiles", { copied: run.stats.copied, total: run.stats.scanned }) : t("operations.files", { count: run.stats.copied }) }} · {{ formatBytes(run.stats.bytes) }} · {{ formatWhen(run.startedAt) }}</p>
             </div>
             <UDropdownMenu v-if="actions(run).length" :items="actions(run)">
               <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :aria-label="t('operations.actions')" />

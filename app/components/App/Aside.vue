@@ -63,7 +63,7 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
   <div
     id="app-aside"
     :class="[
-      'fixed top-14 bottom-0 left-0 z-[8] flex w-56 flex-col overflow-y-auto border-r border-default bg-muted px-3 py-4 transition-transform duration-150 ease-out',
+      'fixed top-14 bottom-0 left-0 z-[8] flex w-56 flex-col overflow-y-auto border-r border-default bg-muted px-3 py-4 transition-transform duration-150 ease-out max-sm:top-[calc(3.5rem_+_env(safe-area-inset-top))] max-sm:max-w-[calc(100vw-3rem)] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]',
       aside ? 'translate-x-0' : '-translate-x-full',
     ]"
   >

@@ -295,7 +295,7 @@ const saveUsername = async () => {
             {{ section.label }}
           </button>
         </div>
-        <div class="flex gap-1 overflow-x-auto md:hidden">
+        <div class="flex gap-1 overflow-x-auto md:hidden max-sm:flex-wrap max-sm:overflow-x-visible">
           <button
             v-for="section in sections"
             :key="section.key"
@@ -321,11 +321,11 @@ const saveUsername = async () => {
           <h2 class="text-base font-medium">{{ t("settings.sectionGeneral") }}</h2>
           <ul class="divide-y divide-default rounded-md border border-default">
             <li class="flex h-14 items-center justify-between gap-3 px-4">
-              <span class="text-sm">{{ t("settings.language") }}</span>
+              <span class="text-sm max-sm:min-w-0 max-sm:truncate">{{ t("settings.language") }}</span>
               <LanguageSwitcher />
             </li>
             <li class="flex h-14 items-center justify-between gap-3 px-4">
-              <span class="text-sm">{{ t("theme.label") }}</span>
+              <span class="text-sm max-sm:min-w-0 max-sm:truncate">{{ t("theme.label") }}</span>
               <ColorMode />
             </li>
           </ul>

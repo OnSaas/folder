@@ -98,6 +98,50 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+@media (max-width: 639px) {
+  button:not([role="switch"]):not([role="radio"]):not([role="checkbox"]),
+  [role="button"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="option"],
+  [role="tab"] {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  [role="switch"],
+  [role="radio"],
+  [role="checkbox"] {
+    position: relative;
+    overflow: visible;
+  }
+
+  [role="switch"]::after,
+  [role="radio"]::after,
+  [role="checkbox"]::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 2.75rem;
+    height: 2.75rem;
+    transform: translate(-50%, -50%);
+  }
+
+  input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    min-height: 2.75rem;
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

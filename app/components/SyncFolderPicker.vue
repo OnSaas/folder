@@ -137,7 +137,7 @@ onBeforeUnmount(() => request?.abort());
       <p class="text-xs font-medium text-muted">{{ t('operations.folderCount', selected.length) }}</p>
       <ul class="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
         <li v-for="folder in selected" :key="folder" class="max-w-full">
-          <UButton icon="lucide:x" trailing color="neutral" variant="soft" type="button" size="xs" class="max-w-full"
+          <UButton icon="lucide:x" trailing color="neutral" variant="soft" type="button" size="xs" class="max-w-full max-sm:min-h-11 max-sm:min-w-0 max-sm:overflow-hidden"
             :title="folder" :aria-label="t('operations.removeFolder', { path: folder })" @click="toggle(folder)">
             <span class="truncate">/{{ folder }}</span>
           </UButton>

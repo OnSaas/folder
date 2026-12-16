@@ -308,7 +308,7 @@ function status(job: JobRow) {
         </div>
         <div class="min-w-0 text-xs text-muted">
           <p class="truncate">{{ t(modes[job.mode]) }}</p>
-          <p class="truncate" :title="formatWhen(job.lastRunAt)">{{ formatWhen(job.lastRunAt) }}</p>
+          <p class="truncate max-sm:whitespace-normal max-sm:break-words" :title="formatWhen(job.lastRunAt)">{{ formatWhen(job.lastRunAt) }}</p>
         </div>
         <UDropdownMenu :items="actions(job)">
           <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />

@@ -54,7 +54,7 @@ const items = computed(() => [[
         variant="solid"
         icon="lucide:upload"
         :label="t('upload.files')"
-        class="h-9 w-full justify-center sm:h-8 sm:w-auto"
+        class="h-9 w-full justify-center sm:h-8 sm:w-auto max-sm:h-11"
       />
     </UDropdownMenu>
     <input

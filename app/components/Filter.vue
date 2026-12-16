@@ -33,7 +33,7 @@ const hasFilters = computed(() => {
         color="neutral"
         variant="outline"
         square
-        class="h-9 w-9 sm:h-8 sm:w-8"
+        class="h-9 w-9 sm:h-8 sm:w-8 max-sm:h-11 max-sm:w-11"
         :aria-label="$t('filter.open')"
       />
     </UChip>

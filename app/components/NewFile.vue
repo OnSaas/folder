@@ -129,7 +129,7 @@ const onSubmit = async () => {
       color="neutral"
       variant="outline"
       :label="$t('common.new')"
-      class="h-9 w-full justify-center sm:h-8 sm:w-auto"
+      class="h-9 w-full justify-center sm:h-8 sm:w-auto max-sm:h-11"
     />
   </UDropdownMenu>
 </template>
