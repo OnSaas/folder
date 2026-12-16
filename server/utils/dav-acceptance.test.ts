@@ -11,8 +11,10 @@ import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { keys } from "../storage/keys";
 import { setJson } from "../storage/kv";
+import { sha256Hex } from "./password";
+import { davSettings, generateDavCredential } from "./dav-credentials";
 import { listPendingFileEvents } from "./file-events";
-import { handleDav, sha256Hex, DAV_MAX_PUT_BYTES, assertSafeRelPath } from "./webdav";
+import { handleDav, DAV_MAX_PUT_BYTES, assertSafeRelPath } from "./webdav";
 import { cleanPath, getFileType } from "../../shared/utils/helper";
 import {
   allowedExtensions,
@@ -68,6 +70,7 @@ type Opts = {
   headers?: Record<string, string>;
   body?: Uint8Array | string;
   auth?: boolean;
+  credentials?: string;
   ip?: string;
 };
 
@@ -76,7 +79,7 @@ function makeEvent(opts: Opts) {
   if (opts.auth !== false) {
     headers.set(
       "authorization",
-      "Basic " + Buffer.from("ada:password123").toString("base64")
+      "Basic " + Buffer.from(opts.credentials ?? "ada:password123").toString("base64")
     );
   }
   if (opts.ip) headers.set("cf-connecting-ip", opts.ip);
@@ -167,19 +170,70 @@ describe("S1/P1 dual-path WebDAV", () => {
     }
   });
 
-  it("stores reset DAV credentials as a slow hash and accepts them on both mounts", async () => {
-    const original = await userRepository.get("owner");
-    if (!original) throw new Error("Missing test owner");
-    try {
-      const updated = await userRepository.setDavCredentials("owner", "ada", "password123");
-      assert.equal(updated?.davPassword, null);
-      assert.match(updated?.davPasswordHash || "", /^pbkdf2\$sha256\$/);
-      for (const mount of ["/dav", "/webdav"]) {
-        assert.equal((await dav({ method: "PROPFIND", path: mount, headers: { depth: "0" } })).status, 207);
+  it("migrates a legacy SHA-256 password and preserves access under the legacy and system usernames", async () => {
+    for (const path of ["/dav", "/webdav"]) {
+      for (const username of ["ada", "owner"]) {
+        const res = await dav({ method: "PROPFIND", path, credentials: `${username}:password123` });
+        assert.equal(res.status, 207);
       }
-    } finally {
-      await userRepository.update(original);
     }
+    const stored = await userRepository.get("owner");
+    assert.ok(stored);
+    assert.equal(stored.davCredentials?.[0]?.id, "default");
+    assert.equal("davPasswordHash" in stored, false);
+    assert.equal("davPassword" in stored, false);
+  });
+
+  it("migrates a plaintext password into a slow hash without storing plaintext", async () => {
+    const original = await userRepository.get("owner");
+    assert.ok(original);
+    await setJson(keys.user("owner"), { ...original, davCredentials: undefined, davPassword: "old-secret" });
+    try {
+      const res = await dav({ method: "PROPFIND", path: "/webdav", credentials: "ada:old-secret" });
+      assert.equal(res.status, 207);
+      const stored = await userRepository.get("owner");
+      assert.ok(stored);
+      assert.equal("davPassword" in stored, false);
+      assert.match(stored.davCredentials?.[0]?.hash ?? "", /^pbkdf2\$sha256\$/);
+      assert.ok(!JSON.stringify(stored).includes("old-secret"));
+    } finally {
+      await setJson(keys.user("owner"), original);
+    }
+  });
+
+  it("authenticates with either generated password on both mounts and honors disable, enable and delete", async () => {
+    const first = await generateDavCredential("Laptop");
+    const second = await generateDavCredential("Backup");
+    await Promise.all([first, second].map(({ credential }) =>
+      userRepository.changeDavCredentials("owner", (credentials) => [...credentials, credential])
+    ));
+
+    const check = async (password: string, status: number) => {
+      for (const path of ["/dav", "/webdav"]) {
+        const res = await dav({ method: "PROPFIND", path, credentials: `owner:${password}` });
+        assert.equal(res.status, status);
+      }
+    };
+    const stored = await userRepository.get("owner");
+    assert.ok(stored);
+    for (const item of [first, second]) {
+      assert.ok(!JSON.stringify(stored).includes(item.password));
+      assert.ok(!JSON.stringify(davSettings(stored)).includes(item.credential.hash));
+      await check(item.password, 207);
+    }
+
+    for (const enabled of [false, true]) {
+      await userRepository.changeDavCredentials("owner", (credentials) =>
+        credentials.map((credential) => credential.id === first.credential.id ? { ...credential, enabled } : credential)
+      );
+      await check(first.password, enabled ? 207 : 401);
+      await check(second.password, 207);
+    }
+    await userRepository.changeDavCredentials("owner", (credentials) =>
+      credentials.filter((credential) => credential.id !== first.credential.id)
+    );
+    await check(first.password, 401);
+    await check(second.password, 207);
   });
 
   it("serves identical DAV content across both aliases", async () => {

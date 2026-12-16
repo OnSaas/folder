@@ -117,9 +117,11 @@ describe("kv repositories", () => {
   });
 
   it("indexes custom dav username", async () => {
-    await userRepository.setDavCredentials("u1", "ada.dav", "plain-pass");
+    const user = await userRepository.get("u1");
+    assert.ok(user);
+    const legacy = await userRepository.update({ ...user, davUsername: "ada.dav" }, user);
     assert.equal((await userRepository.getByDavUsername("ADA.DAV"))?.id, "u1");
-    await userRepository.setDavCredentials("u1", "ada2", "plain-pass-2");
+    await userRepository.update({ ...legacy, davUsername: "ada2" }, legacy);
     assert.equal(await userRepository.getByDavUsername("ada.dav"), null);
     assert.equal((await userRepository.getByDavUsername("ada2"))?.id, "u1");
   });

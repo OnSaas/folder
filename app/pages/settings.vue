@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { useClipboard } from "@vueuse/core";
+import { useEventListener } from "@vueuse/core";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 
 const sections = computed(() => [
@@ -26,15 +26,25 @@ const select = (key: string) => {
 
 useSeoMeta({ title: t("settings.title") });
 
-const username = ref("");
-const password = ref("");
+const note = ref("");
 const saving = ref(false);
 const error = ref("");
-const copiedUser = ref(false);
-const davOpen = ref(false);
-let userTimer: ReturnType<typeof setTimeout> | undefined;
-const toast = useToast();
-const { copy, isSupported } = useClipboard({ legacy: true });
+const revealedPassword = ref("");
+const revealOpen = computed({
+  get: () => Boolean(revealedPassword.value),
+  set: (open) => {
+    if (!open) revealedPassword.value = "";
+  },
+});
+watch(active, () => { revealedPassword.value = ""; });
+// Let the reveal dialog handle Escape before the layout shortcut consumes it.
+useEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !revealOpen.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  revealOpen.value = false;
+}, { capture: true });
+
 
 const davUrl = computed(() => {
   if (!import.meta.client) return "/dav";
@@ -51,84 +61,45 @@ const rcloneSnippet = computed(
 const windowsHint = computed(() => t("settings.davExampleWindows", { url: davUrl.value }));
 const macHint = computed(() => t("settings.davExampleMac", { url: davUrl.value }));
 
-const { data: dav, refresh } = await useFetch("/api/user/dav");
-watch(
-  dav,
-  (value) => {
-    if (!value) return;
-    username.value = value.username || "";
-    password.value = "";
-  },
-  { immediate: true }
-);
+const { data: dav, error: davLoadError } = await useFetch("/api/user/dav");
+const username = computed(() => dav.value?.username ?? "");
+const dateFormatter = computed(() => new Intl.DateTimeFormat(locale.value, {
+  dateStyle: "medium",
+  timeStyle: "short",
+}));
+const formatDate = (timestamp: number) => dateFormatter.value.format(timestamp);
 
-const davReady = computed(() => Boolean(dav.value?.enabled));
-const davActions = computed(() => [
-  { label: t("settings.editDav"), onSelect: () => { error.value = ""; davOpen.value = true; } },
-]);
-
-const fallbackCopy = (text: string) => {
-  const el = document.createElement("textarea");
-  el.value = text;
-  el.setAttribute("readonly", "");
-  el.style.position = "fixed";
-  el.style.left = "-9999px";
-  document.body.appendChild(el);
-  el.select();
-  const ok = document.execCommand("copy");
-  document.body.removeChild(el);
-  return ok;
-};
-
-const copyValue = async (text: string) => {
-  try {
-    if (isSupported.value) await copy(text);
-    else if (!fallbackCopy(text)) return false;
-  } catch {
-    if (!fallbackCopy(text)) return false;
-  }
-  toast.add({ title: t("settings.copied"), color: "success" });
-  return true;
-};
-
-const copyUsername = async () => {
-  if (!(await copyValue(username.value))) return;
-  copiedUser.value = true;
-  if (userTimer) clearTimeout(userTimer);
-  userTimer = setTimeout(() => {
-    copiedUser.value = false;
-  }, 2000);
-};
-
-onBeforeUnmount(() => {
-  if (userTimer) clearTimeout(userTimer);
-});
-
-const davTouched = ref(false);
-const davIssue = () => {
-  if (!username.value.trim()) return t("settings.davUsernameRequired");
-  if ((!davReady.value || password.value) && password.value.length < 8) return t("settings.davPasswordShort");
-  return "";
-};
-watch([username, password], () => {
-  if (!davTouched.value) return;
-  error.value = davIssue();
-});
-const saveDav = async () => {
-  davTouched.value = true;
-  error.value = davIssue();
-  if (error.value) return;
+const generatePassword = async () => {
+  if (!note.value.trim() || saving.value) return;
   saving.value = true;
+  error.value = "";
   try {
-    await $fetch("/api/user/dav-password", {
+    const { settings, password } = await $fetch("/api/user/dav-password", {
       method: "POST",
-      body: { username: username.value, password: password.value },
+      body: { note: note.value },
     });
-    davOpen.value = false;
-    toast.add({ title: t("common.success"), color: "success" });
-    await refresh();
-  } catch (e: any) {
-    error.value = e?.data?.message || t("errors.generic");
+    dav.value = settings;
+    note.value = "";
+    if (active.value === "dav") revealedPassword.value = password;
+  } catch {
+    error.value = t("errors.generic");
+  } finally {
+    saving.value = false;
+  }
+};
+
+const changePassword = async (id: string, enabled?: boolean) => {
+  if (saving.value) return;
+  if (enabled === undefined && !window.confirm(t("settings.davDeleteConfirm"))) return;
+  saving.value = true;
+  error.value = "";
+  try {
+    dav.value = await $fetch(`/api/user/dav-password/${encodeURIComponent(id)}`, {
+      method: enabled === undefined ? "DELETE" : "PATCH",
+      body: enabled === undefined ? undefined : { enabled },
+    });
+  } catch {
+    error.value = t("errors.generic");
   } finally {
     saving.value = false;
   }
@@ -208,47 +179,61 @@ const saveDav = async () => {
           </div>
           <CopyField :label="t('settings.davPrimary')" :value="davUrl" />
           <CopyField :label="t('settings.davAlias')" :value="webdavUrl" />
-          <ul class="divide-y divide-default rounded-md border border-default">
-            <li class="grid h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:px-4">
-              <div class="flex min-w-0 items-center gap-2">
-                <span
-                  tabindex="0"
-                  role="img"
-                  :aria-label="davReady ? t('settings.statusOk') : t('settings.davNotSet')"
-                  class="size-2 shrink-0 rounded-full"
-                  :class="davReady ? 'bg-success' : 'bg-neutral-400'"
-                />
-                <span class="truncate text-sm font-medium">{{ username || t("settings.davNotSet") }}</span>
-              </div>
-              <UDropdownMenu :items="davActions">
-                <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-              </UDropdownMenu>
-            </li>
-          </ul>
-          <UModal v-model:open="davOpen" :title="t('settings.editDav')">
-            <template #body>
-              <form class="grid gap-3" @submit.prevent="saveDav">
-                <UFormField :label="t('settings.davUsername')" :error="error">
-                  <UInput v-model="username" autocomplete="off" class="w-full" @input="davTouched = true">
-                    <template #trailing>
-                      <UButton
-                        :icon="copiedUser ? 'lucide:check' : 'lucide:copy'"
-                        color="neutral"
-                        variant="ghost"
-                        size="xs"
-                        :aria-label="t('settings.copy')"
-                        @click="copyUsername"
-                      />
-                    </template>
-                  </UInput>
-                </UFormField>
-                <UFormField :label="t('settings.davPassword')" :description="dav?.resetRecommended ? t('settings.davResetRecommended') : undefined">
-                  <UInput v-model="password" type="password" autocomplete="new-password" class="w-full" @input="davTouched = true" />
-                </UFormField>
-                <UButton type="submit" :loading="saving">{{ t("settings.saveDav") }}</UButton>
-              </form>
-            </template>
-          </UModal>
+          <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
+          <template v-if="dav">
+            <CopyField
+              :label="t('settings.davUsername')"
+              :value="username"
+              :hint="dav.legacyUsername ? t('settings.davLegacyUsername', { username: dav.legacyUsername }) : undefined"
+            />
+
+            <h3 class="mt-2 text-sm font-medium">{{ t("settings.davPasswords") }}</h3>
+            <ul v-if="dav.credentials.length" class="divide-y divide-default rounded-md border border-default">
+              <li v-for="credential in dav.credentials" :key="credential.id" class="flex items-center gap-3 p-3">
+                <div class="min-w-0 flex-1">
+                  <p class="text-sm font-medium break-words">{{ credential.note || t("settings.davDefault") }}</p>
+                  <p class="text-xs text-muted">
+                    <time :datetime="new Date(credential.createdAt).toISOString()">{{ formatDate(credential.createdAt) }}</time>
+                  </p>
+                </div>
+                <UBadge :color="credential.enabled ? 'success' : 'neutral'" variant="subtle">
+                  {{ t(credential.enabled ? "settings.davEnabled" : "settings.davDisabled") }}
+                </UBadge>
+                <UDropdownMenu :items="[
+                  {
+                    label: t(credential.enabled ? 'settings.davDisable' : 'settings.davEnable'),
+                    onSelect: () => changePassword(credential.id, !credential.enabled),
+                  },
+                  { label: t('settings.davDelete'), color: 'error', onSelect: () => changePassword(credential.id) },
+                ]">
+                  <UButton
+                    icon="lucide:ellipsis"
+                    color="neutral"
+                    variant="ghost"
+                    :disabled="saving"
+                    :aria-label="t('operations.actions') + ': ' + (credential.note || t('settings.davDefault'))"
+                  />
+                </UDropdownMenu>
+              </li>
+            </ul>
+            <p v-else class="text-sm text-muted">{{ t("settings.davEmpty") }}</p>
+
+            <form class="flex flex-col gap-3 sm:flex-row sm:items-end" @submit.prevent="generatePassword">
+              <UFormField :label="t('settings.davNote')" class="min-w-0 flex-1">
+                <UInput v-model="note" :maxlength="120" required class="w-full" />
+              </UFormField>
+              <UButton type="submit" :loading="saving" :disabled="!note.trim()" class="justify-center">
+                {{ t("settings.davGenerate") }}
+              </UButton>
+            </form>
+            <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
+
+            <UModal v-model:open="revealOpen" :title="t('settings.davGenerated')" :description="t('settings.davRevealHint')">
+              <template #body>
+                <CopyField :label="t('settings.davPassword')" :value="revealedPassword" wrap />
+              </template>
+            </UModal>
+          </template>
         </section>
 
         <section v-if="active === 'storage'">

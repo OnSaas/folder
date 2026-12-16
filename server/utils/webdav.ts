@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { prepareSystemWrite } from "../services/files";
-import { parsePasswordHash, verifyPassword } from "./password";
+import { parsePasswordHash, sha256Hex, timingSafeEqual, verifyPassword } from "./password";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
@@ -87,18 +87,6 @@ export function parseBasicAuth(header?: string | null): { user: string; pass: st
   }
 }
 
-export async function sha256Hex(value: string) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-export function timingSafeEqual(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let out = 0;
-  for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return out === 0;
-}
-
 export function davRelPath(pathname: string, mount?: string) {
   let path = safeDecode(pathname);
   const prefix = mount || mountOf(path);
@@ -171,18 +159,22 @@ ${etag}
 }
 
 export async function resolveDavUser(username: string, password: string) {
-  const user = await userRepository.getByDavUsername(username);
+  const found = await userRepository.getByDavUsername(username);
+  const user = found && await userRepository.migrateDav(found);
   if (!user) return null;
-  if (user.davPassword) {
-    if (!timingSafeEqual(password, user.davPassword)) return null;
-  } else if (user.davPasswordHash && parsePasswordHash(user.davPasswordHash)) {
-    if (!await verifyPassword(password, user.davPasswordHash)) return null;
-  } else if (user.davPasswordHash) {
-    const hash = await sha256Hex(password);
-    if (!timingSafeEqual(hash, user.davPasswordHash)) return null;
-  } else {
-    return null;
+  const credentials = user.davCredentials?.filter((credential) => credential.enabled) ?? [];
+  if (!credentials.length) return null;
+  const hash = await sha256Hex(password);
+  let matched = credentials.some((credential) => timingSafeEqual(hash, credential.hash));
+  if (!matched) {
+    for (const credential of credentials) {
+      if (parsePasswordHash(credential.hash) && await verifyPassword(password, credential.hash)) {
+        matched = true;
+        break;
+      }
+    }
   }
+  if (!matched) return null;
   const bucket = await bucketRepository.getByUser(user.id);
   if (!bucket) return null;
   return { user, bucket };
@@ -323,7 +315,7 @@ export async function handleDav(event: any) {
     }
     throw createError({ status: 401, message: tError(event, "errors.unauthorized") });
   }
-  await clearAuthFailures("dav", ip);
+  if (limited.count > 0) await clearAuthFailures("dav", ip);
 
   const { user, bucket } = session;
   const node = await resolveNode(bucket.name, rel);

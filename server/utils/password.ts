@@ -1,4 +1,4 @@
-function timingSafeEqual(a: string, b: string) {
+export function timingSafeEqual(a: string, b: string) {
   if (a.length !== b.length) return false;
   let out = 0;
   for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -22,7 +22,7 @@ function fromHex(hex: string) {
   return out;
 }
 
-async function sha256Hex(value: string) {
+export async function sha256Hex(value: string) {
   const buf = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(value)
