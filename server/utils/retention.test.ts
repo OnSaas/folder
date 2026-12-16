@@ -1,5 +1,7 @@
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { H3Event } from "h3";
+import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
 import { MemoryDriver, setDriverOverride } from "../storage/drivers";
 import { keys } from "../storage/keys";
@@ -181,10 +183,14 @@ describe("folder retention", () => {
     await configure(1);
     await executeRetention(scope, target);
     await deleteFiles(scope.name, [target.folderId]);
+    assert.equal((await listRetentionRules(scope))[0].unavailableReason, "trashed");
     await restoreFiles(scope.name, [target.folderId]);
     assert.ok(await driver.head(latest.path));
     assert.deepEqual(await trashNames(), ["older.txt"]);
-    assert.equal((await listRetentionRules(scope))[0].available, true);
+    const [rule] = await listRetentionRules(scope);
+    assert.equal(rule.available, true);
+    assert.equal(rule.unavailableReason, undefined);
+    assert.equal(rule.enabled, true);
   });
 
   it("follows parent and child rules through rename and move without rewriting the aggregate", async () => {
@@ -210,7 +216,9 @@ describe("folder retention", () => {
   it("suspends trashed folders and never binds to their replacements", async () => {
     await configure(1);
     await deleteFiles(scope.name, [target.folderId]);
-    assert.equal((await listRetentionRules(scope))[0].available, false);
+    assert.deepEqual(await listRetentionRules(scope), [{
+      ...target, keep: 1, enabled: true, available: false, unavailableReason: "trashed",
+    }]);
     await assert.rejects(executeRetention(scope, target), { key: "unavailable" });
     const replacement = await ensurePath(scope.name, "files/reports", scope.userId);
     assert.notEqual(replacement.id, target.folderId);
@@ -220,6 +228,34 @@ describe("folder retention", () => {
     assert.ok(await driver.head("files/reports/one.txt"));
     await changeRetentionRule(scope, { folderId: target.folderId }, null);
     assert.deepEqual(await listRetentionRules(scope), []);
+  });
+
+  it("lists a trashed rule successfully and deletes it with a Cloudflare DELETE body", async () => {
+    await bucketRepository.create({
+      ...scope, id: "bucket", size: 0, count: 0, createdAt: 1, updatedAt: 1,
+    });
+    await configure(10);
+    await deleteFiles(scope.name, [target.folderId]);
+    Object.assign(globalThis, {
+      defineEventHandler: (handler: unknown) => handler,
+      requireUserSession: async () => ({ user: { id: scope.userId } }),
+      setResponseHeader: () => {},
+      readBody: () => assert.fail("Worker DELETE must use the native request body"),
+    });
+    const { default: list } = await import("../api/retention/index.get");
+    const { default: remove } = await import("../api/retention/index.delete");
+    const request = new Request("https://example.test/api/retention", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folderId: target.folderId }),
+    });
+    assert.deepEqual(await list({ context: {} } as H3Event), [{
+      ...target, keep: 10, enabled: true, available: false, unavailableReason: "trashed",
+    }]);
+    assert.deepEqual(await remove({
+      context: { _platform: { cloudflare: { request } } },
+    } as H3Event), []);
+    assert.ok((await fileRepository.get(target.folderId))?.deletedAt);
   });
 
   it("serializes concurrent upload completions and keeps all trash entries", async () => {
@@ -305,16 +341,26 @@ describe("folder retention", () => {
     assert.ok(await driver.head(nested.path));
     assert.equal((await fileRepository.get("backup"))?.deletedAt, undefined);
 
-    for (const fields of [{ deletedAt: 100 }, { storageId: "mount" }, { userId: "other-owner" }]) {
+    for (const [fields, reason] of [
+      [{ deletedAt: 100 }, "trashed"],
+      [{ storageId: "mount" }, "other"],
+      [{ userId: "other-owner" }, "other"],
+    ] as const) {
       await kv.set(keys.file(folderId), { ...legacyFolder, ...fields });
-      assert.equal((await listRetentionRules(scope))[0].available, false);
+      const [rule] = await listRetentionRules(scope);
+      assert.equal(rule.available, false);
+      assert.equal(rule.unavailableReason, reason);
+      if (reason === "other") assert.equal(rule.path, "");
       await assert.rejects(executeRetention(scope, target), { key: "unavailable" });
     }
 
     await kv.del(keys.file(folderId));
     const replacement = await ensurePath(scope.name, "files/Anywhere-", scope.userId);
     assert.notEqual(replacement.id, folderId);
-    assert.equal((await listRetentionRules(scope))[0].available, false);
+    const [rule] = await listRetentionRules(scope);
+    assert.equal(rule.available, false);
+    assert.equal(rule.unavailableReason, "missing");
+    assert.equal(rule.path, "");
     await assert.rejects(executeRetention(scope, target), { key: "unavailable" });
   });
 

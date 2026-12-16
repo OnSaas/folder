@@ -12,5 +12,6 @@ export type RetentionRule = {
   keep: number;
   enabled: boolean;
   available: boolean;
+  unavailableReason?: "trashed" | "missing" | "other";
   lastRun?: { at: number; count: number; failed: number };
 };

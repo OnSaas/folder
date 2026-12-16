@@ -465,6 +465,8 @@
     "failed": "Failed to move {count} files",
     "bytes": "{size} B",
     "unavailable": "Folder unavailable",
+    "folderInTrash": "Folder is in Trash. Restore it to make this rule available again",
+    "folderMissing": "Folder no longer exists",
     "disabled": "Enable the rule before running it",
     "invalidCount": "Enter a whole number from 1 to 1000",
     "invalidPath": "Invalid folder path",
