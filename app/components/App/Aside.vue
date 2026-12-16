@@ -37,7 +37,6 @@ const groups = computed(() => {
     title: t("navigation.groupSync"),
     items: [
       { label: t("operations.sync"), icon: "lucide:refresh-cw", to: "/sync" },
-      { label: t("operations.transfers"), icon: "lucide:arrow-left-right", to: "/transfers" },
     ] as NavItem[],
   };
   const system = {
