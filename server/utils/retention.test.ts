@@ -233,4 +233,103 @@ describe("folder retention", () => {
     assert.deepEqual(await trashNames(), ["1.txt", "2.txt"]);
     assert.ok(await driver.head("files/reports/3.txt"));
   });
+
+  it("treats a root-direct legacy folder missing fields and path indexes as available", async () => {
+    const folderId = "legacy-flclash";
+    const folder = {
+      id: folderId, name: "FlClash", path: "FlClash", type: "folder",
+      contentType: "folder", size: 0, updatedAt: 100,
+    } as any;
+    await kv.set(keys.file(folderId), folder);
+    const files = ((await kv.get<string[]>(keys.userFiles(scope.userId))) ?? []);
+    await kv.set(keys.userFiles(scope.userId), [...new Set([...files, folderId])]);
+    await kv.set(keys.children(scope.name, "root"), [folderId]);
+    const legacyFile = async (name: string, updatedAt: number) => {
+      const path = `FlClash/${name}`;
+      await driver.put(path, new Uint8Array([1, 2, 3]), { contentType: "text/plain" });
+      await kv.set(keys.file(name), {
+        id: name, name, path, type: "file", contentType: "text/plain",
+        size: 3, createdAt: updatedAt, updatedAt,
+      });
+      const users = ((await kv.get<string[]>(keys.userFiles(scope.userId))) ?? []);
+      if (!users.includes(name)) await kv.set(keys.userFiles(scope.userId), [...users, name]);
+      const kids = ((await kv.get<string[]>(keys.children(scope.name, folderId))) ?? []);
+      if (!kids.includes(name)) await kv.set(keys.children(scope.name, folderId), [...kids, name]);
+    };
+    await legacyFile("old.txt", 10);
+    await legacyFile("mid.txt", 20);
+    await legacyFile("new.txt", 30);
+    target = { folderId, path: "FlClash" };
+    await configure(2);
+    const rules = await listRetentionRules(scope);
+    assert.equal(rules[0].available, true);
+    assert.equal(rules[0].path, "FlClash");
+    assert.deepEqual((await previewRetention(scope, target)).items.map(item => item.name), ["old.txt"]);
+    assert.equal((await executeRetention(scope, target)).count, 1);
+    assert.equal(await driver.head("FlClash/old.txt"), null);
+    assert.deepEqual(await trashNames(), ["old.txt"]);
+    await restoreFiles(scope.name, ["old.txt"]);
+    assert.ok(await driver.head("FlClash/old.txt"));
+    assert.deepEqual(await trashNames(), []);
+  });
+
+  it("uses a same-path legacy folder even when a duplicate sibling owns the path index", async () => {
+    const folder = await ensurePath(scope.name, "files/FlClash", scope.userId);
+    target = { folderId: folder.id, path: "FlClash" };
+    await file("old.txt", 1, folder.id, "files/FlClash");
+    await file("new.txt", 2, folder.id, "files/FlClash");
+    await configure(1);
+    const duplicate = await fileRepository.create({
+      id: "duplicate-flclash", name: "FlClash", path: "files/FlClash",
+      type: "folder", contentType: "folder", size: 0, parentId: "root",
+      bucketName: scope.name, userId: scope.userId, count: 0,
+      createdAt: 100, updatedAt: 100, deletedAt: null,
+    });
+    assert.equal((await fileRepository.getByPath(scope.name, "files/FlClash"))?.id, duplicate.id);
+    const rules = await listRetentionRules(scope);
+    assert.equal(rules[0].available, true);
+    assert.equal(rules[0].path, "FlClash");
+    assert.deepEqual((await previewRetention(scope, target)).items.map(item => item.name), ["old.txt"]);
+    assert.equal((await executeRetention(scope, target)).count, 1);
+    assert.deepEqual(await trashNames(), ["old.txt"]);
+  });
+
+  it("resolves a path-style parent reference and mixed prefix legacy file metadata", async () => {
+    const parent = await ensurePath(scope.name, "files/Legacy", scope.userId);
+    const folderId = "legacy-logs";
+    await kv.set(keys.file(folderId), {
+      id: folderId, name: "Logs", path: "files/Legacy/Logs", type: "folder",
+      contentType: "folder", size: 0, parentId: "files/Legacy",
+      bucketName: scope.name, userId: scope.userId, updatedAt: 100,
+    });
+    await kv.set(keys.path(scope.name, "files/Legacy/Logs"), folderId);
+    const users = ((await kv.get<string[]>(keys.userFiles(scope.userId))) ?? []);
+    await kv.set(keys.userFiles(scope.userId), [...new Set([...users, folderId])]);
+    const legacyFile = async (name: string, updatedAt: number) => {
+      const path = `Legacy/Logs/${name}`;
+      await driver.put(path, new Uint8Array([1, 2, 3]), { contentType: "text/plain" });
+      await kv.set(keys.file(name), {
+        id: name, name, path, type: "file", contentType: "text/plain",
+        size: 3, createdAt: updatedAt, updatedAt,
+      });
+      const all = ((await kv.get<string[]>(keys.userFiles(scope.userId))) ?? []);
+      if (!all.includes(name)) await kv.set(keys.userFiles(scope.userId), [...all, name]);
+      const kids = ((await kv.get<string[]>(keys.children(scope.name, folderId))) ?? []);
+      if (!kids.includes(name)) await kv.set(keys.children(scope.name, folderId), [...kids, name]);
+    };
+    await legacyFile("old.txt", 10);
+    await legacyFile("new.txt", 20);
+    target = { folderId, path: "Legacy/Logs" };
+    await configure(1);
+    const rules = await listRetentionRules(scope);
+    assert.equal(rules[0].available, true);
+    assert.equal(rules[0].path, "Legacy/Logs");
+    assert.equal((await executeRetention(scope, target)).count, 1);
+    assert.ok(await driver.head("Legacy/Logs/new.txt"));
+    assert.equal(await driver.head("Legacy/Logs/old.txt"), null);
+    assert.deepEqual(await trashNames(), ["old.txt"]);
+    assert.ok(parent.id);
+    await restoreFiles(scope.name, ["old.txt"]);
+    assert.ok(await driver.head("Legacy/Logs/old.txt"));
+  });
 });
