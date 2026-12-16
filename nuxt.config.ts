@@ -3,6 +3,13 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: "Folder",
+      link: [
+        { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+        { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32.png", media: "(prefers-color-scheme: light)" },
+        { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32-dark.png", media: "(prefers-color-scheme: dark)" },
+        { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16.png", media: "(prefers-color-scheme: light)" },
+        { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16-dark.png", media: "(prefers-color-scheme: dark)" },
+      ],
     },
   },
   nitro: {
