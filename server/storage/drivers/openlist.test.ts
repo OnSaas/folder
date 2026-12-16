@@ -142,6 +142,52 @@ test("handles OpenList envelope errors and rejects unsafe download locations", a
   await assert.rejects(driver.get("private"), /Could not reach the OpenList download/);
 });
 
+test("list and head include the OpenList S3 error detail from a 500 envelope", async () => {
+  const detail = "S3 Error [Unauthorized]: Unauthorized (status 401)";
+  const driver = new OpenListDriver("test", { endpoint, token: "direct" }, mockFetch(() => error(500, detail)));
+  const expected = { statusCode: 502, message: `OpenList could not complete the request: ${detail}` };
+  await assert.rejects(driver.list(""), expected);
+  await assert.rejects(driver.head("file"), expected);
+});
+
+test("cleans and limits error detail and redacts echoed credentials", async () => {
+  const driver = new OpenListDriver("test", { endpoint, token: "direct", password: "secret" },
+    mockFetch(() => error(403, `Denied\r\n\x00direct\tsecret ${"x".repeat(500)}`)));
+  const expectedDetail = `Denied [redacted] [redacted] ${"x".repeat(500)}`.slice(0, 300);
+  await assert.rejects(driver.put("file", new Uint8Array(), {}), {
+    statusCode: 403,
+    message: `OpenList denied this operation (403). Check the account permissions: ${expectedDetail}`,
+  });
+});
+
+test("keeps the original error text when the upstream detail is missing, blank, or redundant", async () => {
+  const message = "OpenList could not complete the request";
+  for (const detail of [undefined, " \n ", message]) {
+    const driver = new OpenListDriver("test", { endpoint, token: "direct" },
+      mockFetch(() => Response.json({ code: 500, message: detail })));
+    await assert.rejects(driver.list(""), { statusCode: 502, message });
+  }
+});
+
+test("includes login failure detail and keeps the credentials test classification", async () => {
+  const driver = new OpenListDriver("test", { endpoint, username: "user", password: "secret" },
+    mockFetch((req) => route(req) === "public/settings" ? ok() : error(400, "Invalid password")));
+  await assert.rejects(driver.list(""), {
+    statusCode: 401,
+    message: "OpenList credentials are invalid or the token has expired: Invalid password",
+  });
+  assert.deepEqual(await driver.test(), { ok: false, message: "credentials" });
+});
+
+test("preserves the conflict mapping and detail for an OpenList 500 envelope", async () => {
+  const driver = new OpenListDriver("test", { endpoint, token: "direct" },
+    mockFetch(() => error(500, "file already exists")));
+  await assert.rejects(driver.put("file", new Uint8Array(), {}), {
+    statusCode: 409,
+    message: "An OpenList file or directory already exists at the destination: file already exists",
+  });
+});
+
 test("sync source scan resumes through nested directories and leaves mount listing shallow", async () => {
   const driver = new OpenListDriver("source", { endpoint, token: "direct" }, mockFetch(async (req) => {
     const { path } = await req.json();
