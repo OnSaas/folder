@@ -131,7 +131,9 @@
     "changeOrder": "排序"
   },
   "view": {
-    "switch": "视图"
+    "switch": "视图",
+    "list": "列表",
+    "grid": "网格"
   },
   "filter": {
     "entireDrive": "全部文件",
