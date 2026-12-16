@@ -1014,11 +1014,14 @@ function sqliteAdapter(db: import("node:sqlite").DatabaseSync): import("../sync/
   };
 }
 
-async function roundTwoDatabase() {
+async function roundTwoDatabase({ migrateScope = true } = {}) {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql", "0004_sync_run_guard.sql", "0006_sync_source_folders.sql"]) {
+  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql", "0004_sync_run_guard.sql", "0005_autoclean.sql"]) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), "utf8"));
+  }
+  if (migrateScope) {
+    db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
   }
   const adapter = sqliteAdapter(db);
   const runtime = globalThis as { __env__?: Record<string, unknown> };
@@ -1569,11 +1572,15 @@ describe("sync folder selection", () => {
     assert.ok(await dest.head("backup/a/stale.txt"));
   });
 
-  it("after editing scope, conditionally trashes only a scanned subtree's managed targets", async (t) => {
-    const { run, dest, trashCalls, snapshot, primary } = await fixture(t);
+  it("retains excluded snapshots and targets when narrowing and resumes incremental sync when widening", async (t) => {
+    const { run, dest, trashCalls, snapshot, primary, store } = await fixture(t);
     await addFolder("empty");
-    const original = job({ deletePolicy: "trash", mirrorDeletes: true });
-    await run(original);
+    const original = job({ deletePolicy: "trash", mirrorDeletes: true, conflict: "overwrite" });
+    assert.equal((await run(original)).stats.copied, 3);
+    const excluded = await store.getSnapshot(original.id, "outside/keep.txt");
+    const removed = await store.getSnapshot(original.id, "b/keep.txt");
+    assert.ok(excluded);
+    assert.ok(removed);
     const selected = { ...original, ...parseJobBody({ sourceFolders: ["a", "empty"] }, original) };
     for (const [sourcePath, targetPath] of [
       ["a/stale.txt", "backup/a/stale.txt"],
@@ -1591,6 +1598,64 @@ describe("sync folder selection", () => {
     assert.deepEqual(trashCalls, ["backup/a/stale.txt"]);
     assert.equal(await dest.head("backup/a/stale.txt"), null);
     for (const path of ["b/keep.txt", "outside/stale.txt", "outside/old-route.txt", "empty/stale.txt"]) {
+      assert.ok(await dest.head(`backup/${path}`), path);
+    }
+    assert.deepEqual(await store.getSnapshot(original.id, "b/keep.txt"), removed);
+    assert.deepEqual(await store.getSnapshot(original.id, "outside/keep.txt"), excluded);
+
+    const widened = { ...selected, ...parseJobBody({ sourceFolders: ["a", "empty", "outside"] }, selected) };
+    const resumed = await run(widened);
+    assert.equal(resumed.status, "success");
+    assert.equal(resumed.stats.copied, 0);
+    const items = await store.listItems(resumed.id);
+    assert.equal(items.find(item => item.sourcePath === excluded.sourcePath)?.status, "skipped");
+    assert.deepEqual(await store.getSnapshot(original.id, excluded.sourcePath), excluded);
+    assert.ok(await dest.head(excluded.targetPath));
+  });
+
+  it("resumes a pre-migration run and queued scan using its full-disk cursor and transfer items", async (t) => {
+    const { db, store, close } = await roundTwoDatabase({ migrateScope: false });
+    t.after(close);
+    const { dest } = await fixture(t);
+    const runId = "in-flight";
+    const now = Date.now();
+    db.prepare(`INSERT INTO sync_jobs (id, target_storage_id, target_prefix, lock_until, created_at, updated_at)
+      VALUES ('1', 'dest', 'backup', ?, ?, ?)`).run(now + 60_000, now, now);
+    await store.saveRun({
+      schemaVersion: SCHEMA_VERSION, id: runId, jobId: "1", trigger: "manual", mode: "incremental",
+      status: "running", phase: "scan", cursor: "1", startedAt: now, leaseUntil: now + 60_000,
+      stats: { scanned: 1, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 }, errors: [],
+    });
+    await store.upsertItems([{
+      id: "already-scanned", runId, jobId: "1", sourcePath: "a/sub/keep.txt",
+      targetPath: "backup/a/sub/keep.txt", op: "put", status: "pending", size: 1,
+      sourceVersion: "legacy-version", attempts: 0, createdAt: now, updatedAt: now,
+    }]);
+    const queued: SyncQueueMessage[] = [{ type: "scan", runId }];
+    setSyncQueueOverride({ async send(message) { queued.push(message); } });
+
+    db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
+    assert.equal((await store.getJob("1"))?.sourceFolders, undefined);
+    async function deliver(body: SyncQueueMessage | undefined) {
+      assert.ok(body);
+      assert.deepEqual(await handleSyncQueueBatch({
+        queue: "folder-sync",
+        messages: [{ body, ack() {}, retry() {} }],
+      }), { acked: 1, retried: 0 });
+    }
+    await deliver(queued.shift());
+    assert.equal((await store.getRun(runId))?.phase, "transfer");
+    assert.equal((await store.getRun(runId))?.stats.scanned, 3);
+    for (let remaining = 3; remaining > 0; remaining -= SYNC_BATCH_SIZE) {
+      assert.equal(queued[0]?.type, "batch");
+      await deliver(queued.shift());
+    }
+    assert.deepEqual(queued, []);
+    const completed = await store.getRun(runId);
+    assert.equal(completed?.status, "success", JSON.stringify(completed?.errors));
+    assert.equal(completed.stats.copied, 3);
+    assert.equal((await store.getItem("already-scanned"))?.status, "done");
+    for (const path of ["a/sub/keep.txt", "b/keep.txt", "outside/keep.txt"]) {
       assert.ok(await dest.head(`backup/${path}`), path);
     }
   });
