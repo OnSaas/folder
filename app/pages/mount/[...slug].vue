@@ -137,7 +137,7 @@ const onUpload = async (event: Event) => {
         v-if="items.length"
         :class="dir === 'row'
           ? 'flex flex-col divide-y divide-default overflow-hidden rounded-lg border border-default bg-elevated'
-          : 'grid grid-cols-2 items-stretch gap-3 sm:grid-cols-3 xl:grid-cols-5'"
+          : 'grid grid-cols-2 items-stretch gap-3 p-1 sm:grid-cols-3 xl:grid-cols-5'"
       >
         <MountFile
           v-for="item in items"
