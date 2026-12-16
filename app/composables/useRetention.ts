@@ -7,7 +7,23 @@ export function useRetention() {
   const target = useState<{ folderId: string; path: string } | null>("retention-target", () => null);
   const filesTick = useState("files-refresh-tick", () => 0);
 
-  const load = async () => { rules.value = await $fetch("/api/retention"); };
+  const load = async (signal?: AbortSignal) => {
+    if (!signal) {
+      rules.value = await $fetch("/api/retention");
+      return;
+    }
+
+    const previousRules = rules.value;
+    try {
+      // The background read should leave session handling to interactive requests.
+      const response = await fetch("/api/retention", { signal });
+      if (!response.ok) return;
+      const loadedRules: RetentionRule[] = await response.json();
+      if (!signal.aborted && rules.value === previousRules) rules.value = loadedRules;
+    } catch {
+      // Badges can be omitted if the background read fails.
+    }
+  };
   const save = async (target: { folderId: string; path: string }, keep: number, enabled: boolean) => {
     rules.value = await $fetch("/api/retention", { method: "PUT", body: { ...target, keep, enabled } });
   };
