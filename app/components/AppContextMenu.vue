@@ -3,7 +3,7 @@ import theme from "#build/ui/context-menu";
 </script>
 
 <script setup>
-import { computed, toRef } from "vue";
+import { computed } from "vue";
 import { ContextMenuRoot, ContextMenuTrigger } from "reka-ui";
 import { useAppConfig } from "#imports";
 import { omit } from "@nuxt/ui/utils";
@@ -27,7 +27,19 @@ const props = defineProps({
 const emits = defineEmits(["update:open"]);
 const slots = defineSlots();
 const appConfig = useAppConfig();
-const contentProps = toRef(() => props.content);
+const position = useFileMenuPosition();
+const contentProps = computed(() => ({
+  ...position.value,
+  ...props.content,
+}));
+function onTriggerClick(event) {
+  // A long press can synthesize a click on release via pointer capture.
+  if (props.open && (event.pointerType === "touch" || event.pointerType === "pen")) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}
+
 const proxySlots = omit(slots, ["default"]);
 const ui = computed(() => tv({ extend: tv(theme), ...appConfig.ui?.contextMenu || {} })({
   size: props.size
@@ -40,12 +52,18 @@ const ui = computed(() => tv({ extend: tv(theme), ...appConfig.ui?.contextMenu |
     @update:open="emits('update:open', $event)"
   >
     <AppContextMenuState :open="props.open" />
-    <ContextMenuTrigger v-if="!!slots.default" as-child :disabled="disabled" :class="props.class">
+    <ContextMenuTrigger
+      v-if="!!slots.default"
+      as-child
+      :disabled="disabled"
+      :class="props.class"
+      @click.capture="onTriggerClick"
+    >
       <slot />
     </ContextMenuTrigger>
 
     <UContextMenuContent
-      :class="ui.content({ class: [!slots.default && props.class, props.ui?.content] })"
+      :class="ui.content({ class: ['max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width) z-50', !slots.default && props.class, props.ui?.content] })"
       :ui="ui"
       :ui-override="props.ui"
       v-bind="contentProps"

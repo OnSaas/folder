@@ -26,7 +26,7 @@ const hasFilters = computed(() => {
 });
 </script>
 <template>
-  <UPopover arrow v-model:open="open">
+  <UPopover v-model:open="open" arrow modal :ui="{ content: 'pointer-events-auto z-50' }">
     <UChip :show="hasFilters" inset>
       <UButton
         icon="lucide:filter"
@@ -38,11 +38,22 @@ const hasFilters = computed(() => {
       />
     </UChip>
     <template #content>
+      <Teleport to="body">
+        <div
+          v-if="open"
+          data-filter-backdrop
+          aria-hidden="true"
+          class="pointer-events-auto fixed inset-0 z-40"
+          @pointerdown.stop
+          @click.stop="open = false"
+        />
+      </Teleport>
       <div class="flex flex-col gap-4 p-4 w-48">
         <USwitch v-model="filters.drive" :label="$t('filter.entireDrive')" />
         <USelect
-          :placeholder="$t('filter.fileType')"
           v-model="filters.contentType"
+          :placeholder="$t('filter.fileType')"
+          :portal="false"
           :items="fileTypeOptions"
           variant="outline"
         />
