@@ -148,12 +148,12 @@ watch(filesTick, () => refresh());
       v-if="isList && files.length"
       class="hidden rounded-t-lg border border-b-0 border-default bg-muted sm:block"
     >
-      <div class="flex w-max max-w-full items-center gap-3 px-3 py-2 text-xs text-muted">
-        <span class="w-64">{{ t("sort.name") }}</span>
-        <span class="w-24">{{ t("file.size") }}</span>
-        <span class="w-36">{{ t("sort.modified") }}</span>
-        <span class="w-24">{{ t("file.type") }}</span>
-        <span class="sr-only w-11">{{ t("file.more") }}</span>
+      <div class="flex w-full items-center gap-3 px-3 py-2 text-xs text-muted">
+        <span class="min-w-0 flex-1 pl-11">{{ t("sort.name") }}</span>
+        <span class="w-24 shrink-0">{{ t("file.size") }}</span>
+        <span class="w-36 shrink-0">{{ t("sort.modified") }}</span>
+        <span class="w-24 shrink-0">{{ t("file.type") }}</span>
+        <span class="w-8 shrink-0" aria-hidden="true" />
       </div>
     </div>
     <AppView
@@ -173,7 +173,7 @@ watch(filesTick, () => refresh());
           :file="file"
           :retention-rule="retentionByFolder.get(file.id) ?? null"
           :selected="selected.includes(file.id)"
-          @select="onSelect(file, index, $event)"
+          @select="(_id, event) => onSelect(file, index, event)"
           @open="onOpen(file, index)"
           @delete="refresh"
         />
