@@ -13,7 +13,7 @@ const { opened, limit } = usePreview();
 const { selected, toggleSelected, selectRange, resetSelected } = useSelected();
 const { openRename } = useRename();
 const { deleteFiles, deleting, restoring, settingFavorite, purgeFiles, purging, emptyTrash } = useFileActions();
-const view = useCookie<string>("folder_view", { default: () => "grid" });
+const view = useViewMode();
 const filesTick = useState("files-refresh-tick", () => 0);
 const { t } = useI18n();
 const { rules } = useRetention();
@@ -30,7 +30,7 @@ const heading = computed(() => {
   if (inFolder.value) return folder.value?.name || "";
   return t("navigation.home");
 });
-const isList = computed(() => view.value === "list" || view.value === "table");
+const isList = computed(() => view.value === "list");
 const trashBytes = computed(() =>
   files.value.reduce((sum, file) => sum + (Number(file.size) || 0), 0)
 );

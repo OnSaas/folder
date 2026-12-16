@@ -15,8 +15,8 @@ const {
   api,
 } = useMountFiles();
 
-const view = useCookie<string>("folder_view", { default: () => "grid" });
-const dir = computed(() => (view.value === "list" || view.value === "table" ? "row" : "col"));
+const view = useViewMode();
+const dir = computed(() => viewModeDir(view.value));
 const mkdirOpen = ref(false);
 const mkdirName = ref("");
 const busy = ref(false);
@@ -147,11 +147,11 @@ const onUpload = async (event: Event) => {
           <span class="w-8 shrink-0" aria-hidden="true" />
         </div>
       </div>
-      <div
+      <AppView
         v-if="items.length"
-        :class="dir === 'row'
-          ? 'flex flex-col divide-y divide-default overflow-hidden rounded-lg border border-default bg-elevated sm:rounded-t-none sm:border-t-0'
-          : 'grid grid-cols-2 items-stretch gap-3 p-1 sm:grid-cols-3 xl:grid-cols-5'"
+        :name="view"
+        :class="dir === 'row' ? 'sm:rounded-t-none sm:border-t-0' : ''"
+        :loading="false"
       >
         <MountFile
           v-for="item in items"
@@ -166,7 +166,7 @@ const onUpload = async (event: Event) => {
           @select="toggleSelected"
           @changed="refresh"
         />
-      </div>
+      </AppView>
       <EmptyState v-else-if="!loading" icon="lucide:hard-drive" :text="t('empty.noFiles')" />
 
       <UButton v-if="cursor" color="neutral" variant="outline" class="mx-auto max-w-48" @click="loadMore">

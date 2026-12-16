@@ -131,7 +131,9 @@
     "changeOrder": "Sort"
   },
   "view": {
-    "switch": "View"
+    "switch": "View",
+    "list": "List",
+    "grid": "Grid"
   },
   "filter": {
     "entireDrive": "All files",
