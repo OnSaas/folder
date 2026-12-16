@@ -438,6 +438,8 @@
   },
   "retention": {
     "title": "Retention rules",
+    "badge": "Retention rule: keep the latest {count}",
+    "badgeDisabled": "Retention rule disabled: keep the latest {count}",
     "scope": "Applies only to files directly in the current folder",
     "order": "Newest modified or uploaded files stay. File ID breaks ties. Older files go to Trash and can be restored",
     "triggers": "Enabled rules run after web and WebDAV uploads or when you run them. Saving a rule moves no files",

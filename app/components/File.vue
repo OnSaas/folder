@@ -1,14 +1,23 @@
 <script setup lang="ts">
-const { file, dir, selected } = defineProps<{
+import type { RetentionRule } from "~~/shared/utils/retention";
+
+const { file, dir, selected, retentionRule } = defineProps<{
   file: IFile;
   dir: "row" | "col";
   selected: boolean;
+  retentionRule: RetentionRule | null;
 }>();
 const emit = defineEmits(["select", "open", "delete"]);
 const { selected: selectedIds } = useSelected();
 const { start, clear: clearDrag } = useDragDrop();
 const { locale, t } = useI18n();
 const menuOpen = useActiveMenu(useId());
+const retentionLabel = computed(() => {
+  if (file.type !== "folder" || file.deletedAt || !retentionRule) return undefined;
+  return t(retentionRule.enabled ? "retention.badge" : "retention.badgeDisabled", {
+    count: retentionRule.keep,
+  });
+});
 
 const stamp = (value?: string) => {
   if (!value) return "";
@@ -70,12 +79,29 @@ const onDragStart = (event: DragEvent) => {
     >
       <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 items-center gap-2'">
         <div
+          :title="retentionLabel"
           :class="[
             'relative shrink-0 overflow-hidden bg-muted',
             dir === 'row' ? 'size-8 rounded-md' : 'h-16 w-full',
           ]"
         >
           <Thumbnail :file="file" :layout="dir" />
+          <span
+            v-if="retentionLabel"
+            data-retention-badge
+            role="img"
+            :aria-label="retentionLabel"
+            :title="retentionLabel"
+            :class="[
+              'pointer-events-none absolute grid place-items-center rounded-sm ring-1 ring-(--ui-bg)',
+              dir === 'row' ? 'right-0.5 bottom-0.5 size-3.5' : 'right-1 bottom-1 size-4.5',
+              retentionRule?.enabled
+                ? 'bg-(--folder-accent) text-neutral-950'
+                : 'bg-neutral-200 text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200',
+            ]"
+          >
+            <Icon name="lucide:history" :class="dir === 'row' ? 'size-2.5' : 'size-3'" aria-hidden="true" />
+          </span>
         </div>
         <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'min-w-0 flex-1 sm:w-64 sm:flex-none']">
           <button
