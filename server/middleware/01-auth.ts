@@ -1,9 +1,12 @@
 import { tError } from "../utils/i18n";
-import { shouldProtectApi, sessionFingerprintValid } from "../utils/api-guard";
+import { isRetiredPublicPath, shouldProtectApi, sessionFingerprintValid } from "../utils/api-guard";
 import { getAdminPasswordHash, passwordFingerprint } from "../utils/password";
 
 export default defineEventHandler(async (event) => {
   const path = getRequestURL(event).pathname;
+  if (isRetiredPublicPath(path)) {
+    throw createError({ status: 404, message: tError(event, "errors.fileNotFound") });
+  }
   if (!shouldProtectApi(path)) return;
 
   const stored = getAdminPasswordHash();

@@ -96,10 +96,6 @@ const onDragStart = (event: DragEvent) => {
             </span>
           </button>
           <div class="flex shrink-0 items-center">
-            <template v-if="!file.deletedAt">
-              <Icon v-if="file.sharedCount" name="lucide:users" class="size-4 text-muted" />
-              <VisibilityIcon :visibility="file.visibility" />
-            </template>
             <UDropdownMenu
               v-if="dir === 'col'"
               v-model:open="menuOpen"

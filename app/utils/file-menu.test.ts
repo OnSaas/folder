@@ -11,7 +11,6 @@ const handlers: FileMenuHandlers = {
   rename: () => {},
   copy: () => {},
   move: () => {},
-  publish: () => {},
   crossCopy: () => {},
   crossMove: () => {},
   addSync: () => {},

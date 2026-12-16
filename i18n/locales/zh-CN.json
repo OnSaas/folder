@@ -21,7 +21,6 @@
     "settings": "设置",
     "recent": "最近",
     "favorites": "收藏",
-    "published": "已公开",
     "trash": "回收站",
     "groupFiles": "文件",
     "groupStorage": "存储",
@@ -32,7 +31,6 @@
   "pages": {
     "recent": "最近",
     "favorites": "收藏",
-    "published": "已公开",
     "trash": "回收站"
   },
   "header": {
@@ -72,7 +70,6 @@
     "favoriteAdded": "已加入收藏",
     "favoriteRemoved": "已取消收藏",
     "moveTo": "移动",
-    "publish": "发布",
     "moveToTrash": "移到回收站",
     "select": "选中",
     "deselect": "取消选中",
@@ -81,7 +78,6 @@
     "path": "文件路径",
     "size": "文件大小",
     "contentType": "内容类型",
-    "visibility": "可见性",
     "addedOn": "添加时间",
     "modifiedOn": "修改时间",
     "type": "类型"
@@ -115,10 +111,7 @@
   "filter": {
     "entireDrive": "全部文件",
     "open": "筛选",
-    "fileType": "类型",
-    "visibility": "可见性",
-    "public": "公开",
-    "private": "私有"
+    "fileType": "类型"
   },
   "move": {
     "title": "移动 {name} {type}",
@@ -132,14 +125,6 @@
   "copy": {
     "title": "创建副本",
     "action": "副本"
-  },
-  "publish": {
-    "title": "发布 '{name}'",
-    "description": "拿到公开链接的人可以打开",
-    "visibility": "可见性",
-    "domain": "域名",
-    "domainPlaceholder": "输入域名",
-    "websiteHint": "要发布成网站，请设置域名"
   },
   "upload": {
     "drop": "把文件拖到这里",

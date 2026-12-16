@@ -30,7 +30,6 @@ const groups = computed(() => {
       { label: t("navigation.home"), icon: "lucide:home", to: "/" },
       { label: t("navigation.recent"), icon: "lucide:clock", to: "/recent" },
       { label: t("navigation.favorites"), icon: "lucide:star", to: "/favorites" },
-      { label: t("navigation.published"), icon: "lucide:globe", to: "/published" },
     ] as NavItem[],
   };
   const sync = {

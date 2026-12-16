@@ -48,12 +48,10 @@ describe("kv repositories", () => {
       type: "folder",
       size: 0,
       path: "drive-1/Projects",
-      visibility: "private",
       count: 0,
       parentId: "root",
       bucketName: "drive-1",
       userId: "u1",
-      sharedCount: 0,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -65,12 +63,10 @@ describe("kv repositories", () => {
       type: "document",
       size: 10,
       path: "drive-1/Projects/resume.pdf",
-      visibility: "inherit",
       count: 0,
       parentId: folder.id,
       bucketName: "drive-1",
       userId: "u1",
-      sharedCount: 0,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -85,6 +81,25 @@ describe("kv repositories", () => {
     assert.equal(byPath?.id, "file1");
     const root = await getList(keys.userRoot("u1"));
     assert.ok(root.includes("f1"));
+  });
+
+  it("strips retired fields from old records on read and on the next update", async () => {
+    const file = await fileRepository.get("file1");
+    assert.ok(file);
+    const key = keys.file(file.id);
+    const legacy = { ...file, visibility: "public", sharedCount: 2 };
+    await kv.set(key, legacy);
+
+    const normalized = await fileRepository.get(file.id);
+    assert.deepEqual(normalized, file);
+    assert.deepEqual(await kv.get(key), legacy);
+
+    const updated = await fileRepository.update({ ...normalized, size: 20 });
+    assert.equal(updated.size, 20);
+    const persisted = await kv.get<object>(key);
+    assert.ok(persisted);
+    assert.equal(Object.hasOwn(persisted, "visibility"), false);
+    assert.equal(Object.hasOwn(persisted, "sharedCount"), false);
   });
 
   it("soft-delete moves file to trash index", async () => {

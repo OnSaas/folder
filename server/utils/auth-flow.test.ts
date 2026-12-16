@@ -120,9 +120,14 @@ describe("auth middleware", () => {
     stored = await resetAuthState();
   });
 
-  it("leaves public and WebDAV paths untouched", async () => {
+  it("returns 404 for retired file links without a session", async () => {
+    for (const path of ["/public", "/public/", "/public/a.html", "/public/folder/a.html"]) {
+      await assert.rejects(authMiddleware(makeEvent({ path })), { statusCode: 404 });
+    }
+  });
+
+  it("leaves WebDAV paths untouched", async () => {
     process.env.NUXT_ADMIN_PASSWORD_HASH = stored;
-    await authMiddleware(makeEvent({ path: "/public/a.html" }));
     await authMiddleware(makeEvent({ path: "/dav/a" }));
     await authMiddleware(makeEvent({ path: "/webdav/a" }));
   });

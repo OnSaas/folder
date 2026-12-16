@@ -28,7 +28,6 @@ export const useFiles = (endpoint: any = "root") => {
     const endpoints = {
       root: `/api/files/list/${route.params.id || "root"}`,
       favorites: `/api/files/favorites`,
-      published: `/api/files/published`,
       recent: `/api/files/recent`,
       trash: `/api/files/trash`,
     };
