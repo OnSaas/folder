@@ -72,7 +72,7 @@ export async function prepareSystemWrite(write: SystemWrite, assertLease?: () =>
     const saved = await driver.put(backup, source.stream, {
       size: old.meta.size, contentType: old.meta.contentType,
     });
-    if (saved.size !== old.meta.size) throw new Error("旧版本备份大小不匹配");
+    if (saved.size !== old.meta.size) throw new Error("旧版本副本大小不匹配");
     await assertCopiedContent(driver, saved, source.digest());
     const current = await driver.head(path);
     if (!current || !sameVersion(current, old.meta)) throw new Error("目标已变化，需人工处理");

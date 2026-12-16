@@ -27,7 +27,7 @@ function stripSlash(path: string) {
   return path.length > 1 ? path.replace(/\/$/, "") : path;
 }
 
-// Settings is one sidebar destination. In-page hashes (#storage, #backup)
+// Settings is one sidebar destination. In-page hashes (#storage, #sync-defaults)
 // stay on that single item, so do not add a second /settings#… link.
 export function isAsideItemActive(to: string, path: string, hash: string): boolean {
   const [itemPath, itemHash] = to.split("#");

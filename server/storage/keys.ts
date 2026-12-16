@@ -31,5 +31,7 @@ export const keys = {
   fileEventIdem: (key: string) => `idx:events:idem:${key}`,
   syncD1Imported: () => `sync:d1:imported:v1`,
   syncScheduler: () => `sync:scheduler`,
+  // Legacy key. Reads still accept it; writes go to syncDefaults.
   backupDefaults: () => `settings:backup-defaults`,
+  syncDefaults: () => `settings:sync-defaults`,
 };

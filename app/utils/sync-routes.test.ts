@@ -22,6 +22,7 @@ describe("legacy sync routes", () => {
     assert.equal(legacySyncLocation("/sync", ""), null);
     assert.equal(legacySyncLocation("/settings", ""), null);
     assert.equal(legacySyncLocation("/settings", "#backup"), null);
+    assert.equal(legacySyncLocation("/settings", "#sync-defaults"), null);
     assert.equal(legacySyncLocation("/settings", "#general"), null);
     assert.equal(legacySyncLocation("/settings", "#storage"), null);
   });

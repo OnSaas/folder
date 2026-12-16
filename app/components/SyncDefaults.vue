@@ -12,7 +12,7 @@ type Policy = {
 
 const { t } = useI18n();
 const toast = useToast();
-const { data, refresh } = await useFetch<Policy>("/api/user/backup-defaults");
+const { data, refresh } = await useFetch<Policy>("/api/user/sync-defaults");
 const formOpen = ref(false);
 const saving = ref(false);
 const browserTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -51,7 +51,7 @@ function openForm() {
 async function save() {
   saving.value = true;
   try {
-    await $fetch("/api/user/backup-defaults", { method: "PUT", body: editing.value });
+    await $fetch("/api/user/sync-defaults", { method: "PUT", body: editing.value });
     formOpen.value = false;
     toast.add({ title: t("common.success"), color: "success" });
     await refresh();
@@ -68,9 +68,9 @@ async function save() {
     <div class="flex items-center gap-1">
       <h2 class="text-base font-medium">{{ t("settings.sectionSync") }}</h2>
       <UPopover>
-        <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('settings.backupInfo')" />
+        <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('settings.syncDefaultsInfo')" />
         <template #content>
-          <p class="max-w-72 p-3 text-sm">{{ t("settings.backupHelp") }}</p>
+          <p class="max-w-72 p-3 text-sm">{{ t("settings.syncDefaultsHelp") }}</p>
         </template>
       </UPopover>
     </div>
