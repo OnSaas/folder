@@ -113,14 +113,14 @@ export class GDriveDriver implements StorageDriver {
     return json.files?.[0] || null;
   }
 
-  private async resolve(path: string, createFolders = false): Promise<{ parentId: string; file: DriveFile | null; name: string }> {
+  private async resolve(path: string, createFolders = false, fresh = false): Promise<{ parentId: string; file: DriveFile | null; name: string }> {
     const key = joinKey(this.opts.rootPrefix || "", path);
     const parts = key.split("/").filter(Boolean);
     let parentId = this.rootId();
     if (!parts.length) return { parentId, file: { id: parentId, name: "", mimeType: FOLDER }, name: "" };
     for (let i = 0; i < parts.length - 1; i++) {
       const cached = this.idCache.get(parts.slice(0, i + 1).join("/"));
-      if (cached) {
+      if (cached && !fresh) {
         parentId = cached;
         continue;
       }
@@ -200,19 +200,33 @@ export class GDriveDriver implements StorageDriver {
   }
 
   async list(prefix: string) {
-    const { file, parentId, name } = await this.resolve(prefix);
+    const { file } = await this.resolve(prefix);
     const folderId = prefix ? file?.id : this.rootId();
-    if (prefix && !folderId) return { items: [] as ObjectMeta[] };
-    const q = `'${folderId || parentId}' in parents and trashed = false`;
-    const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,size,modifiedTime,md5Checksum)&pageSize=200`;
-    const res = await this.api("GET", url);
+    if (!folderId) return { items: [] as ObjectMeta[] };
+    const { items } = await this.listFolderPage(prefix, folderId);
+    return { items };
+  }
+
+  async listDirectory(prefix: string, opts: { cursor?: string; limit: number }) {
+    const { file } = await this.resolve(prefix, false, true);
+    if (!file?.id || file.mimeType !== FOLDER) driverError(404, "Folder not found");
+    return this.listFolderPage(prefix, file.id, opts);
+  }
+
+  private async listFolderPage(prefix: string, folderId: string, opts?: { cursor?: string; limit: number }) {
+    const q = `'${folderId}' in parents and trashed = false`;
+    const url = new URL("https://www.googleapis.com/drive/v3/files");
+    url.searchParams.set("q", q);
+    url.searchParams.set("fields", "nextPageToken,files(id,name,mimeType,size,modifiedTime,md5Checksum)");
+    url.searchParams.set("pageSize", String(opts?.limit ?? 200));
+    if (opts?.cursor) url.searchParams.set("pageToken", opts.cursor);
+    const res = await this.api("GET", url.toString());
     if (!res.ok) driverError(res.status, await res.text());
-    const json = (await res.json()) as { files?: DriveFile[] };
+    const json = (await res.json()) as { files?: DriveFile[]; nextPageToken?: string };
     const items = (json.files || [])
       .filter((item) => item.mimeType === FOLDER || !String(item.mimeType || "").startsWith("application/vnd.google-apps"))
       .map((item) => fileMeta(item, joinKey(prefix, item.name || "")));
-    void name;
-    return { items };
+    return { items, cursor: json.nextPageToken };
   }
 
   async move(from: string, to: string) {

@@ -43,6 +43,11 @@ async function findExistingBucket(): Promise<BucketRecord | null> {
   throw multipleBucketsError();
 }
 
+export async function findOwnerBucket(): Promise<BucketRecord | null> {
+  const ownerId = await getJson<string>(keys.owner());
+  return (ownerId ? await bucketRepository.getByUser(ownerId) : null) ?? await findExistingBucket();
+}
+
 export async function ensureOwnerAndBucket(): Promise<{
   user: UserRecord;
   bucket: BucketRecord;

@@ -48,6 +48,7 @@ export async function withIdleSyncJob<T>(id: string, update: (job: SyncJob) => P
   const store = getSyncStore();
   if (store) await importLegacyJobs(store);
   const now = Date.now();
+  if (await store?.getActiveRun(id)) throw createError({ status: 409, message: "Wait for the current run to finish" });
   if (store && !await store.tryLockJob(id, now + SYNC_LEASE_MS, now)) {
     if (!await store.getJob(id)) throw createError({ status: 404, message: "Job not found" });
     throw createError({ status: 409, message: "Wait for the current run to finish" });

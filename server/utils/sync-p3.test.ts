@@ -17,7 +17,7 @@ import { setKvOverride, getJson, setJson, delKey } from "../storage/kv";
 import { MemoryDriver } from "../storage/drivers/memory";
 import { OPENLIST_HEAD_FALLBACK_MAX_PAGES } from "../storage/drivers/openlist";
 import type { StorageDriver } from "../storage/drivers/types";
-import { setDriverOverride, clearDriverCache } from "../storage/drivers";
+import { setDriverOverride, clearDriverCache, S3Driver } from "../storage/drivers";
 import { fileRepository } from "../repositories/file";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
@@ -42,6 +42,7 @@ import {
   sourceVersionOf,
   startSyncRun,
 } from "../sync/engine";
+import { listSyncSourceFolders } from "../sync/source-folders";
 import { MemorySyncStore } from "../sync/store";
 import { D1SyncStore } from "../sync/d1";
 import { setSyncStoreOverride } from "../sync/runtime";
@@ -76,7 +77,8 @@ async function addFile(
   id: string,
   path: string,
   bytes: Uint8Array,
-  contentType = "application/octet-stream"
+  contentType = "application/octet-stream",
+  parentId = "root"
 ) {
   await driver.put(path, bytes, { contentType });
   const now = Date.now();
@@ -88,7 +90,7 @@ async function addFile(
     size: bytes.byteLength,
     path,
     count: 0,
-    parentId: "root",
+    parentId,
     bucketName: "files",
     userId: OWNER,
     createdAt: now,
@@ -1015,7 +1017,7 @@ function sqliteAdapter(db: import("node:sqlite").DatabaseSync): import("../sync/
 async function roundTwoDatabase() {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql", "0004_sync_run_guard.sql"]) {
+  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql", "0004_sync_run_guard.sql", "0006_sync_source_folders.sql"]) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), "utf8"));
   }
   const adapter = sqliteAdapter(db);
@@ -1225,6 +1227,7 @@ describe("P3 D1 migrations", () => {
     db.exec(sql);
     db.exec(readFileSync(new URL("../../migrations/0003_file_events.sql", import.meta.url), "utf8"));
     db.exec(readFileSync(new URL("../../migrations/0004_sync_run_guard.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
 
     const adapter = sqliteAdapter(db);
     const kv = new MemoryKv();
@@ -1391,5 +1394,224 @@ describe("P3 queue consumer", () => {
     assert.equal(result.retried, 1);
     assert.deepEqual(retries, ["bad"]);
     assert.deepEqual(acks, []);
+  });
+});
+
+describe("sync folder selection", () => {
+  it("normalizes relative paths and rejects invalid, duplicate, and overlapping folders", () => {
+    const targetStorageId = "dest";
+    const parsed = parseJobBody({ targetStorageId, sourceFolders: ["photos/", "文档/报告"] });
+    assert.deepEqual(parsed.sourceFolders, ["photos", "文档/报告"]);
+    const selected = job({ ...parsed });
+    assert.deepEqual(parseJobBody({ name: "Renamed" }, selected).sourceFolders, selected.sourceFolders);
+    assert.deepEqual(parseJobBody({ sourceFolders: [] }, selected).sourceFolders, []);
+    assert.deepEqual(parseJobBody({ name: "Old job" }, job()).sourceFolders, []);
+    for (const sourceFolders of [
+      null, "docs", [42], ["/etc"], ["C:/docs"], ["\\server\\docs"], ["https://example.com"],
+      [""], ["a//b"], ["a//"], ["a/../b"], ["a/./b"], ["a/%2e%2e"], [".trash/sub"],
+      ["a", "a/"], ["a/b", "a"], Array.from({ length: 51 }, (_, index) => String(index)),
+    ]) {
+      assert.throws(() => parseJobBody({ targetStorageId, sourceFolders }), { statusCode: 400 });
+    }
+    assert.throws(() => parseJobBody({ targetStorageId, sourcePrefix: "photos", sourceFolders: ["other"] }), { statusCode: 400 });
+    assert.throws(() => parseJobBody({ sourceStorageId: "other" }, selected), { statusCode: 400 });
+  });
+
+  async function addFolder(path: string, parentId = "root") {
+    return fileRepository.create({
+      id: path, path: `files/${path}`, parentId,
+      name: path.split("/").pop()!, type: "folder", size: 0, count: 0,
+      contentType: "", userId: OWNER, bucketName: "files", createdAt: 1, updatedAt: 1, deletedAt: null,
+    });
+  }
+
+  async function fixture(t: import("node:test").TestContext) {
+    const kv = new MemoryKv();
+    setKvOverride(kv);
+    await seedOwner();
+    const store = new MemorySyncStore();
+    const primary = new MemoryDriver("primary");
+    const trashCalls: string[] = [];
+    const dest = Object.assign(new MemoryDriver("dest"), {
+      async trashIfVersion(path: string, etag: string) {
+        if ((await dest.head(path))?.etag !== etag) return false;
+        trashCalls.push(path);
+        await dest.delete(path);
+        return true;
+      },
+    });
+    setDriverOverride("primary", primary);
+    setDriverOverride("dest", dest);
+    t.after(() => {
+      clearDriverCache();
+      setKvOverride(null);
+    });
+    const data = new Uint8Array([42]);
+    for (const path of ["a", "b", "outside"]) await addFolder(path);
+    await addFolder("a/sub", "a");
+    await addFile(primary, "a-file", "files/a/sub/keep.txt", data, "text/plain", "a/sub");
+    await addFile(primary, "b-file", "files/b/keep.txt", data, "text/plain", "b");
+    await addFile(primary, "o-file", "files/outside/keep.txt", data, "text/plain", "outside");
+
+    async function run(task: SyncJob) {
+      await store.saveJob(task);
+      const result = await startSyncRun(task.id, "manual", { store, inline: true });
+      assert.ok(!result.skipped);
+      return result.run;
+    }
+    async function snapshot(task: SyncJob, sourcePath: string, targetPath: string) {
+      await dest.put(targetPath, data, {});
+      const target = await dest.head(targetPath);
+      assert.ok(target);
+      await store.saveSnapshot({
+        jobId: task.id, sourcePath, targetPath, version: "historic",
+        targetVersion: sourceVersionOf(target), size: target.size, syncedAt: 1,
+      });
+    }
+    return { kv, store, primary, dest, trashCalls, run, snapshot };
+  }
+
+  it("browses System without KV writes and preserves the same paths for old, single, and multi-folder jobs", async (t) => {
+    const { kv, dest, store, run } = await fixture(t);
+    const before = structuredClone(kv.store);
+    assert.deepEqual((await listSyncSourceFolders("primary", "")).folders, ["a", "b", "outside"]);
+    assert.deepEqual((await listSyncSourceFolders("primary", "a")).folders, ["a/sub"]);
+    assert.deepEqual(kv.store, before);
+
+    const legacy = await run(job({ id: "legacy", targetPrefix: "all" }));
+    assert.equal(legacy.stats.copied, 3);
+    const single = await run(job({ id: "single", sourceFolders: ["a"], targetPrefix: "one" }));
+    assert.equal(single.stats.scanned, 1);
+    assert.deepEqual((await store.listItems(single.id)).map(item => item.targetPath), ["one/a/sub/keep.txt"]);
+    assert.ok(await dest.head("all/a/sub/keep.txt"));
+    assert.deepEqual(await dest.head("one/b/keep.txt"), null);
+
+    const multiple = await run(job({ id: "multi", sourceFolders: ["a", "b"], targetPrefix: "many" }));
+    assert.equal(multiple.stats.copied, 2);
+    assert.deepEqual((await store.listItems(multiple.id)).map(item => item.targetPath), [
+      "many/a/sub/keep.txt", "many/b/keep.txt",
+    ]);
+    assert.deepEqual(await dest.head("many/outside/keep.txt"), null);
+
+    const prefix = await run(job({ id: "prefix", sourcePrefix: "a", sourceFolders: ["a/sub"], targetPrefix: "prefix" }));
+    assert.deepEqual((await store.listItems(prefix.id)).map(item => item.targetPath), ["prefix/sub/keep.txt"]);
+  });
+
+  it("traverses a paginated S3 folder tree without listing or diffing its siblings", async (t) => {
+    const { dest, run } = await fixture(t);
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url);
+      if (url.searchParams.has("list-type")) {
+        const path = url.searchParams.get("prefix") ?? "";
+        const cursor = url.searchParams.get("continuation-token");
+        calls.push(`list:${path}:${cursor ?? ""}`);
+        const folder = (key: string) => `<CommonPrefixes><Prefix>${key}</Prefix></CommonPrefixes>`;
+        const file = (key: string) => `<Contents><Key>${key}</Key><Size>1</Size></Contents>`;
+        const listings: Record<string, string> = {
+          ":": folder("docs/") + folder("other/"),
+          "docs/:": folder("docs/nested/") + "<IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken>",
+          "docs/:next": file("docs/index.txt"),
+          "docs/nested/:": file("docs/nested/inside.txt"),
+        };
+        return new Response(`<ListBucketResult>${listings[`${path}:${cursor ?? ""}`] ?? ""}</ListBucketResult>`);
+      }
+      calls.push(`${req.method}:${url.pathname}`);
+      return new Response(req.method === "HEAD" ? null : "x", { headers: { "content-length": "1" } });
+    };
+    setDriverOverride("fake-s3", new S3Driver("fake-s3", {
+      endpoint: "https://s3.example.test", bucket: "bucket", region: "auto",
+      accessKeyId: "fake", secretAccessKey: "fake",
+    }, fetchImpl));
+    assert.deepEqual((await listSyncSourceFolders("fake-s3", "")).folders, ["docs", "other"]);
+    const first = await listSyncSourceFolders("fake-s3", "docs");
+    assert.deepEqual(first, { folders: ["docs/nested"], cursor: "next" });
+    assert.deepEqual((await listSyncSourceFolders("fake-s3", "docs", first.cursor)).folders, []);
+    calls.length = 0;
+    const runResult = await run(job({ sourceStorageId: "fake-s3", sourceFolders: ["docs"] }));
+    assert.equal(runResult.status, "success", JSON.stringify(runResult.errors));
+    assert.equal(runResult.stats.copied, 2);
+    assert.deepEqual(calls.filter(call => call.startsWith("list:")), [
+      "list:docs/:", "list:docs/nested/:", "list:docs/:next",
+    ]);
+    assert.ok(await dest.head("backup/docs/nested/inside.txt"));
+    assert.ok(calls.every(call => !call.includes("other")));
+  });
+
+  it("fails the whole run when a later folder is missing, before copying or trashing anything", async (t) => {
+    const { run, dest, snapshot, trashCalls, store } = await fixture(t);
+    const task = job({ sourceFolders: ["a", "missing"], deletePolicy: "trash", mirrorDeletes: true });
+    await snapshot(task, "a/stale.txt", "backup/a/stale.txt");
+    await snapshot(task, "missing/stale.txt", "backup/missing/stale.txt");
+    const result = await run(task);
+    assert.equal(result.status, "failed");
+    assert.match(result.errors[0]?.message ?? "", /missing or inaccessible: \/missing/);
+    assert.equal(result.stats.copied, 0);
+    assert.ok((await store.listItems(result.id, "pending")).length > 0);
+    assert.equal(await dest.head("backup/a/sub/keep.txt"), null);
+    assert.deepEqual(trashCalls, []);
+    assert.ok(await dest.head("backup/missing/stale.txt"));
+    assert.ok(await dest.head("backup/a/stale.txt"));
+  });
+
+  it("preserves all targets when an external folder listing fails", async (t) => {
+    const { run, snapshot, trashCalls, dest } = await fixture(t);
+    const source = new MemoryDriver("offline");
+    source.list = async () => { throw new Error("network unavailable"); };
+    setDriverOverride(source.id, source);
+    const task = job({ sourceStorageId: source.id, sourceFolders: ["a"], deletePolicy: "trash", mirrorDeletes: true });
+    await snapshot(task, "a/stale.txt", "backup/a/stale.txt");
+    const result = await run(task);
+    assert.equal(result.status, "failed");
+    assert.match(result.errors[0]?.message ?? "", /\/a: network unavailable/);
+    assert.deepEqual(trashCalls, []);
+    assert.ok(await dest.head("backup/a/stale.txt"));
+  });
+
+  it("after editing scope, conditionally trashes only a scanned subtree's managed targets", async (t) => {
+    const { run, dest, trashCalls, snapshot, primary } = await fixture(t);
+    await addFolder("empty");
+    const original = job({ deletePolicy: "trash", mirrorDeletes: true });
+    await run(original);
+    const selected = { ...original, ...parseJobBody({ sourceFolders: ["a", "empty"] }, original) };
+    for (const [sourcePath, targetPath] of [
+      ["a/stale.txt", "backup/a/stale.txt"],
+      ["a/old-route.txt", "backup/outside/old-route.txt"],
+      ["outside/stale.txt", "backup/outside/stale.txt"],
+      ["empty/stale.txt", "backup/empty/stale.txt"],
+    ]) await snapshot(selected, sourcePath, targetPath);
+    const previous = await fileRepository.get("b-file");
+    assert.ok(previous);
+    await fileRepository.purge(previous);
+    await primary.delete("files/b/keep.txt");
+
+    const result = await run(selected);
+    assert.equal(result.status, "success");
+    assert.deepEqual(trashCalls, ["backup/a/stale.txt"]);
+    assert.equal(await dest.head("backup/a/stale.txt"), null);
+    for (const path of ["b/keep.txt", "outside/stale.txt", "outside/old-route.txt", "empty/stale.txt"]) {
+      assert.ok(await dest.head(`backup/${path}`), path);
+    }
+  });
+
+  it("round-trips an old D1 row and persists edits to and from folder scope", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(readFileSync(new URL("../../migrations/0001_sync.sql", import.meta.url), "utf8"));
+      db.exec("INSERT INTO sync_jobs (id, target_storage_id, created_at, updated_at) VALUES ('old', 'dest', 1, 1)");
+      db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
+      const store = new D1SyncStore(sqliteAdapter(db));
+      const old = await store.getJob("old");
+      assert.ok(old);
+      assert.equal(old.sourceFolders, undefined);
+      await store.saveJob({ ...old, ...parseJobBody({ sourceFolders: ["a/", "b"] }, old) });
+      assert.deepEqual((await store.getJob("old"))?.sourceFolders, ["a", "b"]);
+      await store.saveJob({ ...old, sourceFolders: [] });
+      assert.equal((await store.getJob("old"))?.sourceFolders, undefined);
+    } finally {
+      db.close();
+    }
   });
 });

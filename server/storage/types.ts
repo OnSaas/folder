@@ -92,6 +92,8 @@ export type SyncJob = {
   enabled: boolean;
   sourceStorageId?: string;
   sourcePrefix: string;
+  /** Storage-root-relative folders. Empty or absent uses the existing source path. */
+  sourceFolders?: string[];
   targetStorageId: string;
   targetPrefix: string;
   mode: SyncMode;

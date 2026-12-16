@@ -53,6 +53,11 @@ export interface StorageDriver {
     prefix: string,
     opts?: { cursor?: string; limit?: number }
   ): Promise<{ items: ObjectMeta[]; cursor?: string }>;
+  /** Complete shallow paging for drivers with historical single-page list behavior. */
+  listDirectory?(
+    prefix: string,
+    opts: { cursor?: string; limit: number }
+  ): Promise<{ items: ObjectMeta[]; cursor?: string }>;
   listRecursive?(
     prefix: string,
     opts: { cursor?: string; limit: number }

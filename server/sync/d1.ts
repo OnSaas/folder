@@ -78,6 +78,7 @@ function jobFromRow(row: Record<string, unknown>): SyncJob {
     enabled: bool(row.enabled),
     sourceStorageId: String(row.source_storage_id || "primary"),
     sourcePrefix: String(row.source_prefix || ""),
+    sourceFolders: row.source_folders == null ? undefined : JSON.parse(String(row.source_folders)),
     targetStorageId: String(row.target_storage_id || ""),
     targetPrefix: String(row.target_prefix || ""),
     mode: (String(row.mode || "incremental") as SyncJob["mode"]),
@@ -216,13 +217,14 @@ export class D1SyncStore implements SyncStore {
         schedule_tz, includes, excludes, conflict, delete_policy, mirror_deletes,
         delete_threshold, delete_source, retries, event_trigger, weekly_full_verify,
         next_run_at, last_run_at, last_success_at, paused_reason, failed_paths,
-        created_at, updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        created_at, updated_at, source_folders
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET
         name=excluded.name,
         enabled=excluded.enabled,
         source_storage_id=excluded.source_storage_id,
         source_prefix=excluded.source_prefix,
+        source_folders=excluded.source_folders,
         target_storage_id=excluded.target_storage_id,
         target_prefix=excluded.target_prefix,
         mode=excluded.mode,
@@ -274,7 +276,8 @@ export class D1SyncStore implements SyncStore {
       job.pausedReason ?? null,
       JSON.stringify(job.failedPaths || []),
       job.createdAt,
-      job.updatedAt
+      job.updatedAt,
+      job.sourceFolders?.length ? JSON.stringify(job.sourceFolders) : null
     );
     return job;
   }

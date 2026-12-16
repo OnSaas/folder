@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SyncJob, SyncRun } from "~~/server/storage/types";
+import { isFolderDescendant } from "~~/shared/utils/sync-scope";
 
 const { t } = useI18n();
 const route = useRoute();
@@ -8,6 +9,7 @@ const { data: jobs, refresh } = await useFetch("/api/sync/jobs");
 type JobRow = NonNullable<typeof jobs.value>[number];
 const { data: storages } = await useFetch("/api/storages");
 const formOpen = ref(false);
+const folderScope = ref(false);
 const historyOpen = ref(false);
 const deleteOpen = ref(false);
 const editingId = ref("");
@@ -19,6 +21,7 @@ const defaults = () => ({
   name: "",
   sourceStorageId: "primary",
   sourcePrefix: "",
+  sourceFolders: [] as string[],
   targetStorageId: "",
   targetPrefix: "",
   mode: "incremental",
@@ -54,7 +57,7 @@ async function openForm(job?: SyncJob) {
   if (job) {
     Object.assign(form, {
       name: job.name, sourceStorageId: job.sourceStorageId || "primary",
-      sourcePrefix: job.sourcePrefix, targetStorageId: job.targetStorageId, targetPrefix: job.targetPrefix,
+      sourcePrefix: job.sourcePrefix, sourceFolders: [...(job.sourceFolders ?? [])], targetStorageId: job.targetStorageId, targetPrefix: job.targetPrefix,
       mode: job.mode, deletePolicy: job.deletePolicy, conflict: job.conflict,
       excludes: job.excludes.join(", "), scheduleKind: job.schedule.kind,
     });
@@ -94,6 +97,8 @@ async function openForm(job?: SyncJob) {
     if (typeof route.query.path === "string") form.sourcePrefix = route.query.path;
   }
   editing.value = form;
+  folderScope.value = form.sourceFolders.length > 0;
+  formTouched.value = false;
   formOpen.value = true;
 }
 
@@ -123,9 +128,30 @@ const formError = computed(() => {
   if (!String(editing.value.name || "").trim()) return t("create.nameRequired");
   return "";
 });
+const scopeOptions = computed(() => [
+  { label: t("operations.allFiles"), value: "all" },
+  { label: t("operations.selectedFolders"), value: "folders" },
+]);
+const scopeError = computed(() => {
+  const base = editing.value.sourcePrefix.replace(/^\/+|\/+$/g, "");
+  return base && editing.value.sourceFolders.some(folder => folder !== base && !isFolderDescendant(folder, base))
+    ? t("operations.folderOutsideSource") : "";
+});
+function changeScope(scoped: boolean) {
+  folderScope.value = scoped;
+  if (!scoped) editing.value.sourceFolders = [];
+}
+function updateFolders(folders: string[]) {
+  editing.value.sourceFolders = folders;
+  if (!folders.length) changeScope(false);
+}
+function changeSource() {
+  editing.value.targetStorageId = "";
+  changeScope(false);
+}
 function save() {
   formTouched.value = true;
-  if (formError.value) return;
+  if (formError.value || scopeError.value || (folderScope.value && !editing.value.sourceFolders.length)) return;
   const form = editing.value;
   const schedule = form.scheduleKind === "interval"
     ? { kind: "interval", everyMinutes: Number(form.everyMinutes) }
@@ -210,7 +236,7 @@ function status(job: JobRow) {
     <p v-if="!(jobs || []).length" class="text-sm text-muted">{{ t("operations.noJobs") }}</p>
     <ul v-else class="divide-y divide-default rounded-md border border-default">
       <li v-for="job in jobs || []" :key="job.id"
-        class="grid h-16 grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:px-4">
+        class="grid min-h-16 grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 px-2 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:px-4">
         <div class="min-w-0">
           <div class="flex min-w-0 items-center gap-2">
             <UTooltip :text="status(job)">
@@ -223,6 +249,13 @@ function status(job: JobRow) {
             :title="`${storagePath(job.sourceStorageId || 'primary', job.sourcePrefix)} → ${storagePath(job.targetStorageId, job.targetPrefix)}`">
             {{ storagePath(job.sourceStorageId || "primary", job.sourcePrefix) }} → {{ storagePath(job.targetStorageId, job.targetPrefix) }}
           </p>
+          <details v-if="job.sourceFolders?.length" class="text-xs text-muted">
+            <summary class="cursor-pointer">{{ t('operations.folderCount', job.sourceFolders.length) }}</summary>
+            <ul class="pl-3 [overflow-wrap:anywhere]">
+              <li v-for="folder in job.sourceFolders" :key="folder">/{{ folder }}</li>
+            </ul>
+          </details>
+          <p v-else class="truncate text-xs text-muted">{{ t('operations.allFiles') }}</p>
         </div>
         <div class="min-w-0 text-xs text-muted">
           <p class="truncate">{{ t(modes[job.mode]) }}</p>
@@ -258,16 +291,22 @@ function status(job: JobRow) {
         </ul>
       </template>
     </UModal>
-    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'operations.addSync')">
+    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'operations.addSync')" :ui="{ footer: 'justify-end' }">
       <template #body>
-        <form class="grid gap-3" @submit.prevent="save">
+        <form id="sync-job-form" class="grid gap-3" @submit.prevent="save">
           <UFormField :label="t('operations.name')" :error="formError">
             <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />
           </UFormField>
           <UFormField :label="t('operations.sourcePath')">
             <USelect v-model="editing.sourceStorageId" :items="choices" class="w-full"
-              @update:model-value="editing.targetStorageId = ''" />
+              @update:model-value="changeSource" />
             <UInput v-model="editing.sourcePrefix" placeholder="/" :aria-label="t('operations.sourcePath')" class="mt-1 w-full" />
+          </UFormField>
+          <UFormField :label="t('operations.syncScope')" :error="scopeError">
+            <URadioGroup :model-value="folderScope ? 'folders' : 'all'" :items="scopeOptions" orientation="horizontal"
+              @update:model-value="changeScope($event === 'folders')" />
+            <SyncFolderPicker v-if="folderScope" class="mt-2" :model-value="editing.sourceFolders"
+              :storage-id="editing.sourceStorageId" :source-prefix="editing.sourcePrefix" @update:model-value="updateFolders" />
           </UFormField>
           <UFormField :label="t('operations.targetPath')">
             <USelect v-model="editing.targetStorageId" :items="targets" class="w-full" />
@@ -339,13 +378,14 @@ function status(job: JobRow) {
           <p v-if="editing.deletePolicy === 'mirror'" class="text-sm text-error">
             {{ t("settings.syncMirrorWarn") }}
           </p>
-          <div class="flex justify-end gap-2">
-            <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
-            <UButton type="submit" color="primary" variant="solid" :loading="busy" :disabled="!editing.targetStorageId || editing.targetStorageId === editing.sourceStorageId">
-              {{ t("common.save") }}
-            </UButton>
-          </div>
         </form>
+      </template>
+      <template #footer>
+        <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+        <UButton type="submit" form="sync-job-form" color="primary" variant="solid" :loading="busy"
+          :disabled="!editing.targetStorageId || editing.targetStorageId === editing.sourceStorageId || Boolean(scopeError) || (folderScope && !editing.sourceFolders.length)">
+          {{ t("common.save") }}
+        </UButton>
       </template>
     </UModal>
   </section>

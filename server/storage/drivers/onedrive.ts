@@ -149,16 +149,30 @@ export class OneDriveDriver implements StorageDriver {
   }
 
   async list(prefix: string) {
-    const url = prefix
-      ? `${this.itemPath(prefix)}:/children`
-      : `${this.itemPath("")}/children`;
-    const res = await this.graph("GET", url);
+    const url = prefix ? `${this.itemPath(prefix)}:/children` : `${this.itemPath("")}/children`;
+    const { items } = await this.listFolderPage(prefix, url);
+    return { items };
+  }
+
+  async listDirectory(prefix: string, opts: { cursor?: string; limit: number }) {
+    const suffix = prefix || this.opts.rootPrefix ? ":/children" : "/children";
+    return this.listFolderPage(prefix, `${this.itemPath(prefix)}${suffix}`, opts);
+  }
+
+  private async listFolderPage(prefix: string, endpoint: string, opts?: { cursor?: string; limit: number }) {
+    const url = new URL(endpoint);
+    if (opts?.limit) url.searchParams.set("$top", String(opts.limit));
+    if (opts?.cursor) url.searchParams.set("$skiptoken", opts.cursor);
+    const res = await this.graph("GET", url.toString());
     if (!res.ok) driverError(res.status, await res.text());
-    const json = (await res.json()) as { value?: GraphItem[] };
+    const json = (await res.json()) as { value?: GraphItem[]; "@odata.nextLink"?: string };
     const items = (json.value || []).map((item) =>
       itemMeta(item, joinKey(prefix, item.name || ""))
     );
-    return { items };
+    const next = opts && json["@odata.nextLink"];
+    const cursor = next ? new URL(next).searchParams.get("$skiptoken") : undefined;
+    if (next && !cursor) driverError(502, "Could not continue listing OneDrive");
+    return { items, cursor: cursor || undefined };
   }
 
   async move(from: string, to: string) {

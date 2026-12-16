@@ -17,6 +17,8 @@ import {
   shouldCopy,
 } from "./sync-match";
 import { nudgeAutoclean } from "../autoclean/nudge";
+import { normalizeSyncFolders, scopeError } from "./sync-scope";
+import { listScopedSourcePage } from "../sync/source-folders";
 import { getSyncStore } from "../sync/runtime";
 import { startSyncRun, validateJob } from "../sync/engine";
 
@@ -125,7 +127,26 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
     const sourceObjectPrefix = toObjectPath(bucket.name, job.sourcePrefix);
     const src = getDriver("primary");
     const dst = await getStoredDriver(job.targetStorageId, { writable: true });
-    const files = await listSourceFiles(job.sourcePrefix);
+    const deadline = now + SYNC_BUDGET_MS;
+    let files: Pick<FileRecord, "path" | "name" | "contentType" | "size" | "updatedAt">[];
+    if (job.sourceFolders?.length) {
+      validateJob(job);
+      files = [];
+      let cursor: string | undefined;
+      do {
+        const page = await listScopedSourcePage(job, cursor);
+        files.push(...page.items.map(item => ({
+          ...item,
+          contentType: item.contentType ?? "application/octet-stream",
+          path: toObjectPath(bucket.name, item.path),
+          name: item.path.split("/").pop()!,
+        })));
+        cursor = page.nextCursor;
+        if (cursor && Date.now() >= deadline) throw scopeError("Folder scan exceeded the available time", 503);
+      } while (cursor);
+    } else {
+      files = await listSourceFiles(job.sourcePrefix);
+    }
     const retry = new Set(job.failedPaths);
     const ordered = [
       ...files.filter((file) => retry.has(file.path)),
@@ -133,7 +154,6 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
     ];
     const startIndex = run.cursor ? Number(run.cursor) || 0 : 0;
     const failed: string[] = [];
-    const deadline = now + SYNC_BUDGET_MS;
     let index = startIndex;
     let copiedAny = false;
 
@@ -313,6 +333,14 @@ export function parseJobBody(
     schedule = { kind: "cron", expr, tz: String(body.schedule?.tz || "UTC") };
   }
   const sourcePrefix = sanitizeObjectPath(body.sourcePrefix ?? existing?.sourcePrefix ?? "");
+  const sourceFolders = normalizeSyncFolders(
+    Object.hasOwn(body, "sourceFolders") ? body.sourceFolders : existing?.sourceFolders ?? [],
+    sourcePrefix
+  );
+  if (sourceFolders.length && existing && sourceStorageId !== (existing.sourceStorageId || "primary") &&
+    !Object.hasOwn(body, "sourceFolders")) {
+    throw scopeError("Choose folders again after changing the source storage");
+  }
   const targetPrefix = sanitizeObjectPath(body.targetPrefix ?? existing?.targetPrefix ?? "");
   const excludes = Array.isArray(body.excludes)
     ? body.excludes.map((item: unknown) => String(item)).filter(Boolean)
@@ -347,6 +375,7 @@ export function parseJobBody(
     enabled: Boolean(body.enabled ?? existing?.enabled ?? true),
     sourceStorageId,
     sourcePrefix,
+    sourceFolders,
     targetStorageId,
     targetPrefix,
     mode,

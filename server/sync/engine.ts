@@ -1,3 +1,6 @@
+import { isFolderDescendant } from "../../shared/utils/sync-scope";
+import { normalizeSyncFolders } from "../utils/sync-scope";
+import { checkSyncSourceFolder, listScopedSourcePage } from "./source-folders";
 import { recoverDeadLetterReplays } from "./dead-letters";
 import { recoverFileEventOutbox } from "../utils/file-event-outbox";
 import { D1SyncStore } from "./d1";
@@ -168,6 +171,12 @@ export function validateJob(job: SyncJob) {
   if ([job.sourcePrefix, job.targetPrefix].some(isInternalPath)) {
     throw httpError(400, "不能同步内部路径");
   }
+  if (job.sourceFolders !== undefined) {
+    const folders = normalizeSyncFolders(job.sourceFolders, sanitizeObjectPath(job.sourcePrefix));
+    if (folders.some((folder, index) => folder !== job.sourceFolders?.[index])) {
+      throw httpError(400, "Invalid stored folder selection");
+    }
+  }
   if (job.deletePolicy === "mirror" && !job.mirrorDeletes) {
     throw httpError(400, "Mirror deletion requires mirrorDeletes=true");
   }
@@ -243,6 +252,7 @@ export async function listSourcePage(
   job: SyncJob,
   cursor: string | undefined
 ): Promise<{ items: ObjectMeta[]; nextCursor?: string }> {
+  if (job.sourceFolders?.length) return listScopedSourcePage(job, cursor);
   const sourceStorageId = job.sourceStorageId || "primary";
   if (sourceStorageId === "primary") {
     const { user, bucket } = await ensureOwnerAndBucket();
@@ -501,7 +511,9 @@ export async function scanRunStep(
     targetDriver = await resolveDriver(job.targetStorageId, true);
   } catch (err) {
     const message = errorMessage(err);
-    if (isAuthError(message)) {
+    const cause = job.sourceFolders?.length && err instanceof Error && err.cause ? err.cause : err;
+    const missingFolder = job.sourceFolders?.length && (cause as { statusCode?: number } | null)?.statusCode === 404;
+    if (!missingFolder && isAuthError(errorMessage(cause))) {
       await pauseForAuth(store, job, run, message, now);
       return false;
     }
@@ -520,6 +532,9 @@ export async function scanRunStep(
   const bucketName = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
 
   for (const meta of page.items) {
+    if (job.sourceFolders?.length && !job.sourceFolders.some(folder =>
+      isFolderDescendant(meta.path, folder) && isFolderDescendant(sanitizeObjectPath(meta.path), folder)
+    )) continue;
     const rel = relativePath(meta.path, job.sourcePrefix);
     if (rel === null) {
       pending.skipped += 1;
@@ -573,7 +588,7 @@ export async function scanRunStep(
     items.push(baseItem(itemId, run, job, meta, targetPath, version, "pending", now));
   }
 
-  pending.scanned += page.items.length;
+  pending.scanned += job.sourceFolders?.length ? items.length : page.items.length;
   run.cursor = page.nextCursor;
   await store.upsertItems(items);
   await flushStats();
@@ -791,6 +806,13 @@ export async function processItemBatch(
   return run;
 }
 
+function scopedSnapshotFolder(job: SyncJob, sourcePath: string, targetPath: string) {
+  const folder = job.sourceFolders?.find(path => isFolderDescendant(sourcePath, path));
+  if (!folder || !isFolderDescendant(sanitizeObjectPath(sourcePath), folder)) return;
+  const relative = relativePath(sourcePath, job.sourcePrefix);
+  if (relative && joinPrefix(job.targetPrefix, relative) === targetPath) return folder;
+}
+
 export async function previewMirrorDeletes(jobId: string, store?: SyncStore, runId?: string) {
   const s = store ?? requireSyncStore();
   const job = await s.getJob(jobId);
@@ -806,7 +828,10 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
   let canTrash = false;
   let previewLimited = false;
   if (complete) {
-    const wanted = new Set((await s.listItems(run.id)).map(item => item.targetPath));
+    const items = await s.listItems(run.id);
+    const wanted = new Set(items.map(item => item.targetPath));
+    const scannedFolders = new Set(items.map(item => scopedSnapshotFolder(job, item.sourcePath, item.targetPath)));
+    const verifiedFolders = new Set<string>();
     const dst = await resolveDriver(job.targetStorageId, true);
     canTrash = Boolean(dst.trashIfVersion);
     const bucket = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
@@ -815,12 +840,22 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
       if (wanted.has(snapshot.targetPath) || isInternalPath(snapshot.targetPath) ||
           relativePath(snapshot.targetPath, job.targetPrefix) === null ||
           relativePath(snapshot.sourcePath, job.sourcePrefix) === null) continue;
+      const folder = scopedSnapshotFolder(job, snapshot.sourcePath, snapshot.targetPath);
+      if (job.sourceFolders?.length && (!folder || !scannedFolders.has(folder))) continue;
       const name = snapshot.sourcePath.split("/").pop() || "";
       if (!isIncluded(snapshot.sourcePath, name, job.includes) || isExcluded(snapshot.sourcePath, name, job.excludes)) continue;
       if (job.targetStorageId !== "primary" && checks >= EXTERNAL_PREVIEW_HEAD_LIMIT) {
         previewLimited = true;
         candidates.length = 0;
         break;
+      }
+      if (folder && !verifiedFolders.has(folder)) {
+        try {
+          await checkSyncSourceFolder(source, folder);
+        } catch (error) {
+          return { candidates: [], count: 0, threshold: job.deleteThreshold ?? 100, allowed: false, reason: errorMessage(error) };
+        }
+        verifiedFolders.add(folder);
       }
       checks += 1;
       const target = await dst.head(await driverPathFor(job.targetStorageId, snapshot.targetPath, bucket));
@@ -885,7 +920,8 @@ export async function finalizeRun(
       const bucket = (job.sourceStorageId || "primary") === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
       const candidates = new Set(preview.candidates);
       for (const snapshot of await store.listSnapshots(job.id)) {
-        if (!candidates.has(snapshot.targetPath)) continue;
+        if (!candidates.has(snapshot.targetPath) || (job.sourceFolders?.length &&
+          !scopedSnapshotFolder(job, snapshot.sourcePath, snapshot.targetPath))) continue;
         if (await stopAtCheckpoint(store, run, job)) return run;
         try {
           const sourcePath = await driverPathFor(job.sourceStorageId || "primary", snapshot.sourcePath, bucket);
@@ -946,6 +982,10 @@ function jobMatchesEvent(job: SyncJob, event: { bucketName: string; path: string
   const paths = [eventPathFor(event)];
   if (event.previousPath) paths.push(eventPathFor({ ...event, path: event.previousPath }));
   const prefix = sanitizeObjectPath(job.sourcePrefix);
+  if (job.sourceFolders?.length) {
+    return paths.some(path => job.sourceFolders?.some(folder => path === folder || isFolderDescendant(path, folder)
+      || (path && isFolderDescendant(folder, path))));
+  }
   return paths.some(path => !prefix || path === prefix || path.startsWith(`${prefix}/`));
 }
 
