@@ -212,7 +212,7 @@ function status(item: Row) {
             <span tabindex="0" role="img" :aria-label="status(item)" class="size-2 shrink-0 rounded-full"
               :class="!item.enabled ? 'bg-neutral-400' : item.status === 'ok' ? 'bg-success' : item.status === 'error' ? 'bg-error' : 'bg-neutral-400'" />
           </UTooltip>
-          <span class="truncate text-sm font-medium" :title="item.name">{{ item.name }}</span>
+          <span class="truncate text-sm font-medium" :title="displayName(item.name)">{{ displayName(item.name) }}</span>
         </div>
         <span class="truncate text-xs text-muted">{{ types.find(type => type.value === item.type)?.label || item.type.toUpperCase() }}</span>
         <span class="truncate text-xs text-muted">{{ usage(item) }}</span>

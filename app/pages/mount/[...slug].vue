@@ -99,7 +99,7 @@ const onUpload = async (event: Event) => {
 };
 </script>
 <template>
-  <AppMain :title="storage?.name || mountPath" :parent="parent" :badge="storage?.type">
+  <AppMain :title="displayName(storage?.name || mountPath)" :parent="parent" :badge="storage?.type">
     <template #actions>
       <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
         <div class="flex min-w-0 items-center gap-2">

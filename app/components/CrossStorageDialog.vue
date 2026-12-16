@@ -11,7 +11,7 @@ const toast = useToast();
 const { data: storages } = await useFetch("/api/storages");
 const targets = computed(() => (storages.value || [])
   .filter(item => item.id !== props.source && item.enabled && !item.readOnly)
-  .map(item => ({ label: item.name, value: item.id })));
+  .map(item => ({ label: displayName(item.name), value: item.id })));
 const target = ref("");
 const path = ref("");
 const busy = ref(false);

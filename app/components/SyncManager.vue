@@ -37,7 +37,7 @@ const modes: Record<string, string> = {
 let poll: ReturnType<typeof setInterval>;
 onMounted(() => { poll = setInterval(() => { if (!document.hidden && !busy.value) void refresh(); }, 5000); });
 onBeforeUnmount(() => clearInterval(poll));
-const choices = computed(() => (storages.value || []).map(item => ({ label: item.name, value: item.id })));
+const choices = computed(() => (storages.value || []).map(item => ({ label: displayName(item.name), value: item.id })));
 const targets = computed(() => choices.value.filter(item =>
   item.value !== editing.value.sourceStorageId &&
   storages.value?.some(storage => storage.id === item.value && !storage.readOnly && storage.enabled)

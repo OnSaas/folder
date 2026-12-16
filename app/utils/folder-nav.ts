@@ -1,3 +1,5 @@
+import { displayName } from "./helper";
+
 export type NavTarget = { label: string; to: string };
 
 // Nuxt encoded the optional catch-all `[[...path]]` into a route that never
@@ -38,10 +40,10 @@ export function parentFromMountPath(
   if (!parts.length) return null;
   const parentParts = parts.slice(0, -1);
   if (!parentParts.length) {
-    return { label: rootLabel, to: `/mount/${mountPath}/` };
+    return { label: displayName(rootLabel), to: `/mount/${mountPath}/` };
   }
   return {
-    label: parentParts[parentParts.length - 1],
+    label: displayName(parentParts[parentParts.length - 1]),
     to: `/mount/${mountPath}/${parentParts.join("/")}`,
   };
 }

@@ -54,7 +54,7 @@ const groups = computed(() => {
       key: "storage",
       title: t("navigation.groupStorage"),
       items: mounts.value.map((mount) => ({
-        label: mount.name,
+        label: displayName(mount.name),
         icon: "lucide:hard-drive",
         to: `/mount/${mount.mountPath}/`,
         status: mount.status,
