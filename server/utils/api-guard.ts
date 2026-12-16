@@ -1,5 +1,9 @@
 const PROTECTED_PREFIXES = ["/api/", "/preview/", "/upload/"];
 
+export function isRetiredPublicPath(path: string) {
+  return path === "/public" || path.startsWith("/public/");
+}
+
 export function isOpenApiPath(path: string) {
   return path === "/api/auth/login" || path.startsWith("/api/auth/login/");
 }

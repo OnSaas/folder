@@ -1,4 +1,3 @@
-type FileVisibility = "public" | "private" | "inherit";
 type FileTypes = "image" | "video" | "audio" | "document" | "folder" | "other";
 
 interface IFile {
@@ -10,9 +9,7 @@ interface IFile {
   size?: number;
   dimensions?: string;
   preview?: string;
-  visibility: FileVisibility;
   count?: number;
-  sharedCount?: number;
   bucketName: string;
   isFavorite?: string;
   createdAt: string;

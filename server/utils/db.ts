@@ -36,8 +36,6 @@ function toApiFile(file: FileRecord, extra: Record<string, unknown> = {}) {
     contentType: file.contentType,
     size: file.size,
     preview: toDisplayPreview(file.bucketName, file.preview),
-    visibility: file.visibility,
-    sharedCount: file.sharedCount,
     count: file.count,
     dimensions: file.dimensions,
     bucketName: file.bucketName,
@@ -159,20 +157,6 @@ function applyFileFilters(list: FileRecord[], queryString: QueryString) {
       (file) => file.contentType === queryString["filters[contentType]"]
     );
   }
-  if (queryString["filters[shared]"] === "no") {
-    next = next.filter((file) => file.sharedCount === 0);
-  }
-  if (queryString["filters[shared]"] === "yes") {
-    next = next.filter((file) => file.sharedCount !== 0);
-  }
-  if (
-    queryString["filters[visibility]"] &&
-    ["public", "private"].includes(queryString["filters[visibility]"] as string)
-  ) {
-    next = next.filter(
-      (file) => file.visibility === queryString["filters[visibility]"]
-    );
-  }
   return next;
 }
 
@@ -246,14 +230,12 @@ export const ensurePath = async (
           type: "folder",
           contentType: "folder",
           size: 0,
-          visibility: "inherit",
           preview: null,
           dimensions: null,
           count: 0,
           parentId: current.id,
           bucketName,
           userId,
-          sharedCount: 0,
           createdAt: now,
           updatedAt: now,
           deletedAt: null,
@@ -303,13 +285,11 @@ export const insertUpdateFile = async (
     size: data.size,
     contentType: data.contentType,
     dimensions: data.dimensions,
-    visibility: "inherit",
     preview,
     count: 0,
     userId,
     bucketName,
     parentId: parent.id,
-    sharedCount: 0,
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
@@ -329,22 +309,6 @@ export const getParent = async (bucketName: string, id: string) => {
     }
   }
   return parent;
-};
-
-export const isParentPublic = async (
-  bucketName: string,
-  path: string
-): Promise<boolean> => {
-  const parentPath = path.split("/").slice(0, -1).join("/");
-  if (parentPath) {
-    const parent = await fileRepository.getByPath(bucketName, parentPath);
-    if (parent?.deletedAt) return false;
-    if (parent?.visibility === "public") return true;
-    if (parent?.visibility === "inherit") {
-      return await isParentPublic(bucketName, parentPath);
-    }
-  }
-  return false;
 };
 
 export const searchFiles = async (bucketName: string, query: string) => {
@@ -400,7 +364,6 @@ export const getBreadcrumb = async (bucketName: string, path: string) => {
       ordered.push({
         id: file.id,
         name: file.name,
-        visibility: file.visibility,
       });
     }
   }
@@ -421,19 +384,6 @@ export const getFavorites = async (event: any, bucketName: string, userId: strin
   };
 };
 
-export const getPublished = async (event: any, userId: string) => {
-  const queryString = getQuery(event) as QueryString;
-  const files = (await fileRepository.listByUser(userId)).filter(
-    (file) => file.visibility === "public" && !file.deletedAt
-  );
-  const sorted = sortFiles(files, queryString);
-  const page = paginate(sorted, queryString);
-  return {
-    data: await withFavorite(userId, page.data),
-    nextPage: page.nextPage,
-  };
-};
-
 export const getRecent = async (event: any, userId: string) => {
   const queryString = getQuery(event) as QueryString;
   const files = (await fileRepository.listByUser(userId)).filter(
@@ -445,15 +395,6 @@ export const getRecent = async (event: any, userId: string) => {
     data: await withFavorite(userId, page.data),
     nextPage: page.nextPage,
   };
-};
-
-export const setVisibility = async (bucketName: string, data: IFile) => {
-  const file = await fileRepository.get(data.id);
-  if (file && file.bucketName === bucketName) {
-    await fileRepository.update({ ...file, visibility: data.visibility }, file);
-    return { success: true };
-  }
-  return { success: false };
 };
 
 export const getNestedFolders = async (bucketName: string, userId: string) => {
@@ -481,24 +422,6 @@ export const updateContentType = async (id: string, contentType: string) => {
   const file = await fileRepository.get(id);
   if (!file) return;
   return fileRepository.update({ ...file, contentType }, file);
-};
-
-export const getComputedVisibility = async (bucketName: string, file: any) => {
-  if (file.visibility && file.visibility !== "inherit") return file.visibility;
-  if (file.parentId === "root") return "private";
-  const folderPath = file.path.split("/").slice(0, -1).join("/");
-  const breadcrumb = await getBreadcrumb(bucketName, folderPath);
-  return getVisibility(breadcrumb, file.visibility);
-};
-
-export const transformList = async (bucketName: string, files: any) => {
-  const data = await Promise.all(
-    files.data.map(async (file: any) => ({
-      ...file,
-      visibility: await getComputedVisibility(bucketName, file),
-    }))
-  );
-  return { data, nextPage: files.nextPage };
 };
 
 export const setFolderThumbnail = async (id: string, previewUrl: string) => {
@@ -724,7 +647,6 @@ export const copyFileItem = async (
     createdAt: now,
     updatedAt: now,
     deletedAt: null,
-    sharedCount: 0,
   });
   await updateCount(file.parentId);
   return toApiFile(created);

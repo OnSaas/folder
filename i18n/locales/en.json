@@ -21,7 +21,6 @@
     "settings": "Settings",
     "recent": "Recent",
     "favorites": "Favorites",
-    "published": "Public",
     "trash": "Trash",
     "groupFiles": "Files",
     "groupStorage": "Storage",
@@ -32,7 +31,6 @@
   "pages": {
     "recent": "Recent",
     "favorites": "Favorites",
-    "published": "Public",
     "trash": "Trash"
   },
   "header": {
@@ -72,7 +70,6 @@
     "favoriteAdded": "Added to Favorites",
     "favoriteRemoved": "Removed from Favorites",
     "moveTo": "Move",
-    "publish": "Publish",
     "moveToTrash": "Trash",
     "select": "Select",
     "deselect": "Deselect",
@@ -81,7 +78,6 @@
     "path": "File Path",
     "size": "File Size",
     "contentType": "Content Type",
-    "visibility": "Visibility",
     "addedOn": "Added On",
     "modifiedOn": "Modified On",
     "type": "Type"
@@ -115,10 +111,7 @@
   "filter": {
     "entireDrive": "All files",
     "open": "Filter",
-    "fileType": "Type",
-    "visibility": "Visibility",
-    "public": "Public",
-    "private": "Private"
+    "fileType": "Type"
   },
   "move": {
     "title": "Move {name} {type}",
@@ -132,14 +125,6 @@
   "copy": {
     "title": "Make Copy",
     "action": "Copy"
-  },
-  "publish": {
-    "title": "Publish '{name}'",
-    "description": "Anyone with the public link can open this",
-    "visibility": "Visibility",
-    "domain": "Domain",
-    "domainPlaceholder": "Enter Domain",
-    "websiteHint": "To publish a website, set a domain"
   },
   "upload": {
     "drop": "Drop files here",

@@ -12,7 +12,14 @@ import {
 
 export const fileRepository = {
   async get(id: string): Promise<FileRecord | null> {
-    return getJson<FileRecord>(keys.file(id));
+    const file = await getJson<FileRecord & { visibility?: string; sharedCount?: number }>(
+      keys.file(id)
+    );
+    if (!file) return null;
+    // Drop retired fields on read so normal read-modify-write updates strip them from KV.
+    delete file.visibility;
+    delete file.sharedCount;
+    return file;
   },
 
   async getByPath(bucketName: string, path: string): Promise<FileRecord | null> {

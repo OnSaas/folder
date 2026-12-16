@@ -1,11 +1,9 @@
 <script setup lang="ts">
-const { t } = useI18n();
 const open = ref(false);
 const emit = defineEmits(["update"]);
 const defaultValue = {
   drive: false,
   contentType: "",
-  visibility: "",
 };
 const filters = ref({ ...defaultValue });
 const fileTypeOptions = computed(() => {
@@ -46,15 +44,6 @@ const hasFilters = computed(() => {
           :placeholder="$t('filter.fileType')"
           v-model="filters.contentType"
           :items="fileTypeOptions"
-          variant="outline"
-        />
-        <USelect
-          :placeholder="$t('filter.visibility')"
-          v-model="filters.visibility"
-          :items="[
-            { value: 'public', label: t('filter.public') },
-            { value: 'private', label: t('filter.private') },
-          ]"
           variant="outline"
         />
         <div class="flex flex-row items-center justify-between gap-2">

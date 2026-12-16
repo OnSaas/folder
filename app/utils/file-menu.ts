@@ -17,7 +17,6 @@ export type FileMenuHandlers = {
   rename: () => void;
   copy: () => void;
   move: () => void;
-  publish: () => void;
   crossCopy: () => void;
   crossMove: () => void;
   addSync: () => void;
@@ -123,11 +122,6 @@ export function fileMenuGroups(
         label: t("file.moveTo"),
         icon: "lucide:folder-input",
         onSelect: handlers.move,
-      },
-      {
-        label: t("file.publish"),
-        icon: "lucide:globe",
-        onSelect: handlers.publish,
       },
       { type: "separator" },
       {

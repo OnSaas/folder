@@ -4,7 +4,6 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
   const { t } = useI18n();
   const router = useRouter();
   const { setFavorite, deleteFiles, restoreFiles } = useFileActions();
-  const { openPublish } = usePublish();
   const { openMove } = useMove();
   const { openCopy } = useCopy();
   const { openRename } = useRename();
@@ -26,7 +25,6 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
         rename: () => openRename(current),
         copy: () => openCopy(current),
         move: () => openMove(current),
-        publish: () => openPublish(current),
         crossCopy: () => {
           crossAction.value = "copy";
           crossOpen.value = true;

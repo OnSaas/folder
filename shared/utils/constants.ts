@@ -120,21 +120,3 @@ export const memberRoles = [
     icon: "lucide:ban",
   },
 ];
-
-export const visibilityOptions = [
-  {
-    value: "public",
-    label: "Public",
-    icon: "lucide:earth",
-  },
-  {
-    value: "private",
-    label: "Private",
-    icon: "lucide:lock",
-  },
-  {
-    value: "inherit",
-    label: "Inherit",
-    icon: "lucide:folder",
-  },
-];

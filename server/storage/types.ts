@@ -33,7 +33,6 @@ export type FileRecord = {
   type: string;
   size: number;
   path: string;
-  visibility: string;
   metadata?: unknown;
   preview?: string | null;
   dimensions?: string | null;
@@ -41,21 +40,11 @@ export type FileRecord = {
   parentId: string;
   bucketName: string;
   userId: string;
-  sharedCount: number;
   createdAt: number;
   updatedAt: number;
   deletedAt?: number | null;
   storageId?: string | null;
   trashKey?: string | null;
-};
-
-export type ShareRecord = {
-  schemaVersion: typeof SCHEMA_VERSION;
-  id: string;
-  fileId: string;
-  userId: string;
-  role: string;
-  createdAt: number;
 };
 
 export type StorageStatus = "ok" | "error" | "unknown";

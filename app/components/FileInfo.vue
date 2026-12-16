@@ -37,14 +37,6 @@ defineProps<{
     </div>
     <div>
       <div class="text-xs font-medium text-muted">
-        {{ $t("file.visibility") }}
-      </div>
-      <div class="text-sm break-all text-default">
-        {{ file?.visibility }}
-      </div>
-    </div>
-    <div>
-      <div class="text-xs font-medium text-muted">
         {{ $t("file.addedOn") }}
       </div>
       <div class="text-sm break-all text-default">

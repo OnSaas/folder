@@ -1,6 +1,6 @@
 # Folder
 
-单用户云存储与同步中心，跑在 Cloudflare Workers 上。文件在 R2，元数据和事件在 KV，密码登录。WebDAV 挂在 `/webdav` 和 `/dav`，公开目录可以当静态站。
+单用户云存储与同步中心，跑在 Cloudflare Workers 上。文件在 R2，元数据和事件在 KV，密码登录。WebDAV 挂在 `/webdav` 和 `/dav`。
 
 > 项目仍在开发中，不建议直接用于生产。见 [DISCLAIMER](DISCLAIMER.md)。
 
@@ -12,7 +12,6 @@
 - 预览与下载，支持单段 Range（206 / 416）、`ETag` 与 304；外部存储路径在应用层切段，主存储交给 R2 侧的 serve
 - 搜索、最近、收藏、回收站（软删除，对象移到 `.trash/`）
 - 重命名、移动、复制、批量操作
-- 公开目录：把文件或目录设为 public，通过 `/public/<path>` 匿名访问。目录下有 `index.html` 时自动返回，可当静态站
 
 ### WebDAV
 
@@ -145,7 +144,7 @@ pnpm lint
 - **外部存储凭据**：AES-GCM 256 加密后存 KV，`GET /api/storages` 只回 `hasSecret`，不回密钥。建议单独设 `NUXT_STORAGE_SECRET`
 - **WebDAV 凭据**：独立用户名和密码，Basic 认证。密码按设计明文存 KV（客户端需要原文），只对已登录的所有者可见
 - **DAV 输入校验**：拒绝 `..` 与空字节路径；`Destination` 指向其他主机时返回 502；`PUT` 声明或实际超过 100MB 返回 413
-- **接口保护**：`/api/`、`/preview/`、`/upload/` 全部要求会话，只有 `/api/auth/login` 开放；公开目录只读，且必须是显式标记为 public 的文件或目录
+- **接口保护**：`/api/`、`/preview/`、`/upload/` 全部要求会话，只有 `/api/auth/login` 开放
 - **边界**：无服务端锁、无多用户与权限体系、无双向同步；大文件和长任务受 Workers 限制，同步扫描与文件级传输由队列推进
 
 ## 许可

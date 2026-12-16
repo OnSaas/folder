@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   isOpenApiPath,
+  isRetiredPublicPath,
   shouldProtectApi,
   sessionFingerprintValid,
 } from "./api-guard";
@@ -16,10 +17,15 @@ describe("api guard", () => {
     assert.equal(shouldProtectApi("/api/mounts/b2/list"), true);
     assert.equal(shouldProtectApi("/preview/docs/a.png"), true);
     assert.equal(shouldProtectApi("/upload/root/complete/x/y/z"), true);
-    assert.equal(shouldProtectApi("/public/a.html"), false);
     assert.equal(shouldProtectApi("/dav"), false);
     assert.equal(shouldProtectApi("/dav/a"), false);
     assert.equal(shouldProtectApi("/webdav"), false);
+  });
+
+  it("matches the retired file links without matching unrelated paths", () => {
+    assert.equal(isRetiredPublicPath("/public"), true);
+    assert.equal(isRetiredPublicPath("/public/a.html"), true);
+    assert.equal(isRetiredPublicPath("/publicity"), false);
   });
 
   it("rejects missing or stale session fingerprints", () => {
