@@ -1,0 +1,86 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { normalizeMenuItems } from "./menu-items";
+
+const position = {
+  collisionPadding: { top: 64, right: 8, bottom: 80, left: 8 },
+  prioritizePosition: true,
+  sticky: "always" as const,
+};
+
+describe("normalizeMenuItems", () => {
+  it("injects downward right-aligned content on submenu items", () => {
+    const items = [[
+      {
+        label: "theme",
+        children: [{ label: "light" }, { label: "dark" }],
+      },
+    ]];
+    const result = normalizeMenuItems(items, position) as any;
+    const theme = result[0][0];
+    assert.deepEqual(theme.content, {
+      side: "bottom",
+      align: "end",
+      sideOffset: 4,
+      alignOffset: 0,
+      ...position,
+    });
+    assert.equal(theme.children[0].content, undefined);
+  });
+
+  it("respects explicit item content on submenu items", () => {
+    const custom = { side: "right", align: "start", sideOffset: 12 };
+    const items = [[{ label: "theme", children: [{ label: "light" }], content: custom }]];
+    const result = normalizeMenuItems(items, position) as any;
+    assert.equal(result[0][0].content, custom);
+  });
+
+  it("converts checked items without type to checkbox", () => {
+    const onSelect = () => {};
+    const items = [[{ label: "light", checked: true, onSelect }, { label: "dark", checked: false }]];
+    const result = normalizeMenuItems(items, position) as any;
+    assert.equal(result[0][0].type, "checkbox");
+    assert.equal(result[0][0].checked, true);
+    assert.equal(result[0][0].onSelect, onSelect);
+    assert.equal(result[0][1].type, "checkbox");
+    assert.equal(result[0][1].checked, false);
+  });
+
+  it("keeps an explicit type and ignores non-boolean checked", () => {
+    const items = [[
+      { label: "custom", type: "custom", checked: true },
+      { label: "flag", checked: "yes" },
+    ]];
+    const result = normalizeMenuItems(items, position) as any;
+    assert.equal(result[0][0].type, "custom");
+    assert.equal(result[0][1].type, undefined);
+  });
+
+  it("normalizes nested submenu children recursively", () => {
+    const items = [[
+      {
+        label: "theme",
+        children: [
+          {
+            label: "more",
+            children: [{ label: "nested", checked: true }],
+          },
+        ],
+      },
+    ]];
+    const result = normalizeMenuItems(items, position) as any;
+    const outer = result[0][0];
+    const inner = outer.children[0];
+    assert.equal(outer.content.side, "bottom");
+    assert.equal(inner.content.align, "end");
+    assert.equal(inner.content.collisionPadding.bottom, 80);
+    assert.equal(inner.children[0].type, "checkbox");
+  });
+
+  it("does not mutate the input items", () => {
+    const items = [[{ label: "light", checked: true }]];
+    const snapshot = JSON.parse(JSON.stringify(items));
+    normalizeMenuItems(items, position);
+    assert.deepEqual(items, snapshot);
+  });
+});

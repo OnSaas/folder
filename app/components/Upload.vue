@@ -48,7 +48,7 @@ const items = computed(() => [[
 </script>
 <template>
   <div class="w-full sm:w-auto">
-    <UDropdownMenu :items="items" :content="{ align: 'end' }">
+    <AppDropdownMenu :items="items">
       <UButton
         color="primary"
         variant="solid"
@@ -56,7 +56,7 @@ const items = computed(() => [[
         :label="t('upload.files')"
         class="h-9 w-full justify-center sm:h-8 sm:w-auto"
       />
-    </UDropdownMenu>
+    </AppDropdownMenu>
     <input
       ref="fileInput"
       type="file"

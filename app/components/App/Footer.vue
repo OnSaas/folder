@@ -23,7 +23,6 @@ const menuOpen = useActiveMenu(useId());
 watch([deleting, restoring, purging], (flags) => {
   if (flags.every((flag) => !flag)) resetSelected();
 });
-const menuPosition = useFileMenuPosition();
 </script>
 <template>
   <footer
@@ -65,7 +64,7 @@ const menuPosition = useFileMenuPosition();
         class="shrink-0"
         @click="openCopy(selectedFiles[0])"
       />
-      <UDropdownMenu v-if="menuSource" v-model:open="menuOpen" :items="menuItems" :content="menuPosition" :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }">
+      <AppDropdownMenu v-if="menuSource" v-model:open="menuOpen" :items="menuItems">
         <UButton
           icon="lucide:ellipsis"
           size="sm"
@@ -74,7 +73,7 @@ const menuPosition = useFileMenuPosition();
           class="min-h-11 min-w-11 shrink-0 sm:min-h-8 sm:min-w-8"
           :aria-label="t('file.more')"
         />
-      </UDropdownMenu>
+      </AppDropdownMenu>
       <UButton
         v-if="onTrash"
         :loading="restoring"

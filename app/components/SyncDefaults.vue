@@ -11,7 +11,6 @@ type Policy = {
 };
 
 const { t } = useI18n();
-const menuPosition = useFileMenuPosition();
 const toast = useToast();
 const { data, refresh } = await useFetch<Policy>("/api/user/sync-defaults");
 const formOpen = ref(false);
@@ -79,13 +78,11 @@ async function save() {
           </div>
           <p class="truncate text-xs text-muted" :title="data?.scheduleKind === 'cron' ? data.cronExpr : summary">{{ summary }}</p>
         </div>
-        <UDropdownMenu
+        <AppDropdownMenu
           :items="[{ label: t('operations.edit'), onSelect: openForm }]"
-          :content="{ ...menuPosition, align: 'end' }"
-          :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
         >
           <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-        </UDropdownMenu>
+        </AppDropdownMenu>
       </li>
     </ul>
 

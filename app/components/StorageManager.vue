@@ -214,7 +214,6 @@ function status(item: Row) {
   const key = item.status === "ok" ? "Ok" : item.status === "error" ? "Error" : "Unknown";
   return t(`settings.status${key}`);
 }
-const menuPosition = useFileMenuPosition();
 </script>
 
 <template>
@@ -237,13 +236,11 @@ const menuPosition = useFileMenuPosition();
             :tone="!item.enabled ? 'off' : item.status === 'ok' ? 'ok' : item.status === 'error' ? 'error' : 'off'"
           />
           <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="displayName(item.name)">{{ displayName(item.name) }}</span>
-          <UDropdownMenu
+          <AppDropdownMenu
             :items="actions(item)"
-            :content="{ ...menuPosition, align: 'end' }"
-            :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
           >
             <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-          </UDropdownMenu>
+          </AppDropdownMenu>
         </div>
         <div class="mt-2 flex items-center gap-2">
           <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" role="presentation">

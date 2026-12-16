@@ -118,8 +118,9 @@ const onSubmit = async () => {
       </div>
     </template>
   </UModal>
-  <UDropdownMenu
+  <AppDropdownMenu
     :items="items"
+    :content="{ align: 'start' }"
     :ui="{
       content: 'w-48',
     }"
@@ -131,5 +132,5 @@ const onSubmit = async () => {
       :label="$t('common.new')"
       class="h-9 w-full justify-center sm:h-8 sm:w-auto"
     />
-  </UDropdownMenu>
+  </AppDropdownMenu>
 </template>

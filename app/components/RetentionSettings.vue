@@ -55,7 +55,6 @@ function ruleLabel(rule: RetentionRule) {
   return t(rule.enabled ? "retention.enabled" : "operations.disabled");
 }
 
-const menuPosition = useFileMenuPosition();
 </script>
 
 <template>
@@ -85,13 +84,11 @@ const menuPosition = useFileMenuPosition();
           :disabled="busy || !rule.available"
           @update:model-value="act(rule, 'toggle')"
         />
-        <UDropdownMenu
+        <AppDropdownMenu
           :items="rowActions(rule)"
-          :content="{ ...menuPosition, align: 'end' }"
-          :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
         >
           <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-        </UDropdownMenu>
+        </AppDropdownMenu>
       </li>
     </ul>
     <RetentionResults v-if="feedback" :result="feedback.result" :executed="feedback.executed" />

@@ -49,9 +49,9 @@ const groups = computed(() => [
 </script>
 
 <template>
-  <UPopover
+  <AppPopover
     v-model:open="open"
-    :content="{ side: 'bottom', align: 'center' }"
+    :content="{ align: 'center' }"
     :ui="{
       content: 'w-[min(36rem,calc(100vw-2rem))] max-w-full',
     }"
@@ -77,5 +77,5 @@ const groups = computed(() => [
         class="flex-1"
       />
     </template>
-  </UPopover>
+  </AppPopover>
 </template>

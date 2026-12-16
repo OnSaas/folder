@@ -1,6 +1,5 @@
 <script setup lang="ts">
 const { t, locale } = useI18n();
-const menuPosition = useFileMenuPosition();
 const toast = useToast();
 const { data: runs, refresh: refreshRuns, error: runError } = await useFetch("/api/transfers");
 const { data: activity, refresh: refreshActivity, error: activityError } = await useFetch("/api/transfers/activity");
@@ -97,14 +96,12 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
             >{{ run.stats.copied }}</UBadge>
             <UBadge size="sm" color="neutral" variant="subtle">{{ formatBytes(run.stats.bytes) }}</UBadge>
             <UBadge v-if="active(run.status) && run.stopRequested" size="sm" color="warning" variant="subtle">{{ t("operations.stopPending") }}</UBadge>
-            <UDropdownMenu
+            <AppDropdownMenu
               v-if="actions(run).length"
               :items="actions(run)"
-              :content="{ ...menuPosition, align: 'end' }"
-              :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
             >
               <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :aria-label="t('operations.actions')" />
-            </UDropdownMenu>
+            </AppDropdownMenu>
           </div>
           <div v-if="active(run.status)" class="mt-1 flex items-center gap-2 pl-4">
             <UProgress :model-value="progressValue(run)" size="xs" class="min-w-0 flex-1" :aria-label="t('operations.status.running')" />
