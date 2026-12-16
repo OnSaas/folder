@@ -19,7 +19,7 @@ const open = computed({
         <UButton color="neutral" variant="ghost" data-confirm-cancel @click="answer(false)">
           {{ pending?.cancelLabel }}
         </UButton>
-        <UButton color="error" data-confirm-ok @click="answer(true)">
+        <UButton color="error" variant="solid" data-confirm-ok @click="answer(true)">
           {{ pending?.confirmLabel }}
         </UButton>
       </div>

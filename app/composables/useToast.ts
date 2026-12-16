@@ -1,3 +1,5 @@
+import { TOAST_DURATION_MS } from "../utils/toast";
+
 export type ToastColor = "primary" | "secondary" | "success" | "info" | "warning" | "error" | "neutral";
 
 export type AppToast = {
@@ -36,7 +38,7 @@ export const useToast = () => {
   const add = (input: ToastInput = {}) => {
     const color = input.color ?? "primary";
     const title = input.title ?? "";
-    const duration = input.duration ?? 3000;
+    const duration = TOAST_DURATION_MS;
     const current = toasts.value[0];
     const merged =
       current &&

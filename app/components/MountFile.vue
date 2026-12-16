@@ -52,68 +52,68 @@ const crossItems = computed(() => [
     onSelect: () => navigateTo({ path: "/sync", query: { create: "1", source: mountStorage.value?.id || "", path: props.item.path } }),
   },
 ]);
-const menuItems = computed(() => [
-  crossItems.value,
-  [
-    {
-      label: props.selected ? t("file.deselect") : t("file.select"),
-      icon: props.selected ? "lucide:square-check" : "lucide:square",
-      onSelect: () => emit("select", props.item),
-    },
-    {
-      label: t("file.open"),
-      icon: "lucide:eye",
-      disabled: props.item.type === "folder",
-      onSelect: () => window.open(downloadUrl(), "_blank"),
-    },
-    {
-      label: t("file.download"),
-      icon: "lucide:download",
-      disabled: props.item.type === "folder",
-      onSelect: () => window.open(downloadUrl(true), "_blank"),
-    },
-  ],
-  [
-    {
-      label: t("mount.rename"),
-      icon: "lucide:pencil",
-      disabled: props.readonly,
-      onSelect: () => {
-        newName.value = props.item.name;
-        renameOpen.value = true;
+const menuItems = computed(() => {
+  const folder = props.item.type === "folder";
+  return [
+    [
+      {
+        label: t("file.open"),
+        icon: "lucide:eye",
+        disabled: folder,
+        onSelect: () => window.open(downloadUrl(), "_blank"),
       },
-    },
-    {
-      label: t("mount.move"),
-      icon: "lucide:folder-input",
-      disabled: props.readonly,
-      onSelect: () => {
-        targetPath.value = props.item.path;
-        moveOpen.value = true;
+      {
+        label: t("file.download"),
+        icon: "lucide:download",
+        disabled: folder,
+        onSelect: () => window.open(downloadUrl(true), "_blank"),
       },
-    },
-    {
-      label: t("mount.copy"),
-      icon: "lucide:copy",
-      onSelect: () => {
-        targetPath.value = props.item.path;
-        copyOpen.value = true;
+    ],
+    [
+      {
+        label: props.selected ? t("file.deselect") : t("file.select"),
+        icon: props.selected ? "lucide:square-check" : "lucide:square",
+        onSelect: () => emit("select", props.item),
       },
-    },
-  ],
-  [
-    {
-      type: "separator",
-    },
-    {
-      label: t("common.delete"),
-      icon: "lucide:trash",
-      color: "error",
-      disabled: props.readonly,
-      onSelect: remove,
-    },
-  ],
-]);
+      {
+        label: t("mount.rename"),
+        icon: "lucide:pencil",
+        disabled: props.readonly,
+        onSelect: () => {
+          newName.value = props.item.name;
+          renameOpen.value = true;
+        },
+      },
+      {
+        label: t("mount.move"),
+        icon: "lucide:folder-input",
+        disabled: props.readonly,
+        onSelect: () => {
+          targetPath.value = props.item.path;
+          moveOpen.value = true;
+        },
+      },
+      {
+        label: t("mount.copy"),
+        icon: "lucide:copy",
+        onSelect: () => {
+          targetPath.value = props.item.path;
+          copyOpen.value = true;
+        },
+      },
+    ],
+    crossItems.value,
+    [
+      {
+        label: t("common.delete"),
+        icon: "lucide:trash",
+        color: "error",
+        disabled: props.readonly,
+        onSelect: remove,
+      },
+    ],
+  ];
+});
 
 function onCardClick() {
   if (props.multiSelect) emit("select", props.item);

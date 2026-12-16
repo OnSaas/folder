@@ -310,7 +310,7 @@ const saveUsername = async () => {
                   <UButton type="button" variant="outline" :disabled="!usernameDraft.trim()" @click="copyText(usernameDraft.trim())">
                     {{ t("settings.copy") }}
                   </UButton>
-                  <UButton type="submit" color="primary" :disabled="saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
+                  <UButton type="submit" color="primary" variant="solid" :disabled="saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
                     {{ t("settings.saveDav") }}
                   </UButton>
                 </div>
@@ -336,7 +336,7 @@ const saveUsername = async () => {
                   </UFormField>
                   <p class="text-xs text-muted">{{ t("settings.davKeepPassword") }}</p>
                   <div class="flex flex-wrap gap-2">
-                    <UButton type="submit" color="primary" size="sm" :disabled="saving || !editNote.trim()">
+                    <UButton type="submit" color="primary" variant="solid" size="sm" :disabled="saving || !editNote.trim()">
                       {{ t("settings.saveDav") }}
                     </UButton>
                     <UButton type="button" size="sm" variant="outline" :disabled="saving || !editNote.trim()" @click="regenerate(credential)">
@@ -399,7 +399,7 @@ const saveUsername = async () => {
                 <UInput v-model="customPassword" autocomplete="new-password" spellcheck="false" class="w-full" />
               </UFormField>
               <div class="flex flex-wrap gap-2">
-                <UButton type="button" color="primary" :disabled="saving || !note.trim()" @click="createPassword(true)">
+                <UButton type="button" color="primary" variant="solid" :disabled="saving || !note.trim()" @click="createPassword(true)">
                   {{ t("settings.davGenerate") }}
                 </UButton>
                 <UButton type="submit" color="primary" variant="outline" :disabled="saving || !note.trim() || !customPassword">

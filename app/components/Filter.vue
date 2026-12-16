@@ -50,7 +50,7 @@ const hasFilters = computed(() => {
           <UButton color="primary" variant="solid" @click="onApply">
             {{ $t("common.apply") }}
           </UButton>
-          <UButton @click="reset" color="primary"> {{ $t("common.reset") }} </UButton>
+          <UButton color="neutral" variant="outline" @click="reset">{{ $t("common.reset") }}</UButton>
         </div>
       </div>
     </template>

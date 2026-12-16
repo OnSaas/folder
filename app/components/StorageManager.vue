@@ -225,7 +225,7 @@ function status(item: Row) {
     <UModal v-model:open="deleteOpen" :title="t('settings.deleteStorage')" :description="t('operations.confirmStorage')">
       <template #footer>
         <UButton color="neutral" variant="ghost" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
-        <UButton color="error" @click="remove">{{ t("common.delete") }}</UButton>
+        <UButton color="error" variant="solid" @click="remove">{{ t("common.delete") }}</UButton>
       </template>
     </UModal>
     <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'settings.addStorage')">
@@ -234,7 +234,9 @@ function status(item: Row) {
           <UFormField :label="t('operations.storageType')">
             <USelect v-model="editing.type" :items="types" class="w-full" />
           </UFormField>
-          <UButton :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
+          <div class="flex justify-end">
+            <UButton color="primary" variant="solid" :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
+          </div>
         </div>
         <form v-else class="grid gap-3" @submit.prevent="save">
           <p v-if="formError" class="text-sm text-error">{{ formError }}</p>

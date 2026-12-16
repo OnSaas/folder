@@ -28,6 +28,9 @@ const baseFile = {
 const labels = (groups: any[][]) =>
   groups.flat().map((item) => item.label).filter(Boolean);
 
+const groupLabels = (groups: any[][]) =>
+  groups.map((group) => group.map((item) => item.label).filter(Boolean));
+
 describe("fileMenuGroups open with", () => {
   it("omits open with for folders", () => {
     const groups = fileMenuGroups({ ...baseFile, type: "folder" }, t, handlers);
@@ -63,8 +66,32 @@ describe("fileMenuGroups open with", () => {
       t,
       handlers
     );
-    const labels = groups.flat().map((item) => item.label);
-    assert.deepEqual(labels, ["file.restore", "file.deleteForever"]);
+    assert.deepEqual(groupLabels(groups), [["file.restore"], ["file.deleteForever"]]);
+  });
+
+  it("groups open, edit, cross-storage, and trash", () => {
+    const groups = fileMenuGroups(baseFile, t, handlers);
+    assert.deepEqual(groupLabels(groups), [
+      ["file.open", "file.openWith", "file.download"],
+      ["file.select", "file.addFavorite", "file.rename", "file.makeCopy", "file.moveTo"],
+      ["operations.copyAcross", "operations.moveAcross", "operations.addSync"],
+      ["file.moveToTrash"],
+    ]);
+  });
+
+  it("keeps retention in its own group ahead of trash", () => {
+    const groups = fileMenuGroups(
+      { ...baseFile, type: "folder" },
+      t,
+      { ...handlers, retention: () => {} }
+    );
+    assert.deepEqual(groupLabels(groups), [
+      ["file.open", "file.download"],
+      ["file.select", "file.addFavorite", "file.rename", "file.makeCopy", "file.moveTo"],
+      ["operations.copyAcross", "operations.moveAcross", "operations.addSync"],
+      ["retention.title"],
+      ["file.moveToTrash"],
+    ]);
   });
 });
 
