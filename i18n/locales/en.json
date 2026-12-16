@@ -80,7 +80,30 @@
     "contentType": "Content Type",
     "addedOn": "Added On",
     "modifiedOn": "Modified On",
-    "type": "Type"
+    "type": "Type",
+    "itemCount": "{count} items",
+    "deleteForever": "Delete forever",
+    "deleteForeverConfirm": "Permanently delete {count} items? This removes them from storage and cannot be undone",
+    "purged": "Deleted forever",
+    "emptyTrash": "Empty trash",
+    "emptyTrashConfirm": "Empty the trash? Every item is removed from storage and cannot be undone",
+    "emptied": "Trash emptied"
+  },
+  "kinds": {
+    "folder": "Folder",
+    "image": "Image",
+    "video": "Video",
+    "audio": "Audio",
+    "document": "Document",
+    "pdf": "PDF",
+    "text": "Text",
+    "markdown": "Markdown",
+    "json": "JSON",
+    "archive": "Archive",
+    "word": "Document",
+    "excel": "Spreadsheet",
+    "html": "Web page",
+    "other": "Other"
   },
   "folder": {
     "newFolder": "New Folder"
@@ -357,6 +380,8 @@
     "examplePath": "Path including file name",
     "copyAcross": "Copy to storage",
     "moveAcross": "Move to storage",
+    "chooseTarget": "Choose a storage",
+    "noWritableTarget": "No other writable storage",
     "status": {
       "queued": "Queued",
       "running": "Running",

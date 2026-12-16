@@ -134,9 +134,20 @@ const onUpload = async (event: Event) => {
       <p v-if="loading" class="text-sm text-muted">{{ t("common.loading") }}</p>
 
       <div
+        v-if="dir === 'row' && items.length"
+        class="hidden rounded-t-lg border border-b-0 border-default bg-muted sm:block"
+      >
+        <div class="flex w-max max-w-full items-center gap-3 px-3 py-2 text-xs text-muted">
+          <span class="w-64">{{ t("sort.name") }}</span>
+          <span class="w-24">{{ t("file.size") }}</span>
+          <span class="w-36">{{ t("sort.modified") }}</span>
+          <span class="w-24">{{ t("file.type") }}</span>
+        </div>
+      </div>
+      <div
         v-if="items.length"
         :class="dir === 'row'
-          ? 'flex flex-col divide-y divide-default overflow-hidden rounded-lg border border-default bg-elevated'
+          ? 'flex flex-col divide-y divide-default overflow-hidden rounded-lg border border-default bg-elevated sm:rounded-t-none sm:border-t-0'
           : 'grid grid-cols-2 items-stretch gap-3 p-1 sm:grid-cols-3 xl:grid-cols-5'"
       >
         <MountFile

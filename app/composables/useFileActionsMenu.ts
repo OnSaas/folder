@@ -4,7 +4,7 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
   const { t } = useI18n();
   const router = useRouter();
   const { target } = useRetention();
-  const { setFavorite, deleteFiles, restoreFiles } = useFileActions();
+  const { setFavorite, deleteFiles, restoreFiles, purgeFiles } = useFileActions();
   const { openMove } = useMove();
   const { openCopy } = useCopy();
   const { openRename } = useRename();
@@ -23,6 +23,7 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
         favorite: () => setFavorite(current.id, !current.isFavorite),
         trash: () => deleteFiles([current.id]),
         restore: () => restoreFiles([current.id]),
+        purge: () => purgeFiles([current.id]),
         rename: () => openRename(current),
         copy: () => openCopy(current),
         move: () => openMove(current),

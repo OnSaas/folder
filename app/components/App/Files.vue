@@ -12,10 +12,9 @@ const { files, isEnd, loadMore, loading, onSort, onFilter, refresh } = useFiles(
 const { opened, limit } = usePreview();
 const { selected, toggleSelected, selectRange, resetSelected } = useSelected();
 const { openRename } = useRename();
-const { deleteFiles, deleting, restoring, settingFavorite } = useFileActions();
+const { deleteFiles, deleting, restoring, settingFavorite, purgeFiles, purging, emptyTrash } = useFileActions();
 const view = useCookie<string>("folder_view", { default: () => "grid" });
 const filesTick = useState("files-refresh-tick", () => 0);
-const toast = useToast();
 const { t } = useI18n();
 
 const inFolder = computed(() => {
@@ -81,23 +80,18 @@ defineShortcuts({
   },
   delete: () => {
     if (!selected.value.length) return;
-    if (props.endpoint === "trash") {
-      toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
-      return;
-    }
-    deleteFiles(selected.value);
+    if (props.endpoint === "trash") purgeFiles(selected.value);
+    else deleteFiles(selected.value);
   },
   backspace: () => {
     if (!selected.value.length) return;
-    if (props.endpoint === "trash") {
-      toast.add({ title: t("file.alreadyTrashed"), color: "neutral" });
-      return;
-    }
-    deleteFiles(selected.value);
+    if (props.endpoint === "trash") purgeFiles(selected.value);
+    else deleteFiles(selected.value);
   },
   meta_backspace: () => {
-    if (!selected.value.length || props.endpoint === "trash") return;
-    deleteFiles(selected.value);
+    if (!selected.value.length) return;
+    if (props.endpoint === "trash") purgeFiles(selected.value);
+    else deleteFiles(selected.value);
   },
   f2: () => {
     if (selected.value.length === 1) openRename(selectedFiles.value[0]);
@@ -110,7 +104,7 @@ defineShortcuts({
   },
 });
 
-watch([deleting, restoring, settingFavorite], (flags) => {
+watch([deleting, restoring, settingFavorite, purging], (flags) => {
   if (flags.every((flag) => !flag)) refresh();
 });
 watch(filesTick, () => refresh());
@@ -130,6 +124,18 @@ watch(filesTick, () => refresh());
             <ToggleButton v-model="view" />
           </div>
         </div>
+        <UButton
+          v-if="endpoint === 'trash'"
+          color="error"
+          variant="outline"
+          icon="lucide:trash-2"
+          class="h-9 justify-center sm:h-8"
+          :disabled="!files.length || purging"
+          :loading="purging"
+          @click="emptyTrash"
+        >
+          {{ t("file.emptyTrash") }}
+        </UButton>
         <div v-if="!endpoint" class="grid grid-cols-2 gap-2 sm:contents">
           <NewFile />
           <Upload @success="refresh" />
@@ -138,12 +144,15 @@ watch(filesTick, () => refresh());
     </template>
     <div
       v-if="isList && files.length"
-      class="hidden rounded-t-lg border border-b-0 border-default bg-muted text-xs text-muted sm:grid sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3 sm:py-2"
+      class="hidden rounded-t-lg border border-b-0 border-default bg-muted sm:block"
     >
-      <span>{{ t("sort.name") }}</span>
-      <span>{{ t("file.size") }}</span>
-      <span>{{ t("sort.modified") }}</span>
-      <span class="sr-only">{{ t("file.more") }}</span>
+      <div class="flex w-max max-w-full items-center gap-3 px-3 py-2 text-xs text-muted">
+        <span class="w-64">{{ t("sort.name") }}</span>
+        <span class="w-24">{{ t("file.size") }}</span>
+        <span class="w-36">{{ t("sort.modified") }}</span>
+        <span class="w-24">{{ t("file.type") }}</span>
+        <span class="sr-only w-11">{{ t("file.more") }}</span>
+      </div>
     </div>
     <AppView
       :name="view"

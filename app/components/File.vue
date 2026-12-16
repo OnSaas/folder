@@ -7,7 +7,7 @@ const { file, dir, selected } = defineProps<{
 const emit = defineEmits(["select", "open", "delete"]);
 const { selected: selectedIds } = useSelected();
 const { start, clear: clearDrag } = useDragDrop();
-const { locale } = useI18n();
+const { locale, t } = useI18n();
 const menuOpen = useActiveMenu(useId());
 
 const stamp = (value?: string) => {
@@ -23,8 +23,11 @@ const stamp = (value?: string) => {
 };
 
 const when = computed(() => stamp(file.deletedAt || file.updatedAt));
-const sizeLabel = computed(() => (file.type === "folder" || !file.size ? "" : formatBytes(file.size)));
-const meta = computed(() => [sizeLabel.value, when.value].filter(Boolean).join(" · "));
+const sizeLabel = computed(() =>
+  folderSizeText(file, formatBytes, (count) => t("file.itemCount", { count }))
+);
+const typeLabel = computed(() => t(`kinds.${fileKindKey(file.type)}`));
+const meta = computed(() => [sizeLabel.value, when.value].filter((part) => part && part !== "—").join(" · "));
 
 const onCardClick = (event: MouseEvent) => {
   const action = fileClickAction({
@@ -56,7 +59,7 @@ const onDragStart = (event: DragEvent) => {
         'group w-full min-w-0 cursor-pointer overflow-hidden',
         file.deletedAt ? 'opacity-80' : '',
         dir === 'row'
-          ? 'grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:grid-cols-[minmax(0,1.5fr)_5.5rem_9rem_2.75rem] sm:px-3'
+          ? 'flex w-full min-h-11 items-center gap-2 px-2 sm:w-max sm:max-w-full sm:gap-3 sm:px-3'
           : 'flex h-full flex-col rounded-lg border bg-elevated',
         dir === 'col' && (selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented'),
         dir === 'row' && (selected ? 'bg-primary/10' : 'hover:bg-muted'),
@@ -74,7 +77,7 @@ const onDragStart = (event: DragEvent) => {
         >
           <Thumbnail :file="file" :layout="dir" />
         </div>
-        <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'min-w-0 flex-1']">
+        <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'min-w-0 flex-1 sm:w-64 sm:flex-none']">
           <button
             type="button"
             data-file-name
@@ -88,8 +91,11 @@ const onDragStart = (event: DragEvent) => {
               {{ file.name }}
             </span>
             <span
-              v-if="dir === 'col'"
-              class="block truncate text-xs leading-4 text-muted tabular-nums"
+              v-if="dir === 'col' || dir === 'row'"
+              :class="[
+                'truncate text-xs leading-4 text-muted tabular-nums',
+                dir === 'row' ? 'block sm:hidden' : 'block',
+              ]"
               :title="meta"
             >
               {{ meta }}
@@ -120,8 +126,9 @@ const onDragStart = (event: DragEvent) => {
         </div>
       </div>
       <template v-if="dir === 'row'">
-        <span class="hidden truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel || "—" }}</span>
-        <span class="hidden truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
+        <span class="hidden w-24 shrink-0 truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel }}</span>
+        <span class="hidden w-36 shrink-0 truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
+        <span class="hidden w-24 shrink-0 truncate text-xs text-muted sm:block">{{ typeLabel }}</span>
         <UDropdownMenu
           v-model:open="menuOpen"
           :items="items"

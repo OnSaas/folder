@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { fileMenuGroups, type FileMenuHandlers } from "./file-menu";
+import { selectableStorageTargets } from "./cross-targets";
 
 const t = (key: string) => key;
 const handlers: FileMenuHandlers = {
@@ -14,6 +15,7 @@ const handlers: FileMenuHandlers = {
   crossCopy: () => {},
   crossMove: () => {},
   addSync: () => {},
+  purge: () => {},
 };
 
 const baseFile = {
@@ -41,17 +43,42 @@ describe("fileMenuGroups open with", () => {
     assert.equal(openWith.children[0].label, "file.editor");
   });
 
-  it("keeps the folder-only disabled states intact", () => {
+  it("keeps open disabled for folders and enables cross-storage actions", () => {
     const groups = fileMenuGroups({ ...baseFile, type: "folder" }, t, handlers);
     const items = groups.flat();
-    assert.equal(
+    assert.notEqual(
       items.find((item) => item.label === "operations.copyAcross")?.disabled,
       true
     );
-    assert.equal(
+    assert.notEqual(
       items.find((item) => item.label === "operations.moveAcross")?.disabled,
       true
     );
     assert.equal(items.find((item) => item.label === "file.open")?.disabled, true);
+  });
+
+  it("offers permanent delete for a trashed item", () => {
+    const groups = fileMenuGroups(
+      { ...baseFile, deletedAt: "2026-01-01T00:00:00.000Z" },
+      t,
+      handlers
+    );
+    const labels = groups.flat().map((item) => item.label);
+    assert.deepEqual(labels, ["file.restore", "file.deleteForever"]);
+  });
+});
+
+describe("selectableStorageTargets", () => {
+  it("keeps an enabled OpenList storage as a target", () => {
+    const targets = selectableStorageTargets(
+      [
+        { id: "primary", name: "System", type: "r2", enabled: true, readOnly: false },
+        { id: "ol", name: "OpenList", type: "openlist", enabled: true, readOnly: false },
+        { id: "ro", name: "Locked", type: "openlist", enabled: true, readOnly: true },
+        { id: "off", name: "Off", type: "s3", enabled: false, readOnly: false },
+      ],
+      "primary"
+    );
+    assert.deepEqual(targets.map((item) => item.id), ["ol"]);
   });
 });

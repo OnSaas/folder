@@ -7,6 +7,7 @@ interface IFile {
   type: string;
   contentType: string;
   size?: number;
+  folderBytes?: number | null;
   dimensions?: string;
   preview?: string;
   count?: number;

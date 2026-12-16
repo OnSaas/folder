@@ -7,7 +7,7 @@ const bumpFiles = () => {
 };
 const { selected, resetSelected } = useSelected();
 const { t } = useI18n();
-const { deleteFiles, deleting, restoreFiles, restoring, downloadFile } = useFileActions();
+const { deleteFiles, deleting, restoreFiles, restoring, downloadFile, purgeFiles, purging } = useFileActions();
 const { openMove } = useMove();
 const { openCopy } = useCopy();
 const onTrash = computed(() => route.path === "/trash");
@@ -20,7 +20,7 @@ const menuFile = computed(() => (selectedFiles.value.length === 1 ? selectedFile
 const menuSource = computed(() => (onTrash.value ? null : menuFile.value));
 const { items: menuItems, crossOpen, crossAction } = useFileActionsMenu(menuSource);
 const menuOpen = useActiveMenu(useId());
-watch([deleting, restoring], (flags) => {
+watch([deleting, restoring, purging], (flags) => {
   if (flags.every((flag) => !flag)) resetSelected();
 });
 </script>
@@ -84,6 +84,17 @@ watch([deleting, restoring], (flags) => {
         :label="t('file.restore')"
         class="shrink-0"
         @click="restoreFiles(selected)"
+      />
+      <UButton
+        v-if="onTrash"
+        :loading="purging"
+        icon="lucide:trash-2"
+        size="sm"
+        color="error"
+        variant="ghost"
+        :label="t('file.deleteForever')"
+        class="shrink-0"
+        @click="purgeFiles(selected)"
       />
       <UButton
         v-else

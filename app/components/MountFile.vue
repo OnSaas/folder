@@ -24,17 +24,26 @@ const crossOpen = ref(false);
 const crossAction = ref<"copy" | "move">("copy");
 const { data: storages } = await useFetch("/api/storages");
 const mountStorage = computed(() => storages.value?.find(storage => storage.mountPath === props.mountPath));
+const sizeLabel = computed(() =>
+  folderSizeText(props.item, formatBytes, (count) => t("file.itemCount", { count }))
+);
+const typeLabel = computed(() => t(`kinds.${fileKindKey(props.item.type)}`));
+const when = computed(() => {
+  if (!props.item.updatedAt) return "";
+  const date = new Date(props.item.updatedAt);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+});
 const crossItems = computed(() => [
   {
     label: t("operations.copyAcross"),
     icon: "lucide:copy",
-    disabled: props.item.type === "folder",
     onSelect: () => { crossAction.value = "copy"; crossOpen.value = true; },
   },
   {
     label: t("operations.moveAcross"),
     icon: "lucide:folder-input",
-    disabled: props.item.type === "folder" || !!props.readonly,
+    disabled: !!props.readonly,
     onSelect: () => { crossAction.value = "move"; crossOpen.value = true; },
   },
   {
@@ -198,7 +207,7 @@ async function submitCopy() {
               'h-full flex-col items-stretch overflow-hidden rounded-lg border bg-elevated',
               selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented',
             ]
-          : ['min-h-11 px-2 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
+          : ['min-h-11 w-full px-2 sm:w-max sm:max-w-full sm:gap-3 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
       ]"
       @click.stop="onCardClick"
     >
@@ -208,7 +217,7 @@ async function submitCopy() {
           class="size-6 shrink-0 text-(--folder-accent)"
         />
       </div>
-      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'min-w-0 flex-1']">
+      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'min-w-0 flex-1 sm:w-64 sm:flex-none']">
         <button
           type="button"
           data-file-name
@@ -217,15 +226,16 @@ async function submitCopy() {
           @click.stop="emit('select', item)"
         >
           <span class="block truncate text-sm font-medium">{{ displayName(item.name) }}</span>
-          <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">
-            <span v-if="item.type !== 'folder'">{{ formatBytes(item.size || 0) }}</span>
-          </span>
+          <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">{{ sizeLabel }}</span>
+          <span v-else class="block truncate text-xs text-muted tabular-nums sm:hidden">{{ sizeLabel }}</span>
         </button>
         <Icon v-if="readonly" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
-        <span v-if="dir === 'row' && item.type !== 'folder'" class="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">
-          {{ formatBytes(item.size || 0) }}
-        </span>
       </div>
+      <template v-if="dir === 'row'">
+        <span class="hidden w-24 shrink-0 truncate text-xs text-muted tabular-nums sm:inline">{{ sizeLabel }}</span>
+        <span class="hidden w-36 shrink-0 truncate text-xs text-muted tabular-nums sm:inline">{{ when || "—" }}</span>
+        <span class="hidden w-24 shrink-0 truncate text-xs text-muted sm:inline">{{ typeLabel }}</span>
+      </template>
     </div>
   </AppContextMenu>
   <CrossStorageDialog v-if="crossOpen" v-model:open="crossOpen"

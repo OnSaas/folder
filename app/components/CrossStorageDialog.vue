@@ -9,9 +9,11 @@ const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
 const toast = useToast();
 const { data: storages } = await useFetch("/api/storages");
-const targets = computed(() => (storages.value || [])
-  .filter(item => item.id !== props.source && item.enabled && !item.readOnly)
-  .map(item => ({ label: displayName(item.name), value: item.id })));
+const targets = computed(() => selectableStorageTargets(storages.value || [], props.source)
+  .map(item => ({
+    label: item.type && item.type !== "r2" ? `${displayName(item.name)} · ${item.type}` : displayName(item.name),
+    value: item.id,
+  })));
 const target = ref("");
 const path = ref("");
 const busy = ref(false);
@@ -48,7 +50,8 @@ async function submit() {
     <template #body>
       <form class="grid gap-3" @submit.prevent="submit">
         <UFormField :label="t('settings.syncTarget')">
-          <USelect v-model="target" :items="targets" class="w-full" />
+          <USelect v-model="target" :items="targets" class="w-full" :placeholder="t('operations.chooseTarget')" />
+          <p v-if="!targets.length" class="mt-1 text-xs text-muted">{{ t("operations.noWritableTarget") }}</p>
         </UFormField>
         <UFormField :label="t('operations.examplePath')">
           <UInput v-model="path" class="w-full" required />

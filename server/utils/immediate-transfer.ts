@@ -45,8 +45,8 @@ export function listLegacyImmediateRuns() {
 
 export async function executeImmediateTransfer(
   journal: ImmediateJournal,
-  input: { mode: TransferMode; sourcePath: string; targetPath: string },
-  copy: (runId: string, copied: (bytes: number) => Promise<void>) => Promise<{
+  input: { mode: TransferMode; sourcePath: string; targetPath: string; scanned?: number },
+  copy: (runId: string, copied: (bytes: number, count?: number) => Promise<void>) => Promise<{
     result: TransferResult;
     removeSource?: () => Promise<void>;
   }>
@@ -56,7 +56,7 @@ export async function executeImmediateTransfer(
   const run: SyncRun = {
     schemaVersion: SCHEMA_VERSION, id, jobId: id, trigger: "immediate", mode: input.mode,
     status: "running", phase: "transfer", currentPath: input.sourcePath, startedAt,
-    stats: { scanned: 1, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 },
+    stats: { scanned: input.scanned ?? 1, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 },
     errors: [],
   };
   const item: TransferItem = {
@@ -68,10 +68,10 @@ export async function executeImmediateTransfer(
   try {
     await journal.saveRun(run);
     await journal.saveItem(item);
-    const prepared = await copy(id, async (bytes) => {
+    const prepared = await copy(id, async (bytes, count = 1) => {
       item.size = bytes;
       run.stats.bytes = bytes;
-      run.stats.copied = 1;
+      run.stats.copied = count;
       await journal.saveRun(run);
       await journal.saveItem(item);
     });
