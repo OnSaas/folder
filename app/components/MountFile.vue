@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { DropdownMenuItem } from "@nuxt/ui";
+
 const { t } = useI18n();
 const { ask } = useConfirm();
 const props = withDefaults(defineProps<{
@@ -53,7 +55,7 @@ const crossItems = computed(() => [
     onSelect: () => navigateTo({ path: "/sync", query: { create: "1", source: mountStorage.value?.id || "", path: props.item.path } }),
   },
 ]);
-const menuItems = computed(() => {
+const menuItems = computed<DropdownMenuItem[][]>(() => {
   const folder = props.item.type === "folder";
   return [
     [
@@ -116,8 +118,8 @@ const menuItems = computed(() => {
   ];
 });
 
-function onCardClick() {
-  if (props.multiSelect) emit("select", props.item);
+function onCardClick(target: "icon" | "surface" = "surface") {
+  if (fileClickAction({ target, multiSelect: props.multiSelect }) === "select") emit("select", props.item);
   else emit("open", props.item);
 }
 
@@ -206,40 +208,53 @@ async function submitCopy() {
   <AppContextMenu v-model:open="menuOpen" :items="menuItems">
     <div
       :class="[
-        'flex min-w-0 cursor-pointer items-center gap-2',
+        'flex w-full min-w-0 cursor-pointer items-center',
         dir === 'col'
           ? [
               'h-full flex-col items-stretch overflow-hidden rounded-lg border bg-elevated',
               selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented',
             ]
-          : ['min-h-11 w-full px-2 sm:w-max sm:max-w-full sm:gap-3 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
+          : ['min-h-11 w-full px-2 gap-2 sm:gap-3 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
       ]"
-      @click.stop="onCardClick"
+      data-file-card
+      @click.stop="onCardClick()"
     >
-      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'h-16 justify-center bg-muted' : '']">
+      <button
+        type="button"
+        data-file-select
+        :aria-label="`${t('file.select')}: ${displayName(item.name)}`"
+        :aria-pressed="selected"
+        :class="[
+          'flex shrink-0 items-center justify-center bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+          dir === 'col' ? 'h-16 w-full' : 'size-8 rounded-md',
+        ]"
+        @click.stop="onCardClick('icon')"
+      >
         <Icon
           :name="item.type === 'folder' ? 'lucide:folder' : 'lucide:file'"
           class="size-6 shrink-0 text-(--folder-accent)"
         />
-      </div>
-      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'min-w-0 flex-1 sm:w-64 sm:flex-none']">
+      </button>
+      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'flex-1']">
         <button
           type="button"
           data-file-name
           class="min-w-0 flex-1 text-left"
           :title="displayName(item.name)"
-          @click.stop="emit('select', item)"
+          @click.stop="onCardClick()"
         >
           <span class="block truncate text-sm font-medium">{{ displayName(item.name) }}</span>
           <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">{{ sizeLabel }}</span>
           <span v-else class="block truncate text-xs text-muted tabular-nums sm:hidden">{{ sizeLabel }}</span>
         </button>
         <Icon v-if="readonly" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
+        <FileMoreMenu v-if="dir === 'col'" :items="menuItems" />
       </div>
       <template v-if="dir === 'row'">
         <span class="hidden w-24 shrink-0 truncate text-xs text-muted tabular-nums sm:inline">{{ sizeLabel }}</span>
         <span class="hidden w-36 shrink-0 truncate text-xs text-muted tabular-nums sm:inline">{{ when || "—" }}</span>
         <span class="hidden w-24 shrink-0 truncate text-xs text-muted sm:inline">{{ typeLabel }}</span>
+        <FileMoreMenu :items="menuItems" />
       </template>
     </div>
   </AppContextMenu>
