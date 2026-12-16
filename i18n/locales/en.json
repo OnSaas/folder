@@ -27,6 +27,8 @@
     "groupStorage": "Storage",
     "groupSync": "Sync",
     "groupSystem": "System",
+    "webdav": "WebDAV",
+    "storageManage": "Storage management",
     "upTo": "Back to {name}"
   },
   "pages": {

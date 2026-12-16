@@ -27,6 +27,8 @@
     "groupStorage": "存储",
     "groupSync": "同步",
     "groupSystem": "系统",
+    "webdav": "WebDAV",
+    "storageManage": "存储管理",
     "upTo": "返回 {name}"
   },
   "pages": {
