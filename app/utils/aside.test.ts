@@ -39,7 +39,7 @@ describe("aside preferences", () => {
   });
 
   it("keeps a single settings highlight for every in-page hash", () => {
-    for (const hash of ["", "#general", "#dav", "#storage", "#backup"]) {
+    for (const hash of ["", "#general", "#dav", "#storage", "#backup", "#sync-defaults"]) {
       assert.equal(isAsideItemActive("/settings#general", "/settings", hash), true);
       assert.equal(isAsideItemActive("/sync", "/settings", hash), false);
       assert.equal(isAsideItemActive("/", "/settings", hash), false);

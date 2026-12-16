@@ -1,8 +1,4 @@
-import { keys } from "~~/server/storage/keys";
-import { getJson } from "~~/server/storage/kv";
-import { resolveBackupDefaults } from "~~/server/utils/backup-defaults";
+import { readSyncDefaults } from "~~/server/utils/sync-defaults-store";
 
-export default defineEventHandler(async () => {
-  const stored = await getJson(keys.backupDefaults());
-  return resolveBackupDefaults(stored);
-});
+// Old path. Reads the new key, and the legacy key when the new one is absent.
+export default defineEventHandler(() => readSyncDefaults());

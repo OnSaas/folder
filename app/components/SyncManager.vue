@@ -74,7 +74,7 @@ async function openForm(job?: SyncJob) {
         everyMinutes: number;
         cronExpr: string;
         tz: string;
-      }>("/api/user/backup-defaults");
+      }>("/api/user/sync-defaults");
       Object.assign(form, {
         mode: policy.mode,
         deletePolicy: policy.deletePolicy,

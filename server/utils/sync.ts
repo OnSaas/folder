@@ -342,7 +342,7 @@ export function parseJobBody(
     Number.isFinite(deleteThresholdRaw) ? deleteThresholdRaw : 100
   );
   return {
-    name: String(body.name || existing?.name || "Backup"),
+    name: String(body.name || existing?.name || "Sync"),
     enabled: Boolean(body.enabled ?? existing?.enabled ?? true),
     sourceStorageId,
     sourcePrefix,
