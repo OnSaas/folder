@@ -8,6 +8,7 @@ import {
   type SyncRun,
   type TransferItem,
 } from "../storage/types";
+import { OPENLIST_REACHABILITY_ERROR } from "../storage/drivers/openlist";
 import type { ObjectMeta, StorageDriver } from "../storage/drivers/types";
 import { prepareSystemWrite, recoverVerifiedSystemWrites } from "../services/files";
 import { assertCopiedContent, hashTransferBody } from "../utils/copy-verification";
@@ -29,8 +30,14 @@ import { getSyncQueue, sendSyncMessage } from "./queue";
 import { getD1Binding, getSyncStore, requireSyncStore } from "./runtime";
 
 export const SYNC_LEASE_MS = 120_000;
-export const SYNC_SCAN_PAGE = 200;
-export const SYNC_BATCH_SIZE = 20;
+// Workers Free allows 50 fetches per invocation. OpenList scan uses one head
+// per destination item, up to two source calls, and one login per endpoint.
+export const SYNC_SCAN_PAGE = 12;
+// OpenList transfer uses two source fetches, one put, one head, and two
+// verification fetches per item. Leave room for both logins and download redirects.
+export const SYNC_BATCH_SIZE = 2;
+const EXTERNAL_PREVIEW_HEAD_LIMIT = 5;
+const SCAN_OFFSET_PREFIX = "sync-offset:";
 export const SYNC_TICK_MIN_SECONDS = 300;
 export const SYNC_TICK_MAX_SECONDS = 6 * 60 * 60;
 export const SYNC_EVENT_DEBOUNCE_MS = 10_000;
@@ -62,6 +69,9 @@ export function errorMessage(err: unknown) {
 }
 
 export function isAuthError(message: string) {
+  // A fetch exception has no upstream auth response. Its timing and error text
+  // can contain 401/403 or other words used by the legacy message classifier.
+  if (message.startsWith(OPENLIST_REACHABILITY_ERROR)) return false;
   return /(^|\D)(401|403)(\D|$)|unauthori[sz]ed|invalid[_\s-]?grant|invalid[_\s-]?token|credential|expired|forbidden|authentication/i.test(
     message
   );
@@ -69,7 +79,7 @@ export function isAuthError(message: string) {
 
 export function isRetryableError(message: string) {
   if (isAuthError(message)) return false;
-  return /(^|\D)(408|409|425|429|5\d\d)(\D|$)|rate.?limit|too many requests|timeout|timed out|network|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|temporar|unavailable|socket/i.test(
+  return /(^|\D)(408|409|425|429|5\d\d)(\D|$)|rate.?limit|too many requests|too many subrequests|timeout|timed out|network|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|temporar|unavailable|socket/i.test(
     message
   );
 }
@@ -241,11 +251,21 @@ export async function listSourcePage(
     if (exact && !exact.isDir) return { items: [exact] };
   }
   if (!driver.list) throw httpError(400, "Source storage does not support listing");
-  const options = { cursor, limit: SYNC_SCAN_PAGE };
+  // Some drivers return an entire listing regardless of the requested limit.
+  const resume = cursor?.startsWith(SCAN_OFFSET_PREFIX)
+    ? JSON.parse(cursor.slice(SCAN_OFFSET_PREFIX.length)) as { cursor?: string; offset: number }
+    : { cursor, offset: 0 };
+  const options = { cursor: resume.cursor, limit: SYNC_SCAN_PAGE };
   const page = driver.listRecursive
     ? await driver.listRecursive(job.sourcePrefix, options)
     : await driver.list(job.sourcePrefix, options);
-  return { items: page.items.filter((item) => !item.isDir && !isInternalPath(item.path)), nextCursor: page.cursor };
+  const files = page.items.filter((item) => !item.isDir && !isInternalPath(item.path));
+  const items = files.slice(resume.offset, resume.offset + SYNC_SCAN_PAGE);
+  const offset = resume.offset + items.length;
+  const nextCursor = offset < files.length
+    ? SCAN_OFFSET_PREFIX + JSON.stringify({ cursor: resume.cursor, offset })
+    : page.cursor;
+  return { items, nextCursor };
 }
 
 export async function importLegacyJobs(store: SyncStore) {
@@ -409,7 +429,7 @@ async function runInline(store: SyncStore, run: SyncRun, deadline: number) {
       const items = await store.listItems(current.id, "pending");
       if (items.length === 0) {
         current = await finalizeRun(store, current.id);
-        break;
+        continue;
       }
       const now = Date.now();
       const processable = items.filter((item) => !item.nextAttemptAt || item.nextAttemptAt <= now);
@@ -419,6 +439,7 @@ async function runInline(store: SyncStore, run: SyncRun, deadline: number) {
       current = (await store.getRun(current.id)) || current;
       continue;
     }
+    if (current.phase === "cleanup") await finalizeRun(store, current.id);
     break;
   }
 }
@@ -740,17 +761,25 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
     && !["cancelled", "paused", "failed"].includes(run.status);
   const candidates: string[] = [];
   let canTrash = false;
+  let previewLimited = false;
   if (complete) {
     const wanted = new Set((await s.listItems(run.id)).map(item => item.targetPath));
     const dst = await resolveDriver(job.targetStorageId, true);
     canTrash = Boolean(dst.trashIfVersion);
     const bucket = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
+    let checks = 0;
     for (const snapshot of await s.listSnapshots(job.id)) {
       if (wanted.has(snapshot.targetPath) || isInternalPath(snapshot.targetPath) ||
           relativePath(snapshot.targetPath, job.targetPrefix) === null ||
           relativePath(snapshot.sourcePath, job.sourcePrefix) === null) continue;
       const name = snapshot.sourcePath.split("/").pop() || "";
       if (!isIncluded(snapshot.sourcePath, name, job.includes) || isExcluded(snapshot.sourcePath, name, job.excludes)) continue;
+      if (job.targetStorageId !== "primary" && checks >= EXTERNAL_PREVIEW_HEAD_LIMIT) {
+        previewLimited = true;
+        candidates.length = 0;
+        break;
+      }
+      checks += 1;
       const target = await dst.head(await driverPathFor(job.targetStorageId, snapshot.targetPath, bucket));
       if (target && !target.isDir) candidates.push(snapshot.targetPath);
     }
@@ -758,6 +787,7 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
   candidates.sort();
   const threshold = job.deleteThreshold ?? 100;
   const reason = !complete ? "已阻止：缺少本次完整且非空的源扫描"
+    : previewLimited ? "已阻止：外部目标待核对的对象过多，需人工处理"
     : candidates.length > threshold && threshold > 0 ? `已阻止：超过删除阈值（threshold ${candidates.length}/${threshold}）`
     : job.deletePolicy === "trash" && !canTrash ? "已阻止：驱动不支持按版本安全回收"
     : job.deletePolicy === "mirror" && candidates.length ? "已阻止：驱动不支持按版本安全删除" : undefined;
@@ -796,8 +826,12 @@ export async function finalizeRun(
 
   let blocked = false;
   if (job.mirrorDeletes && (job.deletePolicy === "mirror" || job.deletePolicy === "trash")) {
-    run.phase = "cleanup";
-    await store.saveRun(run);
+    if (run.phase !== "cleanup") {
+      run.phase = "cleanup";
+      await store.saveRun(run);
+      // Give mirror checks their own invocation after the final scan or transfer.
+      if (await sendSyncMessage({ type: "scan", runId })) return run;
+    }
     const preview = await previewMirrorDeletes(job.id, store, run.id);
     if (!preview.allowed) {
       blocked = true;

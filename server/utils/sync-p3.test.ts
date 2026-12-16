@@ -27,6 +27,10 @@ import { SCHEMA_VERSION, type SyncJob } from "../storage/types";
 import { fileEventDelivery, importLegacyFileEvents, recordFileEvent, listPendingFileEvents } from "./file-events";
 import {
   assertNoJobConflicts,
+  isAuthError,
+  isRetryableError,
+  SYNC_BATCH_SIZE,
+  SYNC_SCAN_PAGE,
   consumeFileEvents,
   finalizeRun,
   importLegacyJobs,
@@ -1131,6 +1135,23 @@ describe("P3 D1 migrations", () => {
     db.exec(applyControl);
     assert.equal((await d1.getRun(existingRun.id))?.id, existingRun.id);
     db.close();
+  });
+});
+
+describe("sync subrequest budget", () => {
+  it("keeps an OpenList scan and transfer below the Free plan fetch cap", () => {
+    assert.ok(SYNC_SCAN_PAGE + 2 + 2 < 50, "destination heads, source head/list, and two logins");
+    assert.ok(SYNC_BATCH_SIZE * (2 + 1 + 1 + 2 + 2 * 5) + 2 < 50,
+      "source get, put, destination head/get, both download redirect limits, and two logins");
+  });
+
+  it("retries subrequest exhaustion and keeps response authentication errors terminal", () => {
+    for (const elapsedMs of [401, 403]) {
+      const message = `Could not reach the OpenList instance (fs/get after ${elapsedMs}ms): Error: Too many subrequests by single Worker invocation`;
+      assert.equal(isAuthError(message), false);
+      assert.equal(isRetryableError(message), true);
+    }
+    assert.equal(isRetryableError("403 Forbidden: Too many subrequests"), false);
   });
 });
 

@@ -54,6 +54,8 @@ function itemMeta(path: string, item: OpenListItem): ObjectMeta {
   };
 }
 
+export const OPENLIST_REACHABILITY_ERROR = "Could not reach the OpenList ";
+
 const openListErrorMessages: Partial<Record<number, string>> = {
   401: "OpenList credentials are invalid or the token has expired",
   403: "OpenList denied this operation (403). Check the account permissions",
@@ -98,10 +100,11 @@ export class OpenListDriver implements StorageDriver {
     const headers = new Headers(init.headers);
     if (token) headers.set("Authorization", token);
     let response: Response;
+    const startedAt = Date.now();
     try {
       response = await safeFetch(this.fetchImpl, `${this.endpoint}/api/${route}`, { ...init, headers });
-    } catch {
-      driverError(502, "Could not reach the OpenList instance");
+    } catch (error) {
+      this.reachabilityError(route.split("?")[0]!, startedAt, error, token, init.body);
     }
     const result = await response.json().catch(() => null) as {
       code: number;
@@ -120,9 +123,29 @@ export class OpenListDriver implements StorageDriver {
     return { status, data: result?.data, detail };
   }
 
+  private reachabilityError(stage: string, startedAt: number, error: unknown, token: string, body?: RequestInit["body"]): never {
+    const elapsedMs = Date.now() - startedAt;
+    const clean = (value: string) => {
+      if (typeof body === "string" && body) value = value.replaceAll(body, () => "[redacted]");
+      // Download URLs can carry signatures in either the path or query.
+      value = value.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted URL]");
+      return this.errorDetail(value, token);
+    };
+    const errorName = clean(error instanceof Error ? error.name : "Error");
+    const errorMessage = clean(error instanceof Error ? error.message : String(error));
+    console.error("OpenList fetch failed", {
+      stage, elapsedMs, errorName, errorMessage, endpointHost: new URL(this.endpoint).host,
+    });
+    const target = stage === "download" ? "download" : "instance";
+    driverError(502, `${OPENLIST_REACHABILITY_ERROR}${target} (${stage} after ${elapsedMs}ms): ${errorName}: ${errorMessage}`);
+  }
+
   private errorDetail(message: string, token: string) {
-    for (const credential of [token, this.options.token, this.options.password]) {
-      if (credential) message = message.replaceAll(credential, () => "[redacted]");
+    for (const credential of [token, this.accessToken, this.options.token, this.options.password]) {
+      if (!credential) continue;
+      for (const value of new Set([credential, JSON.stringify(credential).slice(1, -1), encodeURIComponent(credential)])) {
+        message = message.replaceAll(value, () => "[redacted]");
+      }
     }
     return message.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim().slice(0, 300).trimEnd();
   }
@@ -185,18 +208,25 @@ export class OpenListDriver implements StorageDriver {
   }
 
   async listRecursive(prefix: string, opts: { cursor?: string; limit: number }) {
-    const pending: { path: string; cursor?: string }[] = opts.cursor
+    const pending: { path: string; cursor?: string; offset?: number }[] = opts.cursor
       ? JSON.parse(opts.cursor)
       : [{ path: prefix }];
     const current = pending.pop();
     if (!current) return { items: [] };
-    const page = await this.list(current.path, { limit: opts.limit, cursor: current.cursor });
-    if (page.cursor) pending.push({ path: current.path, cursor: page.cursor });
-    for (const item of page.items) {
+    // Keep the upstream page size stable for persisted page-number cursors.
+    const page = await this.list(current.path, { cursor: current.cursor });
+    const offset = current.offset ?? 0;
+    const items = page.items.slice(offset, offset + opts.limit);
+    if (offset + items.length < page.items.length) {
+      pending.push({ ...current, offset: offset + items.length });
+    } else if (page.cursor) {
+      pending.push({ path: current.path, cursor: page.cursor });
+    }
+    for (const item of items) {
       if (item.isDir) pending.push({ path: item.path });
     }
     return {
-      items: page.items.filter((item) => !item.isDir),
+      items: items.filter((item) => !item.isDir),
       cursor: pending.length ? JSON.stringify(pending) : undefined,
     };
   }
@@ -208,11 +238,12 @@ export class OpenListDriver implements StorageDriver {
     const headers = new Headers();
     if (opts?.range) headers.set("Range", `bytes=${opts.range.start}-${opts.range.end ?? ""}`);
     let response: Response;
+    const startedAt = Date.now();
     try {
       const download = new URL(item.raw_url, `${this.endpoint}/`);
       response = await safeFetch(this.fetchImpl, download.toString(), { headers }, { crossOrigin: "strip" });
-    } catch {
-      driverError(502, "Could not reach the OpenList download");
+    } catch (error) {
+      this.reachabilityError("download", startedAt, error, this.accessToken);
     }
     if (response.status === 404) return null;
     if (!response.ok || !response.body) openListError(response.status);
