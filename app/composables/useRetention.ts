@@ -32,6 +32,7 @@ export function useRetention() {
     description: t(`retention.${action}Confirm`),
     confirmLabel: t(`retention.${action}`),
     cancelLabel: t("common.cancel"),
+    danger: true,
   });
   const remove = async (folderId: string) => {
     if (!await confirm("remove")) return false;

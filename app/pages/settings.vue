@@ -17,6 +17,7 @@ type DavSettingsView = {
 };
 
 const { t, locale } = useI18n();
+const { ask } = useConfirm();
 const route = useRoute();
 
 const sections = computed(() => [
@@ -148,7 +149,14 @@ const createPassword = async (generate: boolean) => {
 
 const changePassword = async (id: string, enabled?: boolean) => {
   if (saving.value) return;
-  if (enabled === undefined && !window.confirm(t("settings.davDeleteConfirm"))) return;
+  if (enabled === undefined) {
+    const confirmed = await ask({
+      title: t("settings.davDeleteTitle"),
+      description: t("settings.davDeleteConfirm"),
+      danger: true,
+    });
+    if (!confirmed || saving.value) return;
+  }
   saving.value = true;
   error.value = "";
   try {

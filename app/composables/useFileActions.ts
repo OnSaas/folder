@@ -52,6 +52,7 @@ export const useFileActions = () => {
       description: t("file.trashConfirm", { count: files.length }),
       confirmLabel: t("file.moveToTrash"),
       cancelLabel: t("common.cancel"),
+      danger: true,
     });
     if (!ok) return;
     deleting.value = true;
@@ -81,6 +82,7 @@ export const useFileActions = () => {
       description: t("file.deleteForeverConfirm", { count: files.length }),
       confirmLabel: t("file.deleteForever"),
       cancelLabel: t("common.cancel"),
+      danger: true,
     });
     if (!ok) return;
     purging.value = true;
@@ -107,6 +109,7 @@ export const useFileActions = () => {
       description: t("file.emptyTrashConfirm"),
       confirmLabel: t("file.emptyTrash"),
       cancelLabel: t("common.cancel"),
+      danger: true,
     });
     if (!ok) return;
     purging.value = true;
