@@ -3,15 +3,12 @@ import type { DropdownMenuItem } from "@nuxt/ui";
 
 defineProps<{ items: DropdownMenuItem[][] }>();
 const open = useActiveMenu(useId());
-const menuPosition = useFileMenuPosition();
 </script>
 
 <template>
-  <UDropdownMenu
+  <AppDropdownMenu
     v-model:open="open"
     :items="items"
-    :content="{ ...menuPosition, align: 'end' }"
-    :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
   >
     <UButton
       icon="lucide:ellipsis"
@@ -26,5 +23,5 @@ const menuPosition = useFileMenuPosition();
       @dblclick.stop
       @keydown.enter.stop
     />
-  </UDropdownMenu>
+  </AppDropdownMenu>
 </template>

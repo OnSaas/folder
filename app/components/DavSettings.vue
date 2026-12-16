@@ -18,7 +18,6 @@ type DavSettingsView = {
 
 const { t, locale } = useI18n();
 const { ask } = useConfirm();
-const menuPosition = useFileMenuPosition();
 
 const note = ref("");
 const customPassword = ref("");
@@ -297,13 +296,11 @@ const saveUsername = async () => {
           <span v-else class="max-w-28 truncate text-xs text-muted" :title="t(credential.legacy ? 'settings.davLegacyHidden' : 'settings.davUnavailable')">
             {{ t(credential.legacy ? "settings.davLegacyHidden" : "settings.davUnavailable") }}
           </span>
-          <UDropdownMenu
+          <AppDropdownMenu
             :items="credentialActions(credential)"
-            :content="{ ...menuPosition, align: 'end' }"
-            :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
           >
             <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-          </UDropdownMenu>
+          </AppDropdownMenu>
         </li>
       </ul>
       <EmptyState v-else icon="lucide:key-round" :text="t('settings.davEmpty')" />

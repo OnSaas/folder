@@ -30,7 +30,9 @@ export default defineAppConfig({
         leadingIcon: "*:stroke-[1.75px]",
         trailingIcon: "*:stroke-[1.75px]",
         itemLeadingIcon: "*:stroke-[1.75px]",
-        itemTrailingIcon: "*:stroke-[1.75px]",
+        itemLabel: "truncate flex-1 text-left",
+        itemTrailing: "ms-auto inline-flex gap-1.5 items-center",
+        itemTrailingIcon: "shrink-0 *:stroke-[1.75px]",
       },
       defaultVariants: {
         color: "neutral",
@@ -41,7 +43,17 @@ export default defineAppConfig({
     dropdownMenu: {
       slots: {
         itemLeadingIcon: "*:stroke-[1.75px]",
-        itemTrailingIcon: "*:stroke-[1.75px]",
+        itemLabel: "truncate flex-1 text-left",
+        itemTrailing: "ms-auto inline-flex gap-1.5 items-center",
+        itemTrailingIcon: "shrink-0 *:stroke-[1.75px]",
+      },
+    },
+    contextMenu: {
+      slots: {
+        itemLeadingIcon: "*:stroke-[1.75px]",
+        itemLabel: "truncate flex-1 text-left",
+        itemTrailing: "ms-auto inline-flex gap-1.5 items-center",
+        itemTrailingIcon: "shrink-0 *:stroke-[1.75px]",
       },
     },
     navigationMenu: {

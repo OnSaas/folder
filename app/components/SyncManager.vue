@@ -3,7 +3,6 @@ import type { SyncJob, SyncRun } from "~~/server/storage/types";
 import { foldersWithinSource, nextSyncName, syncFolderLabel } from "~/utils/sync-form";
 
 const { t, locale } = useI18n();
-const menuPosition = useFileMenuPosition();
 const route = useRoute();
 const toast = useToast();
 const { data: jobs, refresh } = await useFetch("/api/sync/jobs");
@@ -306,13 +305,11 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
           <StatusDot :label="status(job)" :tone="tone(job)" />
           <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="job.name">{{ job.name }}</span>
           <span class="shrink-0 text-xs text-muted tabular-nums">{{ formatWhen(job.lastRunAt) }}</span>
-          <UDropdownMenu
+          <AppDropdownMenu
             :items="actions(job)"
-            :content="{ ...menuPosition, align: 'end' }"
-            :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
           >
             <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-          </UDropdownMenu>
+          </AppDropdownMenu>
         </div>
         <div class="mt-2 flex min-w-0 items-center gap-1.5 text-sm">
           <Icon name="lucide:hard-drive" class="size-3.5 shrink-0 text-muted" />

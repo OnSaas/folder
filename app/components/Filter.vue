@@ -26,7 +26,7 @@ const hasFilters = computed(() => {
 });
 </script>
 <template>
-  <UPopover v-model:open="open" arrow modal :ui="{ content: 'pointer-events-auto z-50' }">
+  <AppPopover v-model:open="open" arrow modal :ui="{ content: 'pointer-events-auto z-50' }">
     <UChip :show="hasFilters" inset>
       <UButton
         icon="lucide:filter"
@@ -65,5 +65,5 @@ const hasFilters = computed(() => {
         </div>
       </div>
     </template>
-  </UPopover>
+  </AppPopover>
 </template>

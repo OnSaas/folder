@@ -3,7 +3,7 @@ defineProps<{ label: string }>();
 </script>
 
 <template>
-  <UPopover>
+  <AppPopover>
     <UButton
       type="button"
       icon="lucide:info"
@@ -18,5 +18,5 @@ defineProps<{ label: string }>();
         <slot />
       </div>
     </template>
-  </UPopover>
+  </AppPopover>
 </template>
