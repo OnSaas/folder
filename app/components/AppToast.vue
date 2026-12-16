@@ -2,6 +2,15 @@
 const { t } = useI18n();
 const { toasts, remove } = useToast();
 const current = computed(() => toasts.value[0] || null);
+const runAction = async (id: string, action?: { onClick: () => void | Promise<void> }) => {
+  remove(id);
+  if (!action) return;
+  try {
+    await action.onClick();
+  } catch {
+    // The action reports its own failure through the toast channel.
+  }
+};
 const dotClass = computed(() => {
   switch (current.value?.color) {
     case "success":
@@ -36,6 +45,14 @@ const dotClass = computed(() => {
       <span v-if="current.description" class="hidden min-w-0 truncate text-muted sm:inline">
         {{ current.description }}
       </span>
+      <button
+        v-if="current.action"
+        type="button"
+        class="inline-flex h-6 shrink-0 items-center rounded-full px-2 font-medium text-primary hover:bg-muted"
+        @click="runAction(current.id, current.action)"
+      >
+        {{ current.action.label }}
+      </button>
       <button
         type="button"
         class="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted hover:bg-muted hover:text-default"

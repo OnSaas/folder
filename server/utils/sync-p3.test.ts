@@ -23,7 +23,7 @@ import { bucketRepository } from "../repositories/bucket";
 import { storageRepository } from "../repositories/storage";
 import { syncJobRepository } from "../repositories/sync";
 import { keys } from "../storage/keys";
-import { SCHEMA_VERSION, type SyncJob } from "../storage/types";
+import { SCHEMA_VERSION, type SyncJob, type SyncRun } from "../storage/types";
 import { fileEventDelivery, importLegacyFileEvents, recordFileEvent, listPendingFileEvents } from "./file-events";
 import {
   assertNoJobConflicts,
@@ -50,7 +50,7 @@ import {
   type SyncQueueMessageLike,
 } from "../sync/queue";
 import { handleSyncMessage, handleSyncQueueBatch } from "../sync/dispatch";
-import { parseJobBody } from "./sync";
+import { parseJobBody, runSyncJob } from "./sync";
 import { executeImmediateTransfer, immediateJournal } from "./immediate-transfer";
 import { transferObject } from "./transfer";
 
@@ -888,7 +888,7 @@ function sqliteAdapter(db: import("node:sqlite").DatabaseSync): import("../sync/
 async function roundTwoDatabase() {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql"]) {
+  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql", "0004_sync_run_guard.sql"]) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), "utf8"));
   }
   const adapter = sqliteAdapter(db);
@@ -1006,6 +1006,90 @@ describe("Round 2 recovery", () => {
   });
 });
 
+describe("Sync run guards", () => {
+  const emptyRun = (jobId: string, id: string): SyncRun => ({
+    schemaVersion: SCHEMA_VERSION,
+    id,
+    jobId,
+    trigger: "manual",
+    mode: "incremental",
+    status: "running",
+    phase: "scan",
+    startedAt: 1,
+    stats: { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 },
+    errors: [],
+  });
+
+  it("refuses a duplicate manual trigger while the same job has an active run", async () => {
+    const { store, close } = await roundTwoDatabase();
+    try {
+      const j = job({ id: "duplicate-trigger" });
+      await store.saveJob(j);
+      const first = await startSyncRun(j.id, "manual", { store, inline: false, now: 1000 });
+      if (first.skipped) assert.fail("Expected the first run to start");
+      await store.unlockJob(j.id);
+      const second = await startSyncRun(j.id, "manual", { store, inline: false, now: 2000 });
+      assert.equal(second.skipped, true);
+      if (second.skipped) {
+        assert.equal(second.reason, "running");
+        assert.equal((second as { run?: SyncRun }).run?.id, first.run.id);
+      }
+      const backend = await runSyncJob(j, "manual", 3000);
+      assert.equal(backend.skipped, true);
+      if (backend.skipped) assert.equal(backend.reason, "running");
+      assert.equal((await store.listRuns(j.id)).length, 1);
+      assert.equal((await store.getActiveRun(j.id))?.id, first.run.id);
+    } finally {
+      close();
+    }
+  });
+
+  it("rejects a stale status write so an older worker cannot overwrite a newer state", async () => {
+    const { store, close } = await roundTwoDatabase();
+    try {
+      const inserted = await store.saveRun(emptyRun("versioned-job", "versioned-run"));
+      const current = await store.getRun(inserted.id);
+      const stale = await store.getRun(inserted.id);
+      assert.ok(current && stale);
+      current.status = "success";
+      current.phase = "done";
+      await store.saveRun(current);
+      stale.status = "failed";
+      await assert.rejects(store.saveRun(stale), /changed concurrently/);
+      const latest = await store.getRun(inserted.id);
+      assert.equal(latest?.status, "success");
+      assert.equal(latest?.version, current.version);
+    } finally {
+      close();
+    }
+  });
+
+  it("applies concurrent counter increments atomically without read-modify-write loss", async () => {
+    const { store, close } = await roundTwoDatabase();
+    try {
+      const inserted = await store.saveRun(emptyRun("counter-job", "counter-run"));
+      await Promise.all([
+        ...Array.from({ length: 40 }, () => store.incrementRunStats(inserted.id, { copied: 1, bytes: 2 })),
+        ...Array.from({ length: 15 }, () => store.incrementRunStats(inserted.id, { skipped: 1 })),
+      ]);
+      const counted = await store.getRun(inserted.id);
+      assert.equal(counted?.stats.copied, 40);
+      assert.equal(counted?.stats.bytes, 80);
+      assert.equal(counted?.stats.skipped, 15);
+      await store.saveRun({
+        ...counted!,
+        stats: { ...counted!.stats, copied: 0, bytes: 0, skipped: 0 },
+      });
+      const after = await store.getRun(inserted.id);
+      assert.equal(after?.stats.copied, 40);
+      assert.equal(after?.stats.bytes, 80);
+      assert.equal(after?.stats.skipped, 15);
+    } finally {
+      close();
+    }
+  });
+});
+
 describe("P3 D1 migrations", () => {
   it("applies the migration and round-trips jobs, locks, items and snapshots", async () => {
     const { DatabaseSync } = await import("node:sqlite");
@@ -1013,6 +1097,7 @@ describe("P3 D1 migrations", () => {
     const sql = readFileSync(new URL("../../migrations/0001_sync.sql", import.meta.url), "utf8");
     db.exec(sql);
     db.exec(readFileSync(new URL("../../migrations/0003_file_events.sql", import.meta.url), "utf8"));
+    db.exec(readFileSync(new URL("../../migrations/0004_sync_run_guard.sql", import.meta.url), "utf8"));
 
     const adapter = sqliteAdapter(db);
     const kv = new MemoryKv();

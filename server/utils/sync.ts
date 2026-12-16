@@ -97,7 +97,7 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
     });
   }
   const locked = await acquireLock(job.id);
-  if (!locked) return { skipped: true as const };
+  if (!locked) return { skipped: true as const, reason: "locked" as const };
 
   const mode =
     job.mode === "full" ||
@@ -256,8 +256,7 @@ export async function runSyncJob(
       now,
       retry,
     });
-    if (result.skipped) return { skipped: true as const };
-    return { skipped: false as const, run: result.run, job: result.job };
+    return result;
   }
   return runLegacySyncJob(job, trigger, now);
 }

@@ -3,18 +3,46 @@ const restoring = ref(false);
 const settingFavorite = ref(false);
 const purging = ref(false);
 
+type ToastActionInput = {
+  label: string;
+  onClick: () => void | Promise<void>;
+};
+
 export const useFileActions = () => {
   const toast = useToast();
   const { t } = useI18n();
   const { ask } = useConfirm();
   const listedFiles = useState<IFile[]>("files", () => []);
 
-  const notify = (title: string, color: "success" | "error" | "neutral" = "success") => {
-    toast.add({ title, color });
+  const notify = (
+    title: string,
+    color: "success" | "error" | "neutral" = "success",
+    action?: ToastActionInput
+  ) => {
+    toast.add({ title, color, ...(action ? { action } : {}) });
   };
 
   const dropListed = (ids: string[]) => {
     listedFiles.value = omitFileIds(listedFiles.value, ids);
+  };
+
+  const restoreFiles = async (files: string[]) => {
+    if (restoring.value || !files.length) return;
+    restoring.value = true;
+    try {
+      const data = await $fetch<{ status?: string }>(`/api/files/restore`, {
+        method: "POST",
+        body: JSON.stringify(files),
+      });
+      if (data?.status === "success") {
+        dropListed(files);
+        notify(t("file.restored"));
+      } else notify(t("errors.generic"), "error");
+    } catch (err: any) {
+      notify(err?.data?.message || t("errors.generic"), "error");
+    } finally {
+      restoring.value = false;
+    }
   };
 
   const deleteFiles = async (files: string[]) => {
@@ -34,31 +62,15 @@ export const useFileActions = () => {
       });
       if (data?.status === "success") {
         dropListed(files);
-        notify(t("file.trashed"));
+        notify(t("file.trashed"), "success", {
+          label: t("common.undo"),
+          onClick: () => restoreFiles(files),
+        });
       } else notify(t("errors.generic"), "error");
     } catch (err: any) {
       notify(err?.data?.message || t("errors.generic"), "error");
     } finally {
       deleting.value = false;
-    }
-  };
-
-  const restoreFiles = async (files: string[]) => {
-    if (restoring.value || !files.length) return;
-    restoring.value = true;
-    try {
-      const data = await $fetch<{ status?: string }>(`/api/files/restore`, {
-        method: "POST",
-        body: JSON.stringify(files),
-      });
-      if (data?.status === "success") {
-        dropListed(files);
-        notify(t("file.restored"));
-      } else notify(t("errors.generic"), "error");
-    } catch (err: any) {
-      notify(err?.data?.message || t("errors.generic"), "error");
-    } finally {
-      restoring.value = false;
     }
   };
 

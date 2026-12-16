@@ -2,6 +2,11 @@ import { TOAST_DURATION_MS } from "../utils/toast";
 
 export type ToastColor = "primary" | "secondary" | "success" | "info" | "warning" | "error" | "neutral";
 
+export type ToastAction = {
+  label: string;
+  onClick: () => void | Promise<void>;
+};
+
 export type AppToast = {
   id: string;
   title?: string;
@@ -9,6 +14,7 @@ export type AppToast = {
   color?: ToastColor;
   duration?: number;
   open?: boolean;
+  action?: ToastAction;
 };
 
 export type ToastInput = Omit<Partial<AppToast>, "id"> & { title?: string };

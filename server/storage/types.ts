@@ -130,6 +130,7 @@ export type SyncRun = {
   phase?: SyncRunPhase;
   stopRequested?: SyncStopRequest;
   currentPath?: string;
+  version?: number;
   startedAt: number;
   finishedAt?: number;
   leaseUntil?: number;

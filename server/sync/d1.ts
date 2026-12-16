@@ -7,7 +7,11 @@ import type {
   SyncStopRequest,
   TransferItem,
 } from "../storage/types";
-import type { SyncStore } from "./store";
+import {
+  SyncRunVersionConflictError,
+  type SyncStatsDelta,
+  type SyncStore,
+} from "./store";
 
 export type D1Result<T = Record<string, unknown>> = {
   results?: T[];
@@ -110,6 +114,7 @@ function runFromRow(row: Record<string, unknown>): SyncRun {
     phase: String(row.phase || "scan") as SyncRunPhase,
     stopRequested: row.stop_requested ? String(row.stop_requested) as SyncStopRequest : undefined,
     currentPath: row.current_path ? String(row.current_path) : undefined,
+    version: num(row.version),
     startedAt: num(row.started_at),
     finishedAt: row.finished_at == null ? undefined : num(row.finished_at),
     leaseUntil: row.lease_until == null ? undefined : num(row.lease_until),
@@ -328,6 +333,15 @@ export class D1SyncStore implements SyncStore {
     return rows.length ? runFromRow(rows[0]!) : null;
   }
 
+  async getActiveRun(jobId: string) {
+    const rows = await this.rows(
+      `SELECT * FROM sync_runs WHERE job_id = ? AND status IN ('queued', 'running')
+       ORDER BY started_at DESC, id DESC LIMIT 1`,
+      jobId
+    );
+    return rows.length ? runFromRow(rows[0]!) : null;
+  }
+
   async listRecentRuns(limit: number, syncOnly = false) {
     const rows = await this.rows(
       `SELECT * FROM sync_runs ${syncOnly ? "WHERE trigger != 'immediate'" : ""}
@@ -347,12 +361,14 @@ export class D1SyncStore implements SyncStore {
   }
 
   private runStatement(run: SyncRun) {
+    const expectedVersion = run.version ?? 0;
+    const nextVersion = expectedVersion + 1;
     const query = `INSERT INTO sync_runs (
         id, job_id, trigger, mode, status, phase, started_at, finished_at,
         lease_until, cursor, scanned, copied, skipped, deleted, failed, bytes,
-        error, created_at, updated_at, job_configuration
+        error, created_at, updated_at, job_configuration, version
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-        (SELECT config FROM sync_job_configurations WHERE id = ?))
+        (SELECT config FROM sync_job_configurations WHERE id = ?), ?)
       ON CONFLICT(id) DO UPDATE SET
         job_id=excluded.job_id,
         trigger=excluded.trigger,
@@ -363,14 +379,10 @@ export class D1SyncStore implements SyncStore {
         finished_at=excluded.finished_at,
         lease_until=excluded.lease_until,
         cursor=excluded.cursor,
-        scanned=excluded.scanned,
-        copied=excluded.copied,
-        skipped=excluded.skipped,
-        deleted=excluded.deleted,
-        failed=excluded.failed,
-        bytes=excluded.bytes,
         error=excluded.error,
-        updated_at=excluded.updated_at`;
+        updated_at=excluded.updated_at,
+        version=sync_runs.version + 1
+      WHERE sync_runs.version = ?`;
     const params = [
       run.id,
       run.jobId,
@@ -392,18 +404,58 @@ export class D1SyncStore implements SyncStore {
       run.startedAt,
       Date.now(),
       run.jobId,
+      nextVersion,
+      expectedVersion,
     ];
-    return { query, params };
+    return { query, params, nextVersion };
   }
 
   async saveRun(run: SyncRun) {
-    const { query, params } = this.runStatement(run);
-    await this.run(query, ...params);
+    const { query, params, nextVersion } = this.runStatement(run);
+    const result = await this.run(query, ...params);
+    if (!(result.meta?.changes ?? 0)) throw new SyncRunVersionConflictError();
+    run.version = nextVersion;
     return run;
   }
 
+  async incrementRunStats(id: string, delta: SyncStatsDelta) {
+    const result = await this.run(
+      `UPDATE sync_runs SET scanned = scanned + ?, copied = copied + ?,
+        skipped = skipped + ?, deleted = deleted + ?, failed = failed + ?,
+        bytes = bytes + ?, updated_at = ?
+       WHERE id = ?`,
+      delta.scanned ?? 0,
+      delta.copied ?? 0,
+      delta.skipped ?? 0,
+      delta.deleted ?? 0,
+      delta.failed ?? 0,
+      delta.bytes ?? 0,
+      Date.now(),
+      id
+    );
+    if (!(result.meta?.changes ?? 0)) return null;
+    const rows = await this.rows<{
+      scanned: number;
+      copied: number;
+      skipped: number;
+      deleted: number;
+      failed: number;
+      bytes: number;
+    }>("SELECT scanned, copied, skipped, deleted, failed, bytes FROM sync_runs WHERE id = ?", id);
+    if (!rows.length) return null;
+    const row = rows[0]!;
+    return {
+      scanned: num(row.scanned),
+      copied: num(row.copied),
+      skipped: num(row.skipped),
+      deleted: num(row.deleted),
+      failed: num(row.failed),
+      bytes: num(row.bytes),
+    };
+  }
+
   async acceptEventRun(eventId: string, run: SyncRun) {
-    const { query, params } = this.runStatement(run);
+    const { query, params, nextVersion } = this.runStatement(run);
     // The unique delivery insert must fail on duplicates so D1 rolls back
     // the run insert as part of the same transaction.
     try {
@@ -412,6 +464,7 @@ export class D1SyncStore implements SyncStore {
         this.db.prepare(`INSERT INTO file_event_deliveries (event_id, job_id, run_id)
           VALUES (?, ?, ?)`).bind(eventId, run.jobId, run.id),
       ]);
+      run.version = nextVersion;
       return true;
     } catch (error) {
       const delivery = await this.db.prepare(`SELECT run_id FROM file_event_deliveries

@@ -25,7 +25,7 @@ import { getJson, setJson, delKey } from "../storage/kv";
 import { keys } from "../storage/keys";
 import { syncJobRepository } from "../repositories/sync";
 import { stopAtCheckpoint } from "./checkpoint";
-import type { SyncStore } from "./store";
+import type { SyncStatsDelta, SyncStore } from "./store";
 import { getSyncQueue, sendSyncMessage } from "./queue";
 import { getD1Binding, getSyncStore, requireSyncStore } from "./runtime";
 
@@ -90,6 +90,23 @@ export function backoffMs(attempts: number) {
 
 function emptyStats(): SyncRun["stats"] {
   return { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 };
+}
+
+async function addRunStats(store: SyncStore, run: SyncRun, delta: SyncStatsDelta) {
+  const stats = await store.incrementRunStats(run.id, delta);
+  if (stats) {
+    run.stats = stats;
+    return stats;
+  }
+  run.stats = {
+    scanned: run.stats.scanned + (delta.scanned ?? 0),
+    copied: run.stats.copied + (delta.copied ?? 0),
+    skipped: run.stats.skipped + (delta.skipped ?? 0),
+    deleted: run.stats.deleted + (delta.deleted ?? 0),
+    failed: run.stats.failed + (delta.failed ?? 0),
+    bytes: run.stats.bytes + (delta.bytes ?? 0),
+  };
+  return run.stats;
 }
 
 export function sourceVersionOf(meta: {
@@ -332,8 +349,16 @@ export async function startSyncRun(
   validateJob(job);
   assertNoJobConflicts(job, await store.listJobs(), await syncStorageRoutes());
 
+  const activeBeforeLock = await store.getActiveRun(job.id);
+  if (activeBeforeLock) {
+    return { skipped: true as const, reason: "running" as const, run: activeBeforeLock };
+  }
   const locked = await lockJob(store, job.id, now);
-  if (!locked) return { skipped: true as const, reason: "locked" };
+  if (!locked) {
+    const active = await store.getActiveRun(job.id);
+    if (active) return { skipped: true as const, reason: "running" as const, run: active };
+    return { skipped: true as const, reason: "locked" as const };
+  }
   const currentJob = await store.getJob(job.id);
   if (!currentJob || !currentJob.enabled || (currentJob.pausedReason && !opts.retry)) {
     await store.unlockJob(job.id, now);
@@ -483,12 +508,19 @@ export async function scanRunStep(
     return false;
   }
   const items: TransferItem[] = [];
+  const pending = { scanned: 0, skipped: 0 };
+  const flushStats = async () => {
+    if (!pending.scanned && !pending.skipped) return;
+    await addRunStats(store, run, pending);
+    pending.scanned = 0;
+    pending.skipped = 0;
+  };
   const bucketName = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
 
   for (const meta of page.items) {
     const rel = relativePath(meta.path, job.sourcePrefix);
     if (rel === null) {
-      run.stats.skipped += 1;
+      pending.skipped += 1;
       continue;
     }
     const targetPath = joinPrefix(job.targetPrefix, rel || meta.path.split("/").pop() || "");
@@ -496,12 +528,12 @@ export async function scanRunStep(
     const route = JSON.stringify([job.sourceStorageId || "primary", meta.path, job.targetStorageId, targetPath]);
     const itemId = await transferItemId(run.id, route, version);
     if (!isIncluded(meta.path, meta.path.split("/").pop() || "", job.includes)) {
-      run.stats.skipped += 1;
+      pending.skipped += 1;
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
       continue;
     }
     if (isExcluded(meta.path, meta.path.split("/").pop() || "", job.excludes)) {
-      run.stats.skipped += 1;
+      pending.skipped += 1;
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
       continue;
     }
@@ -512,9 +544,11 @@ export async function scanRunStep(
       const message = errorMessage(err);
       if (isAuthError(message)) {
         await store.upsertItems(items);
+        await flushStats();
         await pauseForAuth(store, job, run, message, now);
         return false;
       }
+      await flushStats();
       await failRun(store, run, err, now);
       return false;
     }
@@ -523,16 +557,17 @@ export async function scanRunStep(
     if ((run.mode === "incremental" && destMeta && previous?.targetPath === targetPath
       && previous.version === version && previous.targetVersion === sourceVersionOf(destMeta))
       || !shouldCopy(job.conflict, meta, destMeta)) {
-      run.stats.skipped += 1;
+      pending.skipped += 1;
       items.push(baseItem(itemId, run, job, meta, targetPath, version, "skipped", now));
       continue;
     }
     items.push(baseItem(itemId, run, job, meta, targetPath, version, "pending", now));
   }
 
-  run.stats.scanned += page.items.length;
+  pending.scanned += page.items.length;
   run.cursor = page.nextCursor;
   await store.upsertItems(items);
+  await flushStats();
   if (await stopAtCheckpoint(store, run, job)) return false;
 
   if (page.nextCursor) {
@@ -697,8 +732,7 @@ export async function processItemBatch(
     await store.setCurrentPath(run.id, item.sourcePath);
     try {
       const result = await processItem(store, item, job, src, dst, now, bucketName);
-      run.stats.copied += 1;
-      run.stats.bytes += result.bytes;
+      await addRunStats(store, run, { copied: 1, bytes: result.bytes });
       if (result.warning && run.errors.length < MAX_RUN_ERRORS) {
         run.errors.push({ path: item.sourcePath, message: result.warning });
       }
@@ -721,7 +755,7 @@ export async function processItemBatch(
         item.status = "failed";
         item.nextAttemptAt = null;
         await store.updateItem(item);
-        run.stats.failed += 1;
+        await addRunStats(store, run, { failed: 1 });
         if (run.errors.length < MAX_RUN_ERRORS) {
           run.errors.push({ path: item.sourcePath, message });
         }
@@ -853,7 +887,7 @@ export async function finalizeRun(
             throw new Error("源或目标已变化，需人工处理");
           }
           await store.deleteSnapshot(job.id, snapshot.sourcePath);
-          run.stats.deleted += 1;
+          await addRunStats(store, run, { deleted: 1 });
         } catch (error) {
           blocked = true;
           if (run.errors.length < MAX_RUN_ERRORS) run.errors.push({ path: snapshot.targetPath, message: errorMessage(error) });
