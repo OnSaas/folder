@@ -105,17 +105,17 @@ const onSubmit = async () => {
             class="w-full"
           />
         </UFormField>
-        <div class="flex justify-end gap-4 mt-8">
-          <UButton :label="$t('common.cancel')" color="neutral" @click="open = false" />
-          <UButton
-            :label="$t('common.submit')"
-            color="primary"
-            variant="solid"
-            :loading="loading"
-            @click="onSubmit"
-          />
-        </div>
       </div>
+    </template>
+    <template #footer>
+      <UButton :label="$t('common.cancel')" color="neutral" @click="open = false" />
+      <UButton
+        :label="$t('common.submit')"
+        color="primary"
+        variant="solid"
+        :loading="loading"
+        @click="onSubmit"
+      />
     </template>
   </UModal>
   <AppDropdownMenu

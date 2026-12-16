@@ -175,7 +175,7 @@ watch(filesTick, () => refresh());
           v-if="endpoint === 'trash'"
           color="error"
           variant="outline"
-          icon="lucide:trash-2"
+          icon="lucide:trash"
           class="h-9 justify-center sm:h-8 max-sm:h-11"
           :disabled="!files.length || purging"
           :loading="purging && !selected.length"

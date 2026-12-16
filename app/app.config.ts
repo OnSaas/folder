@@ -33,6 +33,7 @@ export default defineAppConfig({
         itemLabel: "truncate flex-1 text-left",
         itemTrailing: "ms-auto inline-flex gap-1.5 items-center",
         itemTrailingIcon: "shrink-0 *:stroke-[1.75px]",
+        content: "folder-select-panel",
       },
       defaultVariants: {
         color: "neutral",
@@ -70,7 +71,19 @@ export default defineAppConfig({
     },
     modal: {
       slots: {
-        footer: "flex items-center justify-end gap-1.5 p-4 sm:px-6",
+        header: "folder-modal-header",
+        wrapper: "folder-modal-heading",
+        body: "folder-modal-body",
+        footer: "folder-modal-footer flex items-center justify-end gap-1.5 p-4 sm:px-6",
+        close: "folder-modal-close",
+      },
+      variants: {
+        fullscreen: {
+          false: {
+            content: "folder-modal-sheet",
+            overlay: "folder-modal-backdrop",
+          },
+        },
       },
     },
   },

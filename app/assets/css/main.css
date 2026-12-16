@@ -178,3 +178,59 @@ body {
     animation: none;
   }
 }
+
+.folder-modal-backdrop,
+.folder-modal-sheet {
+  z-index: 30;
+}
+
+.folder-modal-backdrop {
+  touch-action: none;
+}
+
+.folder-modal-sheet .folder-modal-body {
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.5rem;
+}
+
+/* Nuxt UI portals select panels next to the dialog, outside its scroll area. */
+body:has(.folder-modal-sheet[data-state="open"]) .folder-select-panel {
+  z-index: 40;
+}
+
+@media (width < 640px) {
+  .folder-modal-sheet {
+    --sheet-start: max(0.75rem, env(safe-area-inset-left));
+    --sheet-end: max(0.75rem, env(safe-area-inset-right));
+    --sheet-top: max(0.75rem, env(safe-area-inset-top));
+    --sheet-bottom: max(0.75rem, env(safe-area-inset-bottom));
+
+    top: auto;
+    bottom: calc(var(--folder-viewport-bottom, 0px) + var(--sheet-bottom));
+    left: calc(var(--folder-viewport-left, 0px) + var(--sheet-start));
+    width: calc(var(--folder-viewport-width, 100%) - var(--sheet-start) - var(--sheet-end));
+    max-height: calc(var(--folder-viewport-height, 100dvh) - var(--sheet-top) - var(--sheet-bottom));
+    translate: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .folder-modal-sheet :is(.folder-modal-header, .folder-modal-footer) {
+    flex-shrink: 0;
+  }
+
+  .folder-modal-sheet .folder-modal-heading {
+    min-width: 0;
+    padding-inline-end: 2rem;
+    overflow-wrap: anywhere;
+  }
+
+  .folder-modal-sheet .folder-modal-body {
+    /* Keep a scrollable area even when the keyboard leaves very little room. */
+    min-height: 3.5rem;
+  }
+
+  .folder-modal-sheet .folder-modal-footer {
+    flex-wrap: wrap;
+  }
+}

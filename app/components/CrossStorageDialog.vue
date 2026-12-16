@@ -48,7 +48,7 @@ async function submit() {
 <template>
   <UModal v-model:open="open" :title="t(action === 'move' ? 'operations.moveAcross' : 'operations.copyAcross')">
     <template #body>
-      <form class="grid gap-3" @submit.prevent="submit">
+      <form id="cross-storage-form" class="grid gap-3" @submit.prevent="submit">
         <UFormField :label="t('settings.syncTarget')">
           <USelect v-model="target" :items="targets" class="w-full" :placeholder="t('operations.chooseTarget')" />
           <p v-if="!targets.length" class="mt-1 text-xs text-muted">{{ t("operations.noWritableTarget") }}</p>
@@ -56,13 +56,13 @@ async function submit() {
         <UFormField :label="t('operations.examplePath')">
           <UInput v-model="path" class="w-full" required />
         </UFormField>
-        <div class="flex justify-end gap-2">
-          <UButton color="neutral" variant="ghost" type="button" @click="open = false">{{ t("common.cancel") }}</UButton>
-          <UButton type="submit" color="primary" variant="solid" :disabled="!target || !path.trim()" :loading="busy">
-            {{ t(action === "move" ? "move.action" : "common.copy") }}
-          </UButton>
-        </div>
       </form>
+    </template>
+    <template #footer>
+      <UButton color="neutral" variant="ghost" type="button" @click="open = false">{{ t("common.cancel") }}</UButton>
+      <UButton type="submit" form="cross-storage-form" color="primary" variant="solid" :disabled="!target || !path.trim()" :loading="busy">
+        {{ t(action === "move" ? "move.action" : "common.copy") }}
+      </UButton>
     </template>
   </UModal>
 </template>

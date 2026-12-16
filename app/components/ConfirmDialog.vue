@@ -14,10 +14,6 @@ const open = computed({
     v-model:open="open"
     :title="pending?.title || ''"
     :description="pending?.description || ''"
-    :close="false"
-    :ui="{
-      content: 'max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:w-auto max-sm:max-w-none max-sm:translate-none max-sm:max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1.5rem)] overflow-y-auto',
-    }"
   >
     <template #footer>
       <div class="flex w-full flex-wrap justify-end gap-2">
