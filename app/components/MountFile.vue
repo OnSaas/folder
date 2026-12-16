@@ -117,9 +117,10 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   ];
 });
 
-function onCardClick(target: "icon" | "surface" = "surface") {
-  if (fileClickAction({ target, multiSelect: props.multiSelect }) === "select") emit("select", props.item);
-  else emit("open", props.item);
+function onCardClick(event: MouseEvent) {
+  const action = resolveFileClick(event.target, { multiSelect: props.multiSelect });
+  if (action === "select") emit("select", props.item);
+  else if (action === "open") emit("open", props.item);
 }
 
 function downloadUrl(download = false) {
@@ -216,31 +217,40 @@ async function submitCopy() {
           : ['min-h-11 w-full px-2 gap-2 sm:gap-3 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
       ]"
       data-file-card
-      @click.stop="onCardClick()"
+      @click.stop="onCardClick"
     >
-      <button
-        type="button"
-        data-file-select
-        :aria-label="`${t('file.select')}: ${displayName(item.name)}`"
-        :aria-pressed="selected"
+      <div
         :class="[
-          'flex shrink-0 items-center justify-center bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+          'relative shrink-0 overflow-hidden bg-muted',
           dir === 'col' ? 'h-16 w-full' : 'size-8 rounded-md',
         ]"
-        @click.stop="onCardClick('icon')"
       >
         <Icon
           :name="item.type === 'folder' ? 'lucide:folder' : 'lucide:file'"
-          class="size-6 shrink-0 text-(--folder-accent)"
+          :class="[
+            'pointer-events-none text-(--folder-accent)',
+            dir === 'col' ? 'absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2' : 'absolute inset-0 m-auto size-6',
+          ]"
         />
-      </button>
+        <button
+          type="button"
+          data-file-select
+          :aria-label="`${t('file.select')}: ${displayName(item.name)}`"
+          :aria-pressed="selected"
+          :class="[
+            'absolute z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+            dir === 'col' ? 'top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 rounded-md' : 'inset-0',
+          ]"
+          @click.stop="onCardClick"
+        />
+      </div>
       <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'flex-1']">
         <button
           type="button"
           data-file-name
           class="min-w-0 flex-1 text-left"
           :title="displayName(item.name)"
-          @click.stop="onCardClick()"
+          @click.stop="onCardClick"
         >
           <span class="block truncate text-sm font-medium">{{ displayName(item.name) }}</span>
           <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">{{ sizeLabel }}</span>
