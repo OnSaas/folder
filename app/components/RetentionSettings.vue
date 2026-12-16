@@ -7,6 +7,13 @@ const busy = ref(false);
 const error = ref("");
 const loaded = ref(false);
 const feedback = ref<{ id: string; result: RetentionResult; executed: boolean }>();
+
+function unavailableMessage(rule: RetentionRule) {
+  if (rule.unavailableReason === "trashed") return t("retention.folderInTrash");
+  if (rule.unavailableReason === "missing") return t("retention.folderMissing");
+  return t("retention.unavailable");
+}
+
 onMounted(async () => {
   try {
     await load();
@@ -46,13 +53,13 @@ async function act(rule: RetentionRule, action: "toggle" | "preview" | "run" | "
       <li v-for="rule in rules" :key="rule.folderId" class="min-w-0 space-y-3 p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
-            <p class="text-sm font-medium break-all">{{ rule.path ? '/' + rule.path : t('retention.unavailable') }}</p>
+            <p class="text-sm font-medium break-all">{{ rule.path ? '/' + rule.path : unavailableMessage(rule) }}</p>
             <p class="mt-1 text-sm text-muted">{{ t('retention.keepSummary', { count: rule.keep }) }}</p>
           </div>
           <USwitch :model-value="rule.enabled" :label="t('retention.enabled')" :disabled="busy || !rule.available" @update:model-value="act(rule, 'toggle')" />
         </div>
-        <p v-if="!rule.available" class="text-sm text-error">{{ t('retention.unavailable') }}</p>
-        <p v-else-if="!rule.enabled" class="text-sm text-muted">{{ t('retention.disabled') }}</p>
+        <p v-if="!rule.available && rule.path" class="text-sm text-muted">{{ unavailableMessage(rule) }}</p>
+        <p v-if="rule.available && !rule.enabled" class="text-sm text-muted">{{ t('retention.disabled') }}</p>
         <div class="flex flex-wrap gap-2">
           <UButton size="sm" color="neutral" variant="outline" :disabled="busy || !rule.available" @click="act(rule, 'preview')">{{ t('retention.preview') }}</UButton>
           <UButton size="sm" color="neutral" variant="outline" :disabled="busy || !rule.available || !rule.enabled" @click="act(rule, 'run')">{{ t('retention.run') }}</UButton>

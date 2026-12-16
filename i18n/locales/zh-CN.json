@@ -465,6 +465,8 @@
     "failed": "{count} 份文件移动失败",
     "bytes": "{size} B",
     "unavailable": "文件夹不可用",
+    "folderInTrash": "文件夹在回收站中。恢复文件夹后，此规则将重新可用",
+    "folderMissing": "文件夹已不存在",
     "disabled": "请先启用规则",
     "invalidCount": "请输入 1 至 1000 的整数",
     "invalidPath": "文件夹路径无效",

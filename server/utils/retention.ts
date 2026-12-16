@@ -12,7 +12,7 @@ import { withFileMutationLock } from "./file-mutation-lock";
 import { toDisplayPath } from "./namespace";
 
 type Scope = { name: string; userId: string };
-type StoredRule = Omit<RetentionRule, "path" | "available">;
+type StoredRule = Omit<RetentionRule, "path" | "available" | "unavailableReason">;
 type RuleTarget = { folderId: string; path?: string; storageId?: string };
 type FolderTarget = { folder: FileRecord; display: string };
 
@@ -62,12 +62,14 @@ async function belongsToScope(scope: Scope, file: FileRecord) {
   return ids.includes(file.id);
 }
 
+async function isEligibleFolder(scope: Scope, file: FileRecord) {
+  return isFolderRecord(file) && isPrimaryRecord(file) && await belongsToScope(scope, file);
+}
+
 async function folderById(scope: Scope, id: string) {
   if (typeof id !== "string" || !id) return null;
   const file = await fileRepository.get(id);
-  if (!file || !isFolderRecord(file) || !isPrimaryRecord(file) ||
-      !await belongsToScope(scope, file)) return null;
-  return file;
+  return file && await isEligibleFolder(scope, file) ? file : null;
 }
 
 async function livePathOwners(scope: Scope, ...paths: unknown[]) {
@@ -192,14 +194,18 @@ async function requireFolder(scope: Scope, target: RuleTarget): Promise<FolderTa
 
 export async function listRetentionRules(scope: Scope): Promise<RetentionRule[]> {
   const rules = (await readRules())[scopeKey(scope)] ?? [];
-  return Promise.all(rules.map(async (rule) => {
-    const folder = await folderById(scope, rule.folderId);
-    const live = folder ? await resolveLiveFolder(scope, folder) : null;
-    return {
-      ...rule,
-      path: folder ? (live ?? (displayPathOf(scope, folder.path) || cleanPath(String(folder.name || "")))) : "",
-      available: Boolean(live),
-    };
+  return Promise.all(rules.map(async (rule): Promise<RetentionRule> => {
+    const record = typeof rule.folderId === "string" && rule.folderId
+      ? await fileRepository.get(rule.folderId)
+      : null;
+    if (!record) return { ...rule, path: "", available: false, unavailableReason: "missing" };
+    if (!await isEligibleFolder(scope, record)) {
+      return { ...rule, path: "", available: false, unavailableReason: "other" };
+    }
+    const live = await resolveLiveFolder(scope, record);
+    if (live) return { ...rule, path: live, available: true };
+    const path = displayPathOf(scope, record.path) || cleanPath(String(record.name || ""));
+    return { ...rule, path, available: false, unavailableReason: record.deletedAt ? "trashed" : "other" };
   }));
 }
 
