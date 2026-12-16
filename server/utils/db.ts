@@ -6,11 +6,16 @@ import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
 import { favoriteRepository } from "../repositories/favorite";
 import { tError } from "./i18n";
-import { trashObjectKey } from "../storage/drivers";
+import { getDriver, trashObjectKey } from "../storage/drivers";
+import { copyBlob, moveBlob } from "./blob";
 import { toDisplayPath } from "./namespace";
 import { planRestore } from "./restore-plan";
-import { moveBlob, copyBlob } from "./blob";
 import { paginateList } from "./pagination";
+import {
+  measureFolderTree,
+  measureTrashFolder,
+  type FolderMeasure,
+} from "./folder-measure";
 
 function fail(status: number, key: string): never {
   throw createError({ status, message: tError(useEvent(), key) });
@@ -151,6 +156,44 @@ async function withFavorite(userId: string, files: FileRecord[]) {
   );
 }
 
+async function folderExtras(bucketName: string, files: FileRecord[]) {
+  const extras = new Map<string, FolderMeasure>();
+  for (const file of files) {
+    if (file.type !== "folder" || file.deletedAt) continue;
+    extras.set(
+      file.id,
+      await measureFolderTree(file.id, async (id) => {
+        const kids = await fileRepository.listChildren(bucketName, id);
+        return kids.map((kid) => ({
+          id: kid.id,
+          type: kid.type,
+          size: kid.size,
+          deletedAt: kid.deletedAt,
+        }));
+      })
+    );
+  }
+  return extras;
+}
+
+function applyFolderExtras<T extends { id: string }>(
+  rows: T[],
+  extras: Map<string, FolderMeasure>
+) {
+  return rows.map((row) => {
+    const extra = extras.get(row.id);
+    return extra ? { ...row, count: extra.count, folderBytes: extra.folderBytes } : row;
+  });
+}
+
+async function presentFiles(userId: string, bucketName: string, files: FileRecord[]) {
+  const [rows, extras] = await Promise.all([
+    withFavorite(userId, files),
+    folderExtras(bucketName, files),
+  ]);
+  return applyFolderExtras(rows, extras);
+}
+
 function applyFileFilters(list: FileRecord[], queryString: QueryString) {
   let next = list.filter((file) => !file.deletedAt);
   if (queryString["filters[contentType]"]) {
@@ -172,7 +215,7 @@ export const getFiles = async (event, bucketName: string, userId: string) => {
   const sorted = sortFiles(list, queryString);
   const page = paginate(sorted, queryString);
   return {
-    data: await withFavorite(userId, page.data),
+    data: await presentFiles(userId, bucketName, page.data),
     nextPage: page.nextPage,
   };
 };
@@ -380,7 +423,7 @@ export const getFavorites = async (event: any, bucketName: string, userId: strin
   const sorted = sortFiles(files, queryString);
   const page = paginate(sorted, queryString);
   return {
-    data: await withFavorite(userId, page.data),
+    data: await presentFiles(userId, bucketName, page.data),
     nextPage: page.nextPage,
   };
 };
@@ -392,8 +435,9 @@ export const getRecent = async (event: any, userId: string) => {
   );
   const sorted = sortFiles(files, { ...queryString, sortBy: "updatedAt", order: "desc" });
   const page = paginate(sorted, queryString);
+  const bucketName = page.data[0]?.bucketName || "";
   return {
-    data: await withFavorite(userId, page.data),
+    data: bucketName ? await presentFiles(userId, bucketName, page.data) : await withFavorite(userId, page.data),
     nextPage: page.nextPage,
   };
 };
@@ -575,10 +619,67 @@ export const getTrashed = async (event: any, userId: string) => {
   const files = await fileRepository.listTrash(userId);
   const sorted = [...files].sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
   const page = paginate(sorted, queryString);
+  const extras = new Map<string, FolderMeasure>();
+  for (const file of page.data) {
+    if (file.type === "folder") extras.set(file.id, measureTrashFolder(file.path, sorted));
+  }
   return {
-    data: page.data.map((file) => toApiFile(file)),
+    data: applyFolderExtras(
+      page.data.map((file) => toApiFile(file)),
+      extras
+    ),
     nextPage: page.nextPage,
   };
+};
+
+function expandTrashSelection(trash: FileRecord[], requested: FileRecord[]) {
+  const selected = new Map<string, FileRecord>();
+  for (const item of requested) {
+    selected.set(item.id, item);
+    if (item.type !== "folder") continue;
+    const base = item.path.replace(/\/+$/, "");
+    const prefix = `${base}/`;
+    for (const other of trash) {
+      if (other.path === base || other.path.startsWith(prefix)) selected.set(other.id, other);
+    }
+  }
+  return [...selected.values()];
+}
+
+async function deleteTrashBlob(file: FileRecord) {
+  if (file.type === "folder") return;
+  const driver = getDriver();
+  if (file.trashKey) {
+    await driver.delete(file.trashKey);
+    return;
+  }
+  const live = await fileRepository.getByPath(file.bucketName, file.path);
+  if (!live) await driver.delete(file.path);
+}
+
+export const purgeTrashed = async (
+  bucketName: string,
+  userId: string,
+  ids: string[] | "all"
+) => {
+  const trash = (await fileRepository.listTrash(userId)).filter(
+    (file) => file.bucketName === bucketName && file.deletedAt
+  );
+  const requested = ids === "all"
+    ? trash
+    : ids.map((id) => trash.find((file) => file.id === id)).filter((file): file is FileRecord => Boolean(file));
+  if (ids !== "all" && requested.length !== ids.length) fail(404, "errors.fileNotFound");
+  const victims = expandTrashSelection(trash, requested);
+  try {
+    for (const file of victims) await deleteTrashBlob(file);
+  } catch {
+    fail(500, "errors.cantDelete");
+  }
+  for (const file of victims) {
+    await fileRepository.purge(file);
+    await favoriteRepository.remove(file.userId, file.id);
+  }
+  return { success: true, deleted: victims.length };
 };
 
 async function rewriteDescendants(

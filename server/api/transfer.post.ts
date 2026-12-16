@@ -9,6 +9,14 @@ import { toObjectPath } from "~~/server/utils/namespace";
 import { prepareSystemWrite } from "~~/server/services/files";
 import { recordFileEvent } from "~~/server/utils/file-events";
 import { executeImmediateTransfer, immediateJournal } from "~~/server/utils/immediate-transfer";
+import { invalidateList } from "~~/server/utils/mounts";
+import {
+  collectPrimaryFolder,
+  collectRemoteFolder,
+  copyFolderEntries,
+  removePrimaryTree,
+  removeRemoteTree,
+} from "~~/server/utils/cross-storage";
 
 export default defineEventHandler(async (event) => {
   const body = await readBody(event);
@@ -26,7 +34,7 @@ export default defineEventHandler(async (event) => {
   const mode = move ? "move" : "copy";
   const result = await executeImmediateTransfer(
     immediateJournal(), { mode, sourcePath: fromPath, targetPath: toPath },
-    async (transferId, copied) => {
+    async (transferId, copiedBytes) => {
       const [srcRec, dstRec] = await Promise.all([
         storageRepository.get(fromStorage), storageRepository.get(toStorage),
       ]);
@@ -44,6 +52,39 @@ export default defineEventHandler(async (event) => {
       const targetKey = toPrimary ? toObjectPath(bucket.name, toPath) : toPath;
       const [src, dst] = await Promise.all([getStoredDriver(fromStorage), getStoredDriver(toStorage)]);
       const sourceFile = fromPrimary ? await fileRepository.getByPath(bucket.name, sourceKey) : null;
+      const primaryFolder = Boolean(
+        fromPrimary && sourceFile && sourceFile.userId === user.id && !sourceFile.deletedAt && sourceFile.type === "folder"
+      );
+      const remoteHead = fromPrimary
+        ? null
+        : (await src.head(sourceKey)) || (await src.head(`${sourceKey}/`));
+      const remoteFolder = Boolean(remoteHead?.isDir);
+      if (primaryFolder || remoteFolder) {
+        const collected = primaryFolder
+          ? await collectPrimaryFolder(bucket.name, sourceKey, user.id)
+          : { folderId: "", entries: await collectRemoteFolder(src, sourceKey) };
+        if (!collected) throw createError({ status: 404, message: "Source file not found" });
+        const copied = await copyFolderEntries({
+          src, dst, entries: collected.entries, targetKey,
+          toPrimary: toPrimary ? { bucketName: bucket.name, userId: user.id, transferId } : undefined,
+        });
+        await copiedBytes(copied.bytes, collected.entries.length || 1);
+        return {
+          result: {
+            ok: true as const,
+            mode,
+            bytes: copied.bytes,
+            verified: true,
+            sourceDeleted: false,
+          },
+          removeSource: move
+            ? async () => {
+                if (primaryFolder && collected.folderId) await removePrimaryTree(bucket.name, collected.folderId);
+                else await removeRemoteTree(src, sourceKey, collected.entries);
+              }
+            : undefined,
+        };
+      }
       if (fromPrimary && (!sourceFile || sourceFile.userId !== user.id || sourceFile.deletedAt || sourceFile.type === "folder")) {
         throw createError({ status: 404, message: "Source file not found" });
       }
@@ -60,10 +101,20 @@ export default defineEventHandler(async (event) => {
           storageName: dstRec.name, userId: user.id, version: transferId, activityOnly: true,
         });
       }
-      await copied(result.bytes);
+      await copiedBytes(result.bytes);
       return { result: { ...result, warning: move ? SOURCE_RETAINED : undefined } };
     }
   );
+  if (!result.cancelled) {
+    if (fromStorage !== "primary") {
+      const srcRec = await storageRepository.get(fromStorage);
+      if (srcRec && srcRec.id !== "primary") await invalidateList(srcRec, fromPath);
+    }
+    if (toStorage !== "primary") {
+      const dstRec = await storageRepository.get(toStorage);
+      if (dstRec && dstRec.id !== "primary") await invalidateList(dstRec, toPath);
+    }
+  }
 
   if (result.cancelled) throw createError({ status: 409, message: "Transfer cancelled" });
   return result;

@@ -20,7 +20,8 @@ export type FileMenuHandlers = {
   crossCopy: () => void;
   crossMove: () => void;
   addSync: () => void;
-  retention?: () => void;
+retention?: () => void;
+  purge: () => void;
 };
 
 export function fileMenuGroups(
@@ -37,6 +38,12 @@ export function fileMenuGroups(
           icon: "lucide:undo-2",
           onSelect: handlers.restore,
         },
+        {
+          label: t("file.deleteForever"),
+          icon: "lucide:trash-2",
+          color: "error",
+          onSelect: handlers.purge,
+        },
       ],
     ];
   }
@@ -47,13 +54,11 @@ export function fileMenuGroups(
       {
         label: t("operations.copyAcross"),
         icon: "lucide:copy",
-        disabled: folder,
         onSelect: handlers.crossCopy,
       },
       {
         label: t("operations.moveAcross"),
         icon: "lucide:folder-input",
-        disabled: folder,
         onSelect: handlers.crossMove,
       },
       {

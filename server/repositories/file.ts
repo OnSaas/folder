@@ -179,6 +179,17 @@ export const fileRepository = {
     return rows.filter((row): row is FileRecord => !!row);
   },
 
+  async purge(record: FileRecord): Promise<void> {
+    const pathOwner = await getJson<string>(keys.path(record.bucketName, record.path));
+    if (pathOwner === record.id) await delKey(keys.path(record.bucketName, record.path));
+    await delKey(keys.file(record.id));
+    await removeFromList(keys.trash(record.userId), record.id);
+    await removeFromList(keys.userFiles(record.userId), record.id);
+    await removeFromList(keys.userRoot(record.userId), record.id);
+    await removeFromList(keys.children(record.bucketName, record.parentId), record.id);
+    if (record.type === "folder") await delKey(keys.children(record.bucketName, record.id));
+  },
+
   async listRecursiveIds(bucketName: string, ids: string[]): Promise<string[]> {
     const all: string[] = [];
     const seen = new Set<string>();

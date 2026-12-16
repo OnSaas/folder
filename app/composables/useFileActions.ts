@@ -1,6 +1,7 @@
 const deleting = ref(false);
 const restoring = ref(false);
 const settingFavorite = ref(false);
+const purging = ref(false);
 
 export const useFileActions = () => {
   const toast = useToast();
@@ -52,6 +53,54 @@ export const useFileActions = () => {
     }
   };
 
+  const purgeFiles = async (files: string[]) => {
+    if (purging.value || !files.length) return;
+    const ok = await ask({
+      title: t("file.deleteForever"),
+      description: t("file.deleteForeverConfirm", { count: files.length }),
+      confirmLabel: t("file.deleteForever"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (!ok) return;
+    purging.value = true;
+    try {
+      const data = await $fetch<{ status?: string }>(`/api/files/purge`, {
+        method: "POST",
+        body: { ids: files },
+      });
+      if (data?.status === "success") notify(t("file.purged"));
+      else notify(t("errors.generic"), "error");
+    } catch (err: any) {
+      notify(err?.data?.message || t("errors.generic"), "error");
+    } finally {
+      purging.value = false;
+    }
+  };
+
+  const emptyTrash = async () => {
+    if (purging.value) return;
+    const ok = await ask({
+      title: t("file.emptyTrash"),
+      description: t("file.emptyTrashConfirm"),
+      confirmLabel: t("file.emptyTrash"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (!ok) return;
+    purging.value = true;
+    try {
+      const data = await $fetch<{ status?: string }>(`/api/files/purge`, {
+        method: "POST",
+        body: { all: true },
+      });
+      if (data?.status === "success") notify(t("file.emptied"));
+      else notify(t("errors.generic"), "error");
+    } catch (err: any) {
+      notify(err?.data?.message || t("errors.generic"), "error");
+    } finally {
+      purging.value = false;
+    }
+  };
+
   const downloadFile = (id: string): string => {
     return `/api/files/download/${id}`;
   };
@@ -79,6 +128,9 @@ export const useFileActions = () => {
   return {
     deleteFiles,
     deleting,
+    purgeFiles,
+    emptyTrash,
+    purging,
     restoreFiles,
     restoring,
     downloadFile,

@@ -9,6 +9,7 @@ const label = computed(() =>
   <header
     class="fixed top-0 right-0 left-0 z-10 flex h-14 items-center gap-1 border-b border-default bg-elevated px-2 sm:gap-2 sm:px-4"
   >
+    <div class="flex shrink-0 items-center gap-1">
     <Logo class="hidden sm:flex" />
     <UTooltip
       :text="label"
@@ -17,7 +18,7 @@ const label = computed(() =>
       :kbds="['meta', 'B']"
     >
       <UButton
-        :icon="aside ? 'lucide:x' : 'lucide:menu'"
+        :icon="aside ? 'lucide:panel-left-close' : 'lucide:panel-left'"
         variant="ghost"
         color="neutral"
         class="min-h-11 min-w-11 shrink-0 sm:min-h-9 sm:min-w-9"
@@ -28,8 +29,11 @@ const label = computed(() =>
         @click="toggle"
       />
     </UTooltip>
-    <div class="min-w-0 flex-1">
-      <Search />
+    </div>
+    <div class="flex min-w-0 flex-1 justify-center">
+      <div class="w-full max-w-xl">
+        <Search />
+      </div>
     </div>
     <div class="flex shrink-0 items-center">
       <ColorMode />
