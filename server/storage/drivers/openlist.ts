@@ -54,13 +54,20 @@ function itemMeta(path: string, item: OpenListItem): ObjectMeta {
   };
 }
 
-function openListError(status: number): never {
-  if (status === 401) driverError(401, "OpenList credentials are invalid or the token has expired");
-  if (status === 403) driverError(403, "OpenList denied this operation (403). Check the account permissions");
-  if (status === 404) driverError(404, "OpenList file or directory was not found");
-  if (status === 409) driverError(409, "An OpenList file or directory already exists at the destination");
-  if (status === 416) driverError(416, "The requested byte range is outside the OpenList file");
-  driverError(502, "OpenList could not complete the request");
+const openListErrorMessages: Partial<Record<number, string>> = {
+  401: "OpenList credentials are invalid or the token has expired",
+  403: "OpenList denied this operation (403). Check the account permissions",
+  404: "OpenList file or directory was not found",
+  409: "An OpenList file or directory already exists at the destination",
+  416: "The requested byte range is outside the OpenList file",
+};
+
+function openListError(status: number, detail = ""): never {
+  const mappedMessage = typeof status === "number" ? openListErrorMessages[status] : undefined;
+  const message = mappedMessage || "OpenList could not complete the request";
+  driverError(mappedMessage ? status : 502, detail && detail.toLowerCase() !== message.toLowerCase()
+    ? `${message}: ${detail}`
+    : message);
 }
 
 export class OpenListDriver implements StorageDriver {
@@ -98,7 +105,7 @@ export class OpenListDriver implements StorageDriver {
     }
     const result = await response.json().catch(() => null) as {
       code: number;
-      message?: string;
+      message?: unknown;
       data: T;
     } | null;
     let status = response.ok ? result?.code || 502 : response.status;
@@ -108,7 +115,16 @@ export class OpenListDriver implements StorageDriver {
       if (/\b(object|file|directory|folder|storage) not found\b/i.test(message)) status = 404;
       if (/\balready exists?\b|\bfile \[[^\]]+\] exists\b/i.test(message)) status = 409;
     }
-    return { status, data: result?.data };
+    const message = typeof result?.message === "string" ? result.message : "";
+    const detail = status === 200 && route !== "auth/login" ? "" : this.errorDetail(message, token);
+    return { status, data: result?.data, detail };
+  }
+
+  private errorDetail(message: string, token: string) {
+    for (const credential of [token, this.options.token, this.options.password]) {
+      if (credential) message = message.replaceAll(credential, () => "[redacted]");
+    }
+    return message.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim().slice(0, 300).trimEnd();
   }
 
   private json(data: unknown): RequestInit {
@@ -121,8 +137,8 @@ export class OpenListDriver implements StorageDriver {
     this.loginInFlight ??= this.request<{ token: string }>("auth/login", this.json({
       username: this.options.username,
       password: this.options.password,
-    })).then(({ status, data }) => {
-      if (status !== 200 || !data?.token) openListError(status === 200 || status === 400 ? 401 : status);
+    })).then(({ status, data, detail }) => {
+      if (status !== 200 || !data?.token) openListError(status === 200 || status === 400 ? 401 : status, detail);
       return this.accessToken = data.token;
     }).finally(() => { this.loginInFlight = undefined; });
     return this.loginInFlight;
@@ -136,7 +152,7 @@ export class OpenListDriver implements StorageDriver {
       result = await this.request<T>(route, init, await this.token());
     }
     if (missingOk && result.status === 404) return undefined;
-    if (result.status !== 200) openListError(result.status);
+    if (result.status !== 200) openListError(result.status, result.detail);
     return result.data;
   }
 
