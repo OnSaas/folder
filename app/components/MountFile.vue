@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { t } = useI18n();
+const { ask } = useConfirm();
 const props = withDefaults(defineProps<{
   item: any;
   mountPath: string;
@@ -127,7 +128,11 @@ function downloadUrl(download = false) {
 }
 
 async function remove() {
-  if (!confirm(t("settings.confirmDelete"))) return;
+  if (!await ask({
+    title: t("settings.mountDeleteTitle"),
+    description: t("settings.confirmDelete"),
+    danger: true,
+  })) return;
   busy.value = true;
   try {
     await $fetch(`/api/mounts/${props.mountPath}/delete`, {

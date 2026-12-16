@@ -1,34 +1,13 @@
-export type ConfirmRequest = {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  cancelLabel: string;
-};
+import { createConfirmDialog } from "../utils/confirm-dialog";
 
-const pending = () => useState<ConfirmRequest | null>("confirm-request", () => null);
-
-let resolveFn: ((ok: boolean) => void) | null = null;
+const dialogs = new WeakMap<ReturnType<typeof useNuxtApp>, ReturnType<typeof createConfirmDialog>>();
 
 export function useConfirm() {
-  const request = pending();
-
-  const ask = (next: ConfirmRequest) => {
-    const previous = resolveFn;
-    resolveFn = null;
-    previous?.(false);
-    request.value = next;
-    return new Promise<boolean>((resolve) => {
-      resolveFn = resolve;
-    });
-  };
-
-  const answer = (ok: boolean) => {
-    const resolve = resolveFn;
-    if (!resolve) return;
-    resolveFn = null;
-    request.value = null;
-    resolve(ok);
-  };
-
-  return { pending: request, ask, answer };
+  const app = useNuxtApp();
+  let dialog = dialogs.get(app);
+  if (!dialog) {
+    dialog = createConfirmDialog();
+    dialogs.set(app, dialog);
+  }
+  return dialog;
 }
