@@ -33,12 +33,13 @@ const sizeLabel = computed(() =>
 const typeLabel = computed(() => t(`kinds.${fileKindKey(file.type)}`));
 const meta = computed(() => [sizeLabel.value, when.value].filter((part) => part && part !== "—").join(" · "));
 
-const onCardClick = (event: MouseEvent, target: "icon" | "surface" = "surface") => {
-  const action = fileClickAction({
-    target,
+const onCardClick = (event: MouseEvent) => {
+  const action = resolveFileClick(event.target, {
     multiSelect: selectedIds.value.length > 0,
     deleted: Boolean(file.deletedAt),
+    shift: event.shiftKey,
   });
+  if (action === "ignore") return;
   if (action === "open") emit("open", file.id);
   else emit("select", file.id, event);
 };
@@ -70,29 +71,36 @@ const onDragStart = (event: DragEvent) => {
       @dragend="clearDrag"
     >
       <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 flex-1 items-center gap-2'">
-        <button
-          type="button"
-          data-file-select
-          :aria-label="`${t('file.select')}: ${file.name}`"
-          :aria-pressed="selected"
-          :title="retentionLabel"
+        <div
           :class="[
-            'relative shrink-0 overflow-hidden bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+            'relative shrink-0 overflow-hidden bg-muted',
             dir === 'row' ? 'size-8 rounded-md' : 'h-16 w-full',
           ]"
-          @click.stop="onCardClick($event, 'icon')"
-          @dblclick.stop
-          @keydown.enter.stop
         >
           <Thumbnail :file="file" :layout="dir" />
+          <button
+            type="button"
+            data-file-select
+            :aria-label="`${t('file.select')}: ${file.name}`"
+            :aria-pressed="selected"
+            :title="retentionLabel"
+            :class="[
+              'absolute z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
+              dir === 'row' ? 'inset-0' : 'top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 rounded-md',
+            ]"
+            @click.stop="onCardClick"
+            @dblclick.stop
+            @keydown.enter.stop
+          />
           <span
             v-if="retentionLabel"
             data-retention-badge
+            data-file-select
             role="img"
             :aria-label="retentionLabel"
             :title="retentionLabel"
             :class="[
-              'pointer-events-none absolute grid place-items-center rounded-sm ring-1 ring-(--ui-bg)',
+              'absolute z-20 grid place-items-center rounded-sm ring-1 ring-(--ui-bg)',
               dir === 'row' ? 'right-0.5 bottom-0.5 size-3.5' : 'right-1 bottom-1 size-4.5',
               retentionRule?.enabled
                 ? 'bg-(--folder-accent) text-neutral-950'
@@ -101,7 +109,7 @@ const onDragStart = (event: DragEvent) => {
           >
             <Icon name="lucide:history" :class="dir === 'row' ? 'size-2.5' : 'size-3'" aria-hidden="true" />
           </span>
-        </button>
+        </div>
         <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'flex-1']">
           <button
             type="button"
