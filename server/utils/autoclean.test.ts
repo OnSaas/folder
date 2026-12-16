@@ -101,15 +101,16 @@ describe("autoclean policy", () => {
     assert.deepEqual(ids, ["older"]);
   });
 
-  it("drops failed and in-progress rows before applying the cap", () => {
+  it("counts failed sync runs toward the cap and excludes in-progress runs", () => {
     const records = [
       { id: "ok-old", at: 1, outcome: "success" as const },
       { id: "failed", at: 1, outcome: "failed" as const },
       { id: "error", at: 1, outcome: "failed" as const },
-      { id: "running", at: 1, outcome: "active" as const },
+      { id: "running", at: 10, outcome: "active" as const },
       { id: "ok-new", at: 5, outcome: "success" as const },
     ];
-    assert.deepEqual(planLogDeletions(records, 1, 0, 10), ["ok-old"]);
+    assert.deepEqual(planLogDeletions("sync-runs", records, 1, 0, 10), ["error", "failed", "ok-old"]);
+    assert.deepEqual(planLogDeletions("file-events", records, 1, 0, 10), ["ok-old"]);
   });
 
   it("judges a folder by its own time and leaves a sibling alone", () => {
@@ -274,17 +275,20 @@ describe("autoclean store", () => {
     });
   });
 
-  it("removes only successful rows past the stricter cap and keeps failures", async () => {
+  it("applies both limits to failed sync runs and dead letters while protecting active runs", async () => {
     await withDb(async ({ db }) => {
       db.prepare("INSERT INTO sync_jobs (id, target_storage_id, created_at, updated_at) VALUES ('job-keep', 'backup', ?, ?)")
         .run(OLD, OLD);
       db.prepare(`INSERT INTO sync_snapshots (job_id, source_path, target_path, version, size, synced_at)
         VALUES ('job-keep', 'a', 'b', '1', 4, ?)`).run(OLD);
       for (let i = 0; i < 12; i += 1) insertRun(db, `recent-${String(i).padStart(2, "0")}`, "success", RECENT + i * 1000);
+      db.prepare("UPDATE sync_runs SET status = 'failed' WHERE id IN ('recent-00', 'recent-10')").run();
+      db.prepare("UPDATE sync_runs SET status = 'error' WHERE id IN ('recent-01', 'recent-11')").run();
       insertRun(db, "old-success", "success", OLD);
       insertRun(db, "run-failed", "failed", OLD);
       insertRun(db, "run-error", "error", OLD);
       insertRun(db, "run-queued", "queued", OLD);
+      insertRun(db, "run-running", "running", OLD);
       insertRun(db, "run-partial", "partial", OLD);
       insertRun(db, "run-cancelled", "cancelled", OLD);
       const item = db.prepare(`INSERT INTO transfer_items (id, run_id, job_id, source_path, target_path, status, size, created_at, updated_at)
@@ -310,7 +314,11 @@ describe("autoclean store", () => {
       outbox.run("ob-old", 1, OLD);
       outbox.run("ob-new", 1, RECENT);
       outbox.run("ob-open", 0, OLD);
-      db.prepare("INSERT INTO sync_dead_letters (id, run_id, created_at) VALUES ('dead-1', 'run-failed', ?)").run(OLD);
+      const dead = db.prepare("INSERT INTO sync_dead_letters (id, run_id, created_at) VALUES (?, ?, ?)");
+      for (let i = 0; i < 12; i += 1) dead.run(`dead-${String(i).padStart(2, "0")}`, "run-failed", RECENT + i * 1000);
+      dead.run("dead-old", null, OLD);
+      dead.run("dead-queued", "run-queued", OLD);
+      dead.run("dead-running", "run-running", OLD);
 
       assert.ok(await saveAutocleanSettings(enabledLogs));
       const result = await runAutoclean(NOW);
@@ -322,10 +330,14 @@ describe("autoclean store", () => {
       assert.equal(runs.has("recent-00"), false);
       assert.equal(runs.has("recent-01"), false);
       assert.equal(runs.has("old-success"), false);
-      for (const id of ["run-failed", "run-error", "run-queued", "run-partial", "run-cancelled"]) assert.ok(runs.has(id));
+      for (const id of ["run-failed", "run-error"]) assert.equal(runs.has(id), false);
+      for (const id of ["run-queued", "run-running", "run-partial", "run-cancelled"]) assert.ok(runs.has(id));
       assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_jobs"), 1);
       assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_snapshots"), 1);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_dead_letters"), 1);
+      assert.deepEqual(ids(db, "sync_dead_letters").sort(), [
+        "dead-02", "dead-03", "dead-04", "dead-05", "dead-06", "dead-07",
+        "dead-08", "dead-09", "dead-10", "dead-11", "dead-queued", "dead-running",
+      ]);
 
       const items = new Set(ids(db, "transfer_items"));
       assert.ok(items.has("ti-kept"));
@@ -371,19 +383,37 @@ describe("autoclean store", () => {
     });
   });
 
+  it("expires failed runs and dead letters by age even below the count limit", async () => {
+    await withDb(async ({ db }) => {
+      insertRun(db, "old-failed", "failed", OLD);
+      insertRun(db, "old-error", "error", OLD);
+      insertRun(db, "recent-failed", "failed", RECENT);
+      const dead = db.prepare("INSERT INTO sync_dead_letters (id, created_at) VALUES (?, ?)");
+      dead.run("old-dead", OLD);
+      dead.run("recent-dead", RECENT);
+
+      await saveAutocleanSettings(enabledLogs);
+      assert.deepEqual(await runAutoclean(NOW), {
+        skipped: null, deletedLogs: 3, deletedTrash: 0, failed: 0,
+      });
+      assert.deepEqual(ids(db, "sync_runs"), ["recent-failed"]);
+      assert.deepEqual(ids(db, "sync_dead_letters"), ["recent-dead"]);
+    });
+  });
+
   it("stops at the batch limit and continues on a later run", async () => {
     await withDb(async ({ db }) => {
       for (let i = 0; i < AUTOCLEAN_LOG_BATCH + 5; i += 1) insertRun(db, `run-${String(i).padStart(4, "0")}`, "success", OLD + i);
-      insertRun(db, "run-failed", "failed", OLD);
+      insertRun(db, "run-running", "running", OLD);
       await saveAutocleanSettings({ ...enabledLogs, logKeepCount: 10, logKeepDays: 1 });
       const first = await runAutoclean(NOW);
       assert.equal(first.deletedLogs, AUTOCLEAN_LOG_BATCH);
       assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'success'"), 5);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'failed'"), 1);
+      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'running'"), 1);
       const second = await runAutoclean(NOW + 7 * 60 * 60 * 1000);
       assert.equal(second.deletedLogs, 5);
       assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'success'"), 0);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'failed'"), 1);
+      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'running'"), 1);
     });
   });
 

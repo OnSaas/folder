@@ -13,6 +13,11 @@ import { getD1Binding } from "../sync/runtime";
 import { purgeTrashed } from "../utils/db";
 import type { AutocleanDirectory, AutocleanState, DeleteResult } from "./types";
 
+const CLEANABLE_RUN_STATUSES = "('success', 'failed', 'error')";
+const DEAD_LETTER_HAS_ACTIVE_RUN = `EXISTS (
+  SELECT 1 FROM sync_runs WHERE id = sync_dead_letters.run_id AND status IN ('queued', 'running')
+)`;
+
 const STATE_SQL = `CREATE TABLE IF NOT EXISTS autoclean_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   last_run_at INTEGER NOT NULL
@@ -121,6 +126,12 @@ const liveDirectory: AutocleanDirectory = {
         outcome: outcomeOf(String(row.status || ""), "success", ["failed", "error"]),
       }));
     }
+    if (kind === "dead-letters") {
+      // Queued and running runs can still use their dead letters for replay.
+      const rows = await select(db, `SELECT id, created_at AS at FROM sync_dead_letters
+        WHERE NOT ${DEAD_LETTER_HAS_ACTIVE_RUN}`);
+      return rows.map((row) => ({ id: String(row.id), at: Number(row.at) || 0, outcome: "failed" as const }));
+    }
     if (kind === "transfer-items") {
       const rows = await select(db, `SELECT id, updated_at AS at, status FROM transfer_items
         WHERE status IN ('done', 'skipped')
@@ -218,12 +229,15 @@ async function deleteOne(db: D1Database, kind: LogKind, id: string) {
   if (kind === "sync-runs") {
     const items = await db.prepare(`DELETE FROM transfer_items
       WHERE run_id = ? AND status IN ('done', 'skipped')
-        AND EXISTS (SELECT 1 FROM sync_runs WHERE id = ? AND status = 'success')`)
+        AND EXISTS (SELECT 1 FROM sync_runs WHERE id = ? AND status IN ${CLEANABLE_RUN_STATUSES})`)
       .bind(id, id).run();
-    // Delivery rows are the idempotency record for a file event. They leave
-    // only when that processed event itself is removed.
-    const run = await db.prepare("DELETE FROM sync_runs WHERE id = ? AND status = 'success'").bind(id).run();
+    const run = await db.prepare(`DELETE FROM sync_runs WHERE id = ? AND status IN ${CLEANABLE_RUN_STATUSES}`).bind(id).run();
     return changesOf(items) + changesOf(run) > 0;
+  }
+  if (kind === "dead-letters") {
+    const result = await db.prepare(`DELETE FROM sync_dead_letters WHERE id = ? AND NOT ${DEAD_LETTER_HAS_ACTIVE_RUN}`)
+      .bind(id).run();
+    return changesOf(result) > 0;
   }
   if (kind === "transfer-items") {
     const result = await db.prepare(`DELETE FROM transfer_items
