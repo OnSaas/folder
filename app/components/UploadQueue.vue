@@ -24,7 +24,7 @@ const statusIcon = (status: string) =>
 <template>
   <div
     v-if="items.length"
-    class="fixed bottom-4 right-4 z-30 w-80 max-w-[calc(100vw-2rem)]"
+    class="fixed bottom-4 right-4 z-30 w-80 max-w-[calc(100vw-2rem)] max-sm:bottom-[calc(1rem_+_env(safe-area-inset-bottom))]"
   >
     <div class="overflow-hidden rounded-lg border border-default bg-elevated shadow-md">
       <button

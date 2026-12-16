@@ -58,11 +58,11 @@ defineShortcuts({
       data-aside-toggle
       @click="close"
     />
-    <div class="flex h-dvh min-w-0 overflow-hidden pt-14">
+    <div class="flex h-dvh min-w-0 overflow-hidden pt-14 max-sm:pt-[calc(3.5rem_+_env(safe-area-inset-top))]">
       <AppAside ref="asideRef" />
       <div
         :class="[
-          'min-w-0 grow overflow-auto px-4 py-4 pb-28 transition-[margin] duration-150 ease-out sm:px-6 sm:py-6',
+          'min-w-0 grow overflow-auto px-4 py-4 pb-28 transition-[margin] duration-150 ease-out sm:px-6 sm:py-6 max-sm:pb-[calc(7rem_+_env(safe-area-inset-bottom))]',
           aside ? 'sm:ml-56' : 'ml-0',
         ]"
       >

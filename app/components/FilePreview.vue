@@ -19,7 +19,7 @@ watch(opened, () => {
               :key="opened"
               :class="[
                 'relative w-full h-full',
-                file?.type === 'folder' && 'size-96',
+                file?.type === 'folder' && 'size-96 max-sm:size-48',
               ]"
             >
               <Thumbnail v-if="file" :file="file!" layout="col" />
@@ -30,16 +30,16 @@ watch(opened, () => {
           class="flex max-h-[46%] w-full shrink-0 flex-col border-t border-default bg-muted md:h-dvh md:max-h-none md:w-96 md:border-t-0 md:border-l"
         >
           <div
-            class="flex h-14 min-h-14 w-full items-center justify-between gap-2 border-b border-default bg-elevated px-4"
+            class="flex h-14 min-h-14 w-full items-center justify-between gap-2 border-b border-default bg-elevated px-4 max-sm:h-auto max-sm:min-h-[calc(3.5rem_+_env(safe-area-inset-top))] max-sm:pt-[env(safe-area-inset-top)]"
           >
             <h4 class="min-w-0 truncate text-sm font-medium">{{ file?.name }}</h4>
-            <UButton icon="lucide:x" color="neutral" variant="ghost" :aria-label="$t('common.close')" @click="open = false" />
+            <UButton icon="lucide:x" color="neutral" variant="ghost" class="max-sm:shrink-0 max-sm:min-h-11 max-sm:min-w-11" :aria-label="$t('common.close')" @click="open = false" />
           </div>
-          <div class="w-full grow overflow-auto bg-elevated">
+          <div class="w-full grow overflow-auto bg-elevated max-sm:min-h-0">
             <FileInfo v-if="file" :file="file" />
           </div>
           <div
-            class="flex h-14 min-h-14 w-full items-center justify-start border-t border-default bg-elevated px-4"
+            class="flex h-14 min-h-14 w-full items-center justify-start border-t border-default bg-elevated px-4 max-sm:h-auto max-sm:min-h-[calc(3.5rem_+_env(safe-area-inset-bottom))] max-sm:pb-[env(safe-area-inset-bottom)]"
           >
             <UButton
               v-if="opened > 0"

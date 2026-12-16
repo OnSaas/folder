@@ -40,7 +40,7 @@ const onMove = () => {
         variant="subtle"
       >
         <template #description>
-          <div class="flex justify-start items-center gap-2">
+          <div class="flex justify-start items-center gap-2 max-sm:min-w-0 max-sm:flex-wrap max-sm:break-all">
             {{ file.path }}
             <Icon name="lucide:arrow-right" class="" />
             {{ parent.path + "/" + file.name }}

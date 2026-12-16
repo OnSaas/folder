@@ -28,7 +28,7 @@ const persist = async (code: "en" | "zh-CN") => {
     :items="options"
     :aria-label="t('language.label')"
     size="sm"
-    class="w-auto min-w-28 shrink-0"
+    class="w-auto min-w-28 shrink-0 max-sm:min-h-11 max-sm:min-w-0"
     @update:model-value="persist"
   />
 </template>

@@ -17,7 +17,7 @@ useHead({
       v-if="parent"
       :to="parent.to"
       data-parent-link
-      class="inline-flex max-w-full items-center gap-1 self-start text-sm text-muted hover:text-default"
+      class="inline-flex max-w-full items-center gap-1 self-start text-sm text-muted hover:text-default max-sm:min-h-11"
       :title="parent.label"
       :aria-label="t('navigation.upTo', { name: parent.label })"
     >

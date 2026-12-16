@@ -64,7 +64,7 @@ useSeoMeta({ title: t("settings.title") });
             {{ section.label }}
           </button>
         </div>
-        <div class="flex gap-1 overflow-x-auto md:hidden">
+        <div class="flex gap-1 overflow-x-auto md:hidden max-sm:flex-wrap max-sm:overflow-x-visible">
           <button
             v-for="section in sections"
             :key="section.key"

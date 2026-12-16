@@ -114,7 +114,7 @@ const onDragStart = (event: DragEvent) => {
           <button
             type="button"
             data-file-name
-            class="min-w-0 flex-1 text-left"
+            class="min-w-0 flex-1 text-left max-sm:min-h-11"
             :title="file.name"
             @click.stop="onCardClick"
             @mousedown.stop
@@ -127,7 +127,7 @@ const onDragStart = (event: DragEvent) => {
             <span
               v-if="dir === 'col' || dir === 'row'"
               :class="[
-                'truncate text-xs leading-4 text-muted tabular-nums',
+                'truncate text-xs leading-4 text-muted tabular-nums max-sm:whitespace-normal max-sm:break-words',
                 dir === 'row' ? 'block sm:hidden' : 'block',
               ]"
               :title="meta"

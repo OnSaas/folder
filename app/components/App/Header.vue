@@ -7,7 +7,7 @@ const label = computed(() =>
 </script>
 <template>
   <header
-    class="fixed top-0 right-0 left-0 z-10 flex h-14 items-center gap-1 border-b border-default bg-elevated px-2 sm:gap-2 sm:px-4"
+    class="fixed top-0 right-0 left-0 z-10 flex h-14 items-center gap-1 border-b border-default bg-elevated px-2 sm:gap-2 sm:px-4 max-sm:h-[calc(3.5rem_+_env(safe-area-inset-top))] max-sm:pt-[env(safe-area-inset-top)]"
   >
     <div class="flex shrink-0 items-center gap-1">
     <Logo class="hidden sm:flex" />

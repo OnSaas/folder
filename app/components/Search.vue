@@ -61,7 +61,7 @@ const groups = computed(() => [
       icon="lucide:search"
       color="neutral"
       variant="outline"
-      class="h-9 w-full min-w-0 cursor-text justify-start font-normal text-muted"
+      class="h-9 w-full min-w-0 cursor-text justify-start font-normal text-muted max-sm:min-h-11"
       :aria-label="$t('header.search')"
     >
       <template #trailing>
