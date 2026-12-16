@@ -26,7 +26,7 @@ export type SyncStore = {
   listDueJobs(now: number): Promise<SyncJob[]>;
   countEnabledJobs(): Promise<number>;
   tryLockJob(id: string, until: number, now: number): Promise<boolean>;
-  unlockJob(id: string, now?: number): Promise<void>;
+  unlockJob(id: string, now?: number, runId?: string): Promise<void>;
   renewRunLease(runId: string, jobId: string, until: number): Promise<boolean>;
 
   getRun(id: string): Promise<SyncRun | null>;

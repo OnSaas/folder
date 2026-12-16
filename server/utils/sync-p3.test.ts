@@ -5,7 +5,7 @@ import { eligibleReplayRun, requestDeadLetterReplay, saveDeadLetter } from "../s
 import { recoverFileEventOutbox, withFileEventOutbox } from "./file-event-outbox";
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+
 
 (globalThis as any).createError = (opts: { status?: number; message?: string }) => {
   const err = new Error(opts.message || "error") as Error & { statusCode?: number };
@@ -23,10 +23,9 @@ import { fileRepository } from "../repositories/file";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { storageRepository } from "../repositories/storage";
-import { syncJobRepository } from "../repositories/sync";
 import { keys } from "../storage/keys";
 import { SCHEMA_VERSION, type SyncJob, type SyncRun } from "../storage/types";
-import { fileEventDelivery, importLegacyFileEvents, recordFileEvent, listPendingFileEvents } from "./file-events";
+import { fileEventDelivery, recordFileEvent, listPendingFileEvents } from "./file-events";
 import {
   assertNoJobConflicts,
   isAuthError,
@@ -35,7 +34,6 @@ import {
   SYNC_SCAN_PAGE,
   consumeFileEvents,
   finalizeRun,
-  importLegacyJobs,
   previewMirrorDeletes,
   processItemBatch,
   runSchedulerTick,
@@ -45,7 +43,10 @@ import {
 } from "../sync/engine";
 import { listSyncSourceFolders } from "../sync/source-folders";
 import { MemorySyncStore } from "../sync/store";
-import { D1SyncStore } from "../sync/d1";
+import { R2SyncStore } from "../sync/r2";
+import { MemoryFolderBucket } from "../sync/r2-memory";
+import { listAll, readJson } from "../sync/r2-bucket";
+import type { OutboxDocument, WriteLogDocument } from "../sync/r2-layout";
 import { setSyncStoreOverride } from "../sync/runtime";
 import {
   setSyncQueueOverride,
@@ -682,28 +683,21 @@ describe("P3 sync engine", () => {
     assert.equal(state?.failures, 1);
   });
 
-  it("imports legacy KV jobs with ids and paths preserved", async () => {
-    await delKey(keys.syncD1Imported());
-    const legacyStore = new MemorySyncStore();
-    const legacy = await syncJobRepository.save(
-      job({
-        id: "legacy-1",
-        name: "Legacy",
-        sourcePrefix: "old/docs",
-        targetPrefix: "old-backup",
-        deletePolicy: "mirror",
-        mirrorDeletes: true,
-      })
-    );
-    const first = await importLegacyJobs(legacyStore);
-    assert.equal(first.imported, 1);
-    const imported = await legacyStore.getJob("legacy-1");
-    assert.equal(imported?.id, legacy.id);
-    assert.equal(imported?.sourcePrefix, "old/docs");
-    assert.equal(imported?.targetPrefix, "old-backup");
-    const second = await importLegacyJobs(legacyStore);
-    assert.equal(second.imported, 0);
-    assert.equal((await legacyStore.listJobs()).length, 1);
+  it("keeps job ids and paths in the sync store", async () => {
+    const local = new MemorySyncStore();
+    const saved = await local.saveJob(job({
+      id: "legacy-1",
+      name: "Legacy",
+      sourcePrefix: "old/docs",
+      targetPrefix: "old-backup",
+      deletePolicy: "mirror",
+      mirrorDeletes: true,
+    }));
+    const loaded = await local.getJob("legacy-1");
+    assert.equal(loaded?.id, saved.id);
+    assert.equal(loaded?.sourcePrefix, "old/docs");
+    assert.equal(loaded?.targetPrefix, "old-backup");
+    assert.equal((await local.listJobs()).filter(item => item.id === "legacy-1").length, 1);
   });
 
   it("executes through queued scan/batch messages and tolerates redelivery", async () => {
@@ -974,77 +968,28 @@ describe("Immediate transfer journal", () => {
   });
 });
 
-function sqliteAdapter(db: import("node:sqlite").DatabaseSync): import("../sync/d1").D1Database {
-  return {
-    prepare(query: string) {
-      const stmt = db.prepare(query);
-      let bound: unknown[] = [];
-      const api = {
-        bind(...values: unknown[]) {
-          bound = values;
-          return api;
-        },
-        async all<T = Record<string, unknown>>() {
-          return { results: stmt.all(...bound as import("node:sqlite").SQLInputValue[]) as T[], success: true };
-        },
-        async first<T = Record<string, unknown>>() {
-          return (stmt.get(...bound as import("node:sqlite").SQLInputValue[]) as T | undefined) ?? null;
-        },
-        async run() {
-          const result = stmt.run(...bound as import("node:sqlite").SQLInputValue[]);
-          return { success: true, meta: { changes: Number(result.changes) } };
-        },
-      };
-      return api;
-    },
-    async batch(statements: import("../sync/d1").D1Statement[]) {
-      db.exec("BEGIN");
-      try {
-        const results = [];
-        for (const statement of statements) results.push(await statement.run());
-        db.exec("COMMIT");
-        return results;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-    },
-    async exec(query: string) {
-      db.exec(query);
-    },
-  };
-}
-
-async function roundTwoDatabase({ migrateScope = true } = {}) {
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql", "0004_sync_run_guard.sql", "0005_autoclean.sql"]) {
-    db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), "utf8"));
-  }
-  if (migrateScope) {
-    db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
-  }
-  const adapter = sqliteAdapter(db);
+async function roundTwoBucket() {
+  const bucket = new MemoryFolderBucket();
   const runtime = globalThis as { __env__?: Record<string, unknown> };
   const old = runtime.__env__;
-  runtime.__env__ = { ...old, SYNC_DB: adapter };
+  runtime.__env__ = { ...old, BLOB: bucket };
   setKvOverride(new MemoryKv());
   return {
-    db,
-    store: new D1SyncStore(adapter),
+    bucket,
+    store: new R2SyncStore(bucket),
     close() {
       setKvOverride(null);
+      setSyncStoreOverride(null);
       setSyncQueueOverride(null);
       setDriverOverride("primary", null);
       runtime.__env__ = old;
-      db.close();
     },
   };
 }
 
 describe("Round 2 recovery", () => {
   it("retains the old System bytes and resumes verification after an interrupted overwrite", async () => {
-    const { db, close } = await roundTwoDatabase();
+    const { bucket, close } = await roundTwoBucket();
     const path = "files/recover.txt";
     const primary = new MemoryDriver();
     setDriverOverride("primary", primary);
@@ -1059,15 +1004,18 @@ describe("Round 2 recovery", () => {
       primary.get = async () => { throw new Error("Interrupted after object write"); };
       await assert.rejects(write.commit(target, digest), /Interrupted/);
       primary.get = get;
-      const row = db.prepare("SELECT stage, payload FROM system_write_log").get();
-      assert.equal(row?.stage, "object_written");
+      const objects = await listAll(bucket, ".folder/write-log/");
+      const key = objects[0]?.key;
+      assert.ok(key);
+      const row = await readJson<WriteLogDocument>(bucket, key);
+      assert.equal(row?.value.stage, "object_written");
       assert.equal((await fileRepository.get("old-file"))?.size, 1);
-      const backup = await primary.get(JSON.parse(String(row?.payload)).backup);
+      const backup = await primary.get(JSON.parse(row!.value.payload).backup);
       assert.ok(backup);
       assert.deepEqual(new Uint8Array(await new Response(backup.body).arrayBuffer()), new Uint8Array([1]));
-      db.exec("UPDATE system_write_log SET updated_at = 0");
+      await bucket.put(key, JSON.stringify({ ...row!.value, updatedAt: 0 }));
       await recoverVerifiedSystemWrites();
-      assert.equal(db.prepare("SELECT stage FROM system_write_log").get()?.stage, "completed");
+      assert.equal((await readJson<WriteLogDocument>(bucket, key))?.value.stage, "completed");
       assert.equal((await fileRepository.get("old-file"))?.size, 2);
       assert.equal((await listPendingFileEvents()).length, 1);
     } finally {
@@ -1076,30 +1024,33 @@ describe("Round 2 recovery", () => {
   });
 
   it("replays a web or DAV event after publication fails after the KV commit", async () => {
-    const { db, close } = await roundTwoDatabase();
+    const { bucket, close } = await roundTwoBucket();
     try {
       await seedOwner();
       const primary = new MemoryDriver();
-      db.exec(`CREATE TRIGGER event_write_failure BEFORE INSERT ON file_events
-        BEGIN SELECT RAISE(ABORT, 'outbox fault'); END`);
+      bucket.failNext(key => /^\.folder\/events\/[^/]+\.json$/.test(key));
       await withFileEventOutbox("dav:/dav", () => addFile(primary, "outbox-file", "files/event.txt", new Uint8Array([1])));
       assert.ok(await fileRepository.getByPath("files", "files/event.txt"));
-      assert.equal(db.prepare("SELECT committed FROM file_event_outbox").get()?.committed, 1);
+      const objects = await listAll(bucket, ".folder/outbox/");
+      const key = objects[0]?.key;
+      assert.ok(key);
+      const row = await readJson<OutboxDocument>(bucket, key);
+      assert.equal(row?.value.committed, 1);
       assert.equal((await listPendingFileEvents()).length, 0);
-      db.exec("DROP TRIGGER event_write_failure; UPDATE file_event_outbox SET retry_at = 0");
+      await bucket.put(key, JSON.stringify({ ...row!.value, retryAt: 0 }));
       await recoverFileEventOutbox();
       await recoverFileEventOutbox();
       const events = await listPendingFileEvents();
       assert.equal(events.length, 1);
       assert.equal(events[0]?.source, "dav:/dav");
-      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM file_event_outbox").get()?.count, 0);
+      assert.equal((await listAll(bucket, ".folder/outbox/")).length, 0);
     } finally {
       close();
     }
   });
 
   it("rolls back duplicate acceptance, fences stale state writes, and validates DLQ replay", async () => {
-    const { store, close } = await roundTwoDatabase();
+    const { store, close } = await roundTwoBucket();
     try {
       const currentJob = job({ id: "fenced" });
       await store.saveJob(currentJob);
@@ -1131,7 +1082,7 @@ describe("Round 2 recovery", () => {
       assert.equal((await eligibleReplayRun("dead"))?.run_id, run.id);
       await dead("stale");
       await store.saveJob({ ...currentJob, targetPrefix: "changed" });
-      assert.equal(await eligibleReplayRun("dead"), null);
+      assert.equal(await eligibleReplayRun("dead") ?? null, null);
       assert.equal(await requestDeadLetterReplay("stale"), "conflict");
     } finally {
       close();
@@ -1154,7 +1105,7 @@ describe("Sync run guards", () => {
   });
 
   it("refuses a duplicate manual trigger while the same job has an active run", async () => {
-    const { store, close } = await roundTwoDatabase();
+    const { store, close } = await roundTwoBucket();
     try {
       const j = job({ id: "duplicate-trigger" });
       await store.saveJob(j);
@@ -1178,7 +1129,7 @@ describe("Sync run guards", () => {
   });
 
   it("rejects a stale status write so an older worker cannot overwrite a newer state", async () => {
-    const { store, close } = await roundTwoDatabase();
+    const { store, close } = await roundTwoBucket();
     try {
       const inserted = await store.saveRun(emptyRun("versioned-job", "versioned-run"));
       const current = await store.getRun(inserted.id);
@@ -1198,7 +1149,7 @@ describe("Sync run guards", () => {
   });
 
   it("applies concurrent counter increments atomically without read-modify-write loss", async () => {
-    const { store, close } = await roundTwoDatabase();
+    const { store, close } = await roundTwoBucket();
     try {
       const inserted = await store.saveRun(emptyRun("counter-job", "counter-run"));
       await Promise.all([
@@ -1223,137 +1174,114 @@ describe("Sync run guards", () => {
   });
 });
 
-describe("P3 D1 migrations", () => {
-  it("applies the migration and round-trips jobs, locks, items and snapshots", async () => {
-    const { DatabaseSync } = await import("node:sqlite");
-    const db = new DatabaseSync(":memory:");
-    const sql = readFileSync(new URL("../../migrations/0001_sync.sql", import.meta.url), "utf8");
-    db.exec(sql);
-    db.exec(readFileSync(new URL("../../migrations/0003_file_events.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0004_sync_run_guard.sql", import.meta.url), "utf8"));
-    db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
-
-    const adapter = sqliteAdapter(db);
-    const kv = new MemoryKv();
-    setKvOverride(kv);
-    const legacy = await recordFileEvent({
-      op: "put", source: "web", bucketName: "files", path: "legacy.txt", version: 1,
-    });
-    const runtime = globalThis as { __env__?: Record<string, unknown> };
-    const previousEnv = runtime.__env__;
-    runtime.__env__ = { ...previousEnv, SYNC_DB: adapter };
+describe("R2 sync state round trip", () => {
+  it("round-trips jobs, locks, items, snapshots, leases and event idempotency", async () => {
+    const { store, bucket, close } = await roundTwoBucket();
+    setKvOverride(new MemoryKv());
     try {
-      await importLegacyFileEvents();
-      await importLegacyFileEvents();
       const writes = Array.from({ length: 100 }, (_, index) => ({
         op: "put" as const, source: "web", bucketName: "files", path: `file-${index}.txt`, version: 1,
       }));
+      const legacy = await recordFileEvent({
+        op: "put", source: "web", bucketName: "files", path: "legacy.txt", version: 1,
+      });
       await Promise.all([...writes, ...writes].map(input => recordFileEvent(input)));
       assert.equal((await listPendingFileEvents()).length, 101);
       assert.equal(await fileEventDelivery(legacy.id, "busy-job"), false);
       await fileEventDelivery(legacy.id, "idle-job", "accepted-run");
       assert.equal(await fileEventDelivery(legacy.id, "idle-job"), true);
       assert.equal(await fileEventDelivery(legacy.id, "busy-job"), false);
+
+      const j = job({ id: "r2-job", nextRunAt: 1000, schedule: { kind: "interval", everyMinutes: 60 } });
+      await store.saveJob(j);
+      const loaded = await store.getJob("r2-job");
+      assert.equal(loaded?.id, "r2-job");
+      assert.deepEqual(loaded?.includes, ["*"]);
+      assert.equal((await store.listDueJobs(2000)).length, 1);
+      assert.equal(await store.tryLockJob("r2-job", 5000, 3000), true);
+      assert.equal(await store.tryLockJob("r2-job", 6000, 3000), false);
+      assert.equal((await store.listJobs()).length, 1);
+
+      const run = {
+        schemaVersion: SCHEMA_VERSION,
+        id: "r2-run",
+        jobId: "r2-job",
+        trigger: "manual" as const,
+        mode: "incremental" as const,
+        status: "running" as const,
+        phase: "scan" as const,
+        startedAt: 1,
+        leaseUntil: 2,
+        stats: { scanned: 1, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 },
+        errors: [],
+      };
+      await store.saveRun(run);
+      assert.equal((await store.getRun("r2-run"))?.status, "running");
+
+      const item = {
+        id: "r2-item",
+        runId: "r2-run",
+        jobId: "r2-job",
+        sourcePath: "a/b.txt",
+        targetPath: "b/b.txt",
+        op: "put" as const,
+        status: "pending" as const,
+        size: 3,
+        sourceVersion: "v1",
+        attempts: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      await store.upsertItems([item]);
+      await store.updateItem({ ...item, status: "done", updatedAt: 2 });
+      await store.upsertItems([{ ...item, targetPath: "changed", updatedAt: 3 }]);
+      const stored = await store.getItem("r2-item");
+      assert.equal(stored?.status, "done");
+      assert.equal(stored?.targetPath, "b/b.txt");
+
+      await store.saveSnapshot({
+        jobId: "r2-job",
+        sourcePath: "a/b.txt",
+        targetPath: "b/b.txt",
+        version: "v1",
+        size: 3,
+        syncedAt: 4,
+      });
+      assert.equal((await store.getSnapshot("r2-job", "a/b.txt"))?.version, "v1");
+      assert.equal((await store.listRuns("r2-job")).length, 1);
+      const [existingRun] = await store.listRecentRuns(1);
+      assert.ok(existingRun);
+      assert.equal(await store.tryClaimRun(existingRun.id, "worker1", 10, 100), true);
+      assert.equal(await store.tryClaimRun(existingRun.id, "worker2", 11, 100), false);
+      await store.releaseRun(existingRun.id, "worker2");
+      assert.equal(await store.tryClaimRun(existingRun.id, "worker2", 12, 100), false);
+      await store.releaseRun(existingRun.id, "worker1");
+      assert.equal(await store.tryClaimRun(existingRun.id, "worker2", 13, 100), true);
+      await store.setCurrentPath(existingRun.id, "a/中文.txt");
+      assert.ok(await store.requestStop(existingRun.id, "cancel"));
+      await store.saveRun(existingRun);
+      assert.equal((await store.getRun(existingRun.id))?.stopRequested, "cancel");
+      assert.equal((await store.getRun(existingRun.id))?.currentPath, "a/中文.txt");
+
+      const immediateRun = {
+        ...existingRun, id: "immediate", jobId: "immediate", trigger: "immediate" as const,
+        mode: "move" as const, phase: "transfer" as const,
+      };
+      await store.saveRun(immediateRun);
+      assert.equal((await store.getRun("immediate"))?.mode, "move");
+      assert.equal(await store.requestStop("immediate", "pause"), false);
+      assert.equal(await store.requestStop("immediate", "cancel"), true);
+      assert.equal(await store.beginImmediateCompletion("immediate"), false);
+      await store.saveRun({ ...immediateRun, id: "uncancelled" });
+      assert.equal(await store.beginImmediateCompletion("uncancelled"), true);
+      assert.equal(await store.requestStop("uncancelled", "cancel"), false);
+      assert.equal((await store.getJob("r2-job"))?.id, j.id);
+      assert.equal((await store.getSnapshot("r2-job", "a/b.txt"))?.version, "v1");
+      assert.equal((await store.getItem(item.id))?.targetPath, "b/b.txt");
+      assert.ok((await listAll(bucket, ".folder/")).length > 0);
     } finally {
-      runtime.__env__ = previousEnv;
-      setKvOverride(null);
+      close();
     }
-    const d1 = new D1SyncStore(adapter);
-    const j = job({ id: "d1-job", nextRunAt: 1000, schedule: { kind: "interval", everyMinutes: 60 } });
-    await d1.saveJob(j);
-    const loaded = await d1.getJob("d1-job");
-    assert.equal(loaded?.id, "d1-job");
-    assert.deepEqual(loaded?.includes, ["*"]);
-    assert.equal((await d1.listDueJobs(2000)).length, 1);
-    assert.equal(await d1.tryLockJob("d1-job", 5000, 3000), true);
-    assert.equal(await d1.tryLockJob("d1-job", 6000, 3000), false);
-    assert.equal((await d1.listJobs()).length, 1);
-
-    const run = {
-      schemaVersion: SCHEMA_VERSION,
-      id: "d1-run",
-      jobId: "d1-job",
-      trigger: "manual" as const,
-      mode: "incremental" as const,
-      status: "running" as const,
-      phase: "scan" as const,
-      startedAt: 1,
-      leaseUntil: 2,
-      stats: { scanned: 1, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 },
-      errors: [],
-    };
-    await d1.saveRun(run);
-    assert.equal((await d1.getRun("d1-run"))?.status, "running");
-
-    const item = {
-      id: "d1-item",
-      runId: "d1-run",
-      jobId: "d1-job",
-      sourcePath: "a/b.txt",
-      targetPath: "b/b.txt",
-      op: "put" as const,
-      status: "pending" as const,
-      size: 3,
-      sourceVersion: "v1",
-      attempts: 0,
-      createdAt: 1,
-      updatedAt: 1,
-    };
-    await d1.upsertItems([item]);
-    await d1.updateItem({ ...item, status: "done", updatedAt: 2 });
-    await d1.upsertItems([{ ...item, targetPath: "changed", updatedAt: 3 }]);
-    const stored = await d1.getItem("d1-item");
-    assert.equal(stored?.status, "done");
-    assert.equal(stored?.targetPath, "b/b.txt");
-
-    await d1.saveSnapshot({
-      jobId: "d1-job",
-      sourcePath: "a/b.txt",
-      targetPath: "b/b.txt",
-      version: "v1",
-      size: 3,
-      syncedAt: 4,
-    });
-    assert.equal((await d1.getSnapshot("d1-job", "a/b.txt"))?.version, "v1");
-    assert.equal((await d1.listRuns("d1-job")).length, 1);
-    const applyControl = readFileSync(new URL("../../migrations/0002_sync_run_control.sql", import.meta.url), "utf8");
-    const rollbackControl = readFileSync(new URL("../../migrations/0002_sync_run_control.rollback.sql.example", import.meta.url), "utf8");
-    db.exec(applyControl);
-    const [existingRun] = await d1.listRecentRuns(1);
-    assert.ok(existingRun);
-    assert.equal(await d1.tryClaimRun(existingRun.id, "worker1", 10, 100), true);
-    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 11, 100), false);
-    await d1.releaseRun(existingRun.id, "worker2");
-    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 12, 100), false);
-    await d1.releaseRun(existingRun.id, "worker1");
-    assert.equal(await d1.tryClaimRun(existingRun.id, "worker2", 13, 100), true);
-    await d1.setCurrentPath(existingRun.id, "a/中文.txt");
-    assert.ok(await d1.requestStop(existingRun.id, "cancel"));
-    await d1.saveRun(existingRun);
-    assert.equal((await d1.getRun(existingRun.id))?.stopRequested, "cancel");
-    assert.equal((await d1.getRun(existingRun.id))?.currentPath, "a/中文.txt");
-
-    const immediateRun = {
-      ...existingRun, id: "immediate", jobId: "immediate", trigger: "immediate" as const,
-      mode: "move" as const, phase: "transfer" as const,
-    };
-    await d1.saveRun(immediateRun);
-    assert.equal((await d1.getRun("immediate"))?.mode, "move");
-    assert.equal(await d1.requestStop("immediate", "pause"), false);
-    assert.equal(await d1.requestStop("immediate", "cancel"), true);
-    assert.equal(await d1.beginImmediateCompletion("immediate"), false);
-    await d1.saveRun({ ...immediateRun, id: "uncancelled" });
-    assert.equal(await d1.beginImmediateCompletion("uncancelled"), true);
-    assert.equal(await d1.requestStop("uncancelled", "cancel"), false);
-
-    db.exec(rollbackControl);
-    assert.equal((await d1.getRun(existingRun.id))?.stopRequested, undefined);
-    assert.equal((await d1.getJob("d1-job"))?.id, j.id);
-    assert.equal((await d1.getSnapshot("d1-job", "a/b.txt"))?.version, "v1");
-    assert.equal((await d1.getItem(item.id))?.targetPath, "b/b.txt");
-    db.exec(applyControl);
-    assert.equal((await d1.getRun(existingRun.id))?.id, existingRun.id);
-    db.close();
   });
 });
 
@@ -1448,6 +1376,8 @@ describe("sync folder selection", () => {
     setDriverOverride("dest", dest);
     t.after(() => {
       clearDriverCache();
+      setDriverOverride("primary", null);
+      setDriverOverride("dest", null);
       setKvOverride(null);
     });
     const data = new Uint8Array([42]);
@@ -1528,6 +1458,7 @@ describe("sync folder selection", () => {
       endpoint: "https://s3.example.test", bucket: "bucket", region: "auto",
       accessKeyId: "fake", secretAccessKey: "fake",
     }, fetchImpl));
+    t.after(() => setDriverOverride("fake-s3", null));
     assert.deepEqual((await listSyncSourceFolders("fake-s3", "")).folders, ["docs", "other"]);
     const first = await listSyncSourceFolders("fake-s3", "docs");
     assert.deepEqual(first, { folders: ["docs/nested"], cursor: "next" });
@@ -1564,6 +1495,7 @@ describe("sync folder selection", () => {
     const source = new MemoryDriver("offline");
     source.list = async () => { throw new Error("network unavailable"); };
     setDriverOverride(source.id, source);
+    t.after(() => setDriverOverride(source.id, null));
     const task = job({ sourceStorageId: source.id, sourceFolders: ["a"], deletePolicy: "trash", mirrorDeletes: true });
     await snapshot(task, "a/stale.txt", "backup/a/stale.txt");
     const result = await run(task);
@@ -1615,13 +1547,16 @@ describe("sync folder selection", () => {
   });
 
   it("resumes a pre-migration run and queued scan using its full-disk cursor and transfer items", async (t) => {
-    const { db, store, close } = await roundTwoDatabase({ migrateScope: false });
+    const { store, close } = await roundTwoBucket();
     t.after(close);
     const { dest } = await fixture(t);
     const runId = "in-flight";
     const now = Date.now();
-    db.prepare(`INSERT INTO sync_jobs (id, target_storage_id, target_prefix, lock_until, created_at, updated_at)
-      VALUES ('1', 'dest', 'backup', ?, ?, ?)`).run(now + 60_000, now, now);
+    const task = job({ id: "1", targetStorageId: "dest", targetPrefix: "backup" });
+    delete task.sourceFolders;
+    await store.saveJob(task);
+    assert.equal(await store.tryLockJob(task.id, now + 10 * 60_000, now), true);
+    assert.equal((await store.getJob("1"))?.sourceFolders, undefined);
     await store.saveRun({
       schemaVersion: SCHEMA_VERSION, id: runId, jobId: "1", trigger: "manual", mode: "incremental",
       status: "running", phase: "scan", cursor: "1", startedAt: now, leaseUntil: now + 60_000,
@@ -1634,9 +1569,8 @@ describe("sync folder selection", () => {
     }]);
     const queued: SyncQueueMessage[] = [{ type: "scan", runId }];
     setSyncQueueOverride({ async send(message) { queued.push(message); } });
+    t.after(() => setSyncQueueOverride(null));
 
-    db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
-    assert.equal((await store.getJob("1"))?.sourceFolders, undefined);
     async function deliver(body: SyncQueueMessage | undefined) {
       assert.ok(body);
       assert.deepEqual(await handleSyncQueueBatch({
@@ -1654,31 +1588,26 @@ describe("sync folder selection", () => {
     assert.deepEqual(queued, []);
     const completed = await store.getRun(runId);
     assert.equal(completed?.status, "success", JSON.stringify(completed?.errors));
-    assert.equal(completed.stats.copied, 3);
+    assert.equal(completed?.stats.copied, 3);
     assert.equal((await store.getItem("already-scanned"))?.status, "done");
     for (const path of ["a/sub/keep.txt", "b/keep.txt", "outside/keep.txt"]) {
       assert.ok(await dest.head(`backup/${path}`), path);
     }
   });
 
-  it("round-trips an old D1 row and persists edits to and from folder scope", async () => {
-    const { DatabaseSync } = await import("node:sqlite");
-    const db = new DatabaseSync(":memory:");
-    try {
-      db.exec(readFileSync(new URL("../../migrations/0001_sync.sql", import.meta.url), "utf8"));
-      db.exec("INSERT INTO sync_jobs (id, target_storage_id, created_at, updated_at) VALUES ('old', 'dest', 1, 1)");
-      db.exec(readFileSync(new URL("../../migrations/0006_sync_source_folders.sql", import.meta.url), "utf8"));
-      const store = new D1SyncStore(sqliteAdapter(db));
-      const old = await store.getJob("old");
-      assert.ok(old);
-      assert.equal(old.sourceFolders, undefined);
-      await store.saveJob({ ...old, ...parseJobBody({ sourceFolders: ["a/", "b"] }, old) });
-      assert.deepEqual((await store.getJob("old"))?.sourceFolders, ["a", "b"]);
-      await store.saveJob({ ...old, sourceFolders: [] });
-      assert.equal((await store.getJob("old"))?.sourceFolders, undefined);
-    } finally {
-      db.close();
-    }
+  it("round-trips an old row and persists edits to and from folder scope", async () => {
+    const bucket = new MemoryFolderBucket();
+    const store = new R2SyncStore(bucket);
+    const old = job({ id: "old", targetStorageId: "dest" });
+    delete old.sourceFolders;
+    await store.saveJob(old);
+    const loaded = await store.getJob("old");
+    assert.ok(loaded);
+    assert.equal(loaded.sourceFolders, undefined);
+    await store.saveJob({ ...loaded, ...parseJobBody({ sourceFolders: ["a/", "b"] }, loaded) });
+    assert.deepEqual((await store.getJob("old"))?.sourceFolders, ["a", "b"]);
+    await store.saveJob({ ...loaded, sourceFolders: [] });
+    assert.equal((await store.getJob("old"))?.sourceFolders, undefined);
   });
 });
 
@@ -1698,9 +1627,9 @@ describe("sync create form", () => {
       targetStorageId: "external", targetPrefix,
     };
     const store = new MemorySyncStore();
-    const job = { ...parseJobBody(input), id: "form", createdAt: 1, updatedAt: 1, schemaVersion: SCHEMA_VERSION };
-    await store.saveJob(job);
-    const saved = await store.getJob(job.id);
+    const savedJob = { ...parseJobBody(input), id: "form", createdAt: 1, updatedAt: 1, schemaVersion: SCHEMA_VERSION };
+    await store.saveJob(savedJob);
+    const saved = await store.getJob(savedJob.id);
     assert.ok(saved);
     const edited = parseJobBody({ name: saved.name }, saved);
     assert.deepEqual(edited.sourceFolders, ["projects/photos"]);

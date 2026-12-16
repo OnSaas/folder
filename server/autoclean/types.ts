@@ -1,21 +1,11 @@
 import type { AutocleanSettings, LogKind, LogRecord, TrashCandidate } from "../../shared/utils/autoclean";
 
 /**
- * Records the cleaner understands. A later store can keep the same records as
- * JSON under the hidden `.folder/` prefix:
- *
- *   .folder/autoclean/settings.json
- *   .folder/autoclean/state.json          written only after a real deletion
- *   .folder/logs/sync-runs/<id>.json
- *   .folder/logs/dead-letters/<id>.json
- *   .folder/logs/transfer-items/<id>.json orphan journals whose run is gone
- *   .folder/logs/file-events/<id>.json
- *   .folder/logs/write-log/<id>.json
- *   .folder/logs/event-outbox/<id>.json
- *   .folder/trash/index.json
- *
- * Swapping the adapter is the migration off D1; the planner and the settings
- * page stay put.
+ * Settings stay in KV (`settings:autoclean`). The clock is
+ * `.folder/autoclean/state.json`, written only after a real deletion.
+ * Log rows are the sync store's own objects: runs, dead letters, transfer
+ * items, file events, the system write log, and the event outbox. Trash
+ * stays in the file index. The planner and the settings page stay put.
  */
 export type AutocleanState = { lastRunAt: number };
 

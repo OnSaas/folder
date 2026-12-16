@@ -1,5 +1,5 @@
 import { eligibleReplayRun, isDeadLetterQueue, saveDeadLetter } from "./dead-letters";
-import { D1SyncStore } from "./d1";
+import { R2SyncStore } from "./r2";
 import {
   consumeFileEvents,
   finalizeRun,
@@ -36,7 +36,7 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
       return;
     }
     try {
-      const worker = store instanceof D1SyncStore ? store.withLease(run.id, token) : store;
+      const worker = store instanceof R2SyncStore ? store.withLease(run.id, token) : store;
       const current = await worker.getRun(run.id);
       if (current?.phase === "scan") await scanRunStep(worker, run.id);
       if (current?.phase === "transfer") {

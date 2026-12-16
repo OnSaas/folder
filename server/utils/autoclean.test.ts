@@ -1,6 +1,5 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 (globalThis as { createError?: (opts: { status?: number; message?: string }) => Error }).createError = (opts) => {
   const err = new Error(opts.message || "error") as Error & { statusCode?: number };
@@ -32,8 +31,22 @@ import { fileRepository } from "../repositories/file";
 import { resetAutocleanMemory, setAutocleanDirectory } from "../autoclean/directory";
 import { previewAutocleanTrash, readAutocleanSettings, runAutoclean, saveAutocleanSettings } from "../autoclean/run";
 import { nudgeAutoclean } from "../autoclean/nudge";
-import type { D1Database } from "../sync/d1";
-import type { DatabaseSync } from "node:sqlite";
+import { MemoryFolderBucket } from "../sync/r2-memory";
+import { listAll } from "../sync/r2-bucket";
+import { archiveOldRecords } from "../sync/r2-archive";
+import {
+  autocleanStateKey,
+  deadLetterKey,
+  deliveryKey,
+  eventKey,
+  itemKey,
+  jobKey,
+  outboxKey,
+  runKey,
+  snapshotKey,
+  writeLogKey,
+  type RunDocument,
+} from "../sync/r2-layout";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 5, 1);
@@ -140,52 +153,50 @@ describe("autoclean policy", () => {
 });
 
 type Ctx = {
-  db: DatabaseSync;
+  bucket: MemoryFolderBucket;
   writes: string[];
   driver: MemoryDriver;
 };
 
-function sqliteAdapter(db: DatabaseSync): D1Database {
-  return {
-    prepare(query: string) {
-      const stmt = db.prepare(query);
-      let bound: unknown[] = [];
-      const api = {
-        bind(...values: unknown[]) {
-          bound = values;
-          return api;
-        },
-        async all<T = Record<string, unknown>>() {
-          return { results: stmt.all(...(bound as never[])) as T[], success: true };
-        },
-        async first<T = Record<string, unknown>>() {
-          return (stmt.get(...(bound as never[])) as T | undefined) ?? null;
-        },
-        async run() {
-          const result = stmt.run(...(bound as never[]));
-          return { success: true, meta: { changes: Number(result.changes) } };
-        },
-      };
-      return api;
-    },
-    async batch() {
-      throw new Error("batch is unused");
-    },
-    async exec(query: string) {
-      db.exec(query);
-    },
-  };
+const RUNS = /^\.folder\/sync\/runs\/[^/]+\.json$/;
+const DEADS = /^\.folder\/sync\/dead-letters\/[^/]+\.json$/;
+const ITEMS = /^\.folder\/sync\/items\/[^/]+\/[^/]+\.json$/;
+const EVENTS = /^\.folder\/events\/[^/]+\.json$/;
+const DELIVERIES = /^\.folder\/events\/[^/]+\/deliveries\/[^/]+\.json$/;
+const WRITES = /^\.folder\/write-log\/[^/]+\.json$/;
+const OUTBOX = /^\.folder\/outbox\/[^/]+\.json$/;
+const JOBS = /^\.folder\/sync\/jobs\/[^/]+\.json$/;
+const SNAPS = /^\.folder\/sync\/snapshots\/[^/]+\/[^/]+\.json$/;
+
+async function put(bucket: MemoryFolderBucket, key: string, body: unknown) {
+  const written = await bucket.put(key, JSON.stringify(body));
+  if (!written) throw new Error(`put failed ${key}`);
 }
 
-async function withDb(run: (ctx: Ctx) => Promise<void>, migrateState = true) {
-  const { DatabaseSync } = await import("node:sqlite");
-  const db = new DatabaseSync(":memory:");
-  const files = ["0001_sync.sql", "0002_sync_run_control.sql", "0003_file_events.sql", "0004_sync_run_guard.sql"];
-  if (migrateState) files.push("0005_autoclean.sql");
-  for (const name of files) db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), "utf8"));
+async function docs<T>(bucket: MemoryFolderBucket, pattern: RegExp): Promise<T[]> {
+  const rows: T[] = [];
+  for (const object of await listAll(bucket, ".folder/")) {
+    if (!object.key || !pattern.test(object.key)) continue;
+    const text = await (await bucket.get(object.key))?.text?.();
+    if (!text) continue;
+    rows.push(JSON.parse(text) as T);
+  }
+  return rows;
+}
+
+async function ids(bucket: MemoryFolderBucket, pattern: RegExp) {
+  return (await docs<{ id: string }>(bucket, pattern)).map((row) => row.id).sort();
+}
+
+async function count(bucket: MemoryFolderBucket, pattern: RegExp) {
+  return (await docs(bucket, pattern)).length;
+}
+
+async function withStore(run: (ctx: Ctx) => Promise<void>) {
+  const bucket = new MemoryFolderBucket();
   const runtime = globalThis as { __env__?: Record<string, unknown> };
   const previous = runtime.__env__;
-  runtime.__env__ = { ...previous, SYNC_DB: sqliteAdapter(db) };
+  runtime.__env__ = { ...previous, BLOB: bucket };
   const kv = new MemoryKv();
   const writes: string[] = [];
   const original = kv.set.bind(kv);
@@ -199,28 +210,42 @@ async function withDb(run: (ctx: Ctx) => Promise<void>, migrateState = true) {
   resetAutocleanMemory();
   setAutocleanDirectory(null);
   try {
-    await run({ db, writes, driver });
+    await run({ bucket, writes, driver });
   } finally {
     setAutocleanDirectory(null);
     setKvOverride(null);
     setDriverOverride("primary", null);
     resetAutocleanMemory();
     runtime.__env__ = previous;
-    db.close();
   }
 }
 
-function insertRun(db: DatabaseSync, id: string, status: string, at: number) {
-  db.prepare(`INSERT INTO sync_runs (id, job_id, trigger, mode, status, started_at, finished_at, created_at, updated_at)
-    VALUES (?, 'job-keep', 'manual', 'incremental', ?, ?, ?, ?, ?)`).run(id, status, at, at, at, at);
+function runDoc(id: string, status: string, at: number): RunDocument {
+  return {
+    schemaVersion: 1,
+    id,
+    jobId: "job-keep",
+    trigger: "manual",
+    mode: "incremental",
+    status: status as RunDocument["status"],
+    phase: "done",
+    version: 1,
+    startedAt: at,
+    finishedAt: at,
+    errors: [],
+    jobConfiguration: null,
+    workerToken: null,
+    workerUntil: 0,
+    lockToken: null,
+  };
 }
 
-function countOf(db: DatabaseSync, sql: string) {
-  return Number((db.prepare(sql).get() as { n: number }).n);
+async function insertRun(bucket: MemoryFolderBucket, id: string, status: string, at: number) {
+  await put(bucket, runKey(id), runDoc(id, status, at));
 }
 
-function ids(db: DatabaseSync, table: string) {
-  return (db.prepare(`SELECT id FROM ${table} ORDER BY id`).all() as { id: string }[]).map((row) => row.id);
+async function stateCount(bucket: MemoryFolderBucket) {
+  return (await bucket.head(autocleanStateKey())) ? 1 : 0;
 }
 
 async function seedOwner() {
@@ -257,203 +282,224 @@ async function seedTrashed(driver: MemoryDriver, input: {
 
 describe("autoclean store", () => {
   it("does nothing and writes nothing while both switches are off", async () => {
-    await withDb(async ({ db, writes }) => {
-      db.prepare("INSERT INTO sync_jobs (id, target_storage_id, created_at, updated_at) VALUES ('job-keep', 'backup', ?, ?)")
-        .run(OLD, OLD);
-      insertRun(db, "old-success", "success", OLD);
-      insertRun(db, "failed", "failed", OLD);
-      db.prepare("INSERT INTO sync_dead_letters (id, created_at) VALUES ('dead-1', ?)").run(OLD);
+    await withStore(async ({ bucket, writes }) => {
+      await put(bucket, jobKey("job-keep"), { id: "job-keep", targetStorageId: "backup", createdAt: OLD, updatedAt: OLD });
+      await insertRun(bucket, "old-success", "success", OLD);
+      await insertRun(bucket, "failed", "failed", OLD);
+      await put(bucket, deadLetterKey("dead-1"), { id: "dead-1", runId: null, createdAt: OLD, replayRequestedAt: null, replayClaimUntil: 0, replayedAt: null });
       const settingsWrites = writes.length;
       const result = await runAutoclean(NOW);
       assert.equal(result.skipped, "disabled");
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs"), 2);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_jobs"), 1);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_dead_letters"), 1);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM autoclean_state"), 0);
+      assert.equal(await count(bucket, RUNS), 2);
+      assert.equal(await count(bucket, JOBS), 1);
+      assert.equal(await count(bucket, DEADS), 1);
+      assert.equal(await stateCount(bucket), 0);
       assert.equal(writes.length, settingsWrites);
       assert.deepEqual(await readAutocleanSettings(), DEFAULT_AUTOCLEAN_SETTINGS);
     });
   });
 
   it("applies both limits to failed sync runs and dead letters while protecting active runs", async () => {
-    await withDb(async ({ db }) => {
-      db.prepare("INSERT INTO sync_jobs (id, target_storage_id, created_at, updated_at) VALUES ('job-keep', 'backup', ?, ?)")
-        .run(OLD, OLD);
-      db.prepare(`INSERT INTO sync_snapshots (job_id, source_path, target_path, version, size, synced_at)
-        VALUES ('job-keep', 'a', 'b', '1', 4, ?)`).run(OLD);
-      for (let i = 0; i < 12; i += 1) insertRun(db, `recent-${String(i).padStart(2, "0")}`, "success", RECENT + i * 1000);
-      db.prepare("UPDATE sync_runs SET status = 'failed' WHERE id IN ('recent-00', 'recent-10')").run();
-      db.prepare("UPDATE sync_runs SET status = 'error' WHERE id IN ('recent-01', 'recent-11')").run();
-      insertRun(db, "old-success", "success", OLD);
-      insertRun(db, "run-failed", "failed", OLD);
-      insertRun(db, "run-error", "error", OLD);
-      insertRun(db, "run-queued", "queued", OLD);
-      insertRun(db, "run-running", "running", OLD);
-      insertRun(db, "run-partial", "partial", OLD);
-      insertRun(db, "run-cancelled", "cancelled", OLD);
-      const item = db.prepare(`INSERT INTO transfer_items (id, run_id, job_id, source_path, target_path, status, size, created_at, updated_at)
-        VALUES (?, ?, 'job-keep', 'a', 'b', ?, 1, ?, ?)`);
-      item.run("ti-kept", "recent-11", "done", RECENT, RECENT);
-      item.run("ti-done", "old-success", "done", OLD, OLD);
-      item.run("ti-failed", "old-success", "failed", OLD, OLD);
-      item.run("ti-orphan-old", "missing", "done", OLD, OLD);
-      item.run("ti-orphan-new", "missing", "done", RECENT, RECENT);
-      const event = db.prepare("INSERT INTO file_events (id, idempotency_key, payload, status, created_at) VALUES (?, ?, '{}', ?, ?)");
-      for (let i = 0; i < 12; i += 1) event.run(`ev-${String(i).padStart(2, "0")}`, `k-${i}`, "processed", RECENT + i * 1000);
-      event.run("ev-old", "k-old", "processed", OLD);
-      event.run("ev-failed", "k-failed", "failed", OLD);
-      event.run("ev-pending", "k-pending", "pending", OLD);
-      db.prepare("INSERT INTO file_event_deliveries (event_id, job_id, run_id) VALUES ('ev-old', 'job-keep', 'old-success')").run();
-      db.prepare("INSERT INTO file_event_deliveries (event_id, job_id, run_id) VALUES ('ev-11', 'job-keep', 'old-success')").run();
-      const write = db.prepare("INSERT INTO system_write_log (id, bucket_name, path, stage, updated_at) VALUES (?, 'files', 'files/a', ?, ?)");
-      for (let i = 0; i < 12; i += 1) write.run(`wr-${String(i).padStart(2, "0")}`, "completed", RECENT + i * 1000);
-      write.run("wr-old", "completed", OLD);
-      write.run("wr-conflict", "conflict", OLD);
-      write.run("wr-prepared", "prepared", OLD);
-      const outbox = db.prepare("INSERT INTO file_event_outbox (id, payload, committed, retry_at) VALUES (?, '{}', ?, ?)");
-      outbox.run("ob-old", 1, OLD);
-      outbox.run("ob-new", 1, RECENT);
-      outbox.run("ob-open", 0, OLD);
-      const dead = db.prepare("INSERT INTO sync_dead_letters (id, run_id, created_at) VALUES (?, ?, ?)");
-      for (let i = 0; i < 12; i += 1) dead.run(`dead-${String(i).padStart(2, "0")}`, "run-failed", RECENT + i * 1000);
-      dead.run("dead-old", null, OLD);
-      dead.run("dead-queued", "run-queued", OLD);
-      dead.run("dead-running", "run-running", OLD);
+    await withStore(async ({ bucket }) => {
+      await put(bucket, jobKey("job-keep"), { id: "job-keep", targetStorageId: "backup", createdAt: OLD, updatedAt: OLD });
+      await put(bucket, snapshotKey("job-keep", "a"), {
+        jobId: "job-keep", sourcePath: "a", targetPath: "b", version: "1", size: 4, syncedAt: OLD,
+      });
+      for (let i = 0; i < 12; i += 1) {
+        const id = `recent-${String(i).padStart(2, "0")}`;
+        const status = i === 0 || i === 10 ? "failed" : i === 1 || i === 11 ? "error" : "success";
+        await insertRun(bucket, id, status, RECENT + i * 1000);
+      }
+      await insertRun(bucket, "old-success", "success", OLD);
+      await insertRun(bucket, "run-failed", "failed", OLD);
+      await insertRun(bucket, "run-error", "error", OLD);
+      await insertRun(bucket, "run-queued", "queued", OLD);
+      await insertRun(bucket, "run-running", "running", OLD);
+      await insertRun(bucket, "run-partial", "partial", OLD);
+      await insertRun(bucket, "run-cancelled", "cancelled", OLD);
+      async function item(id: string, runId: string, status: string, at: number) {
+        await put(bucket, itemKey(runId, id), {
+          id, runId, jobId: "job-keep", sourcePath: "a", targetPath: "b", op: "put", status, size: 1,
+          sourceVersion: "v", attempts: 0, createdAt: at, updatedAt: at,
+        });
+      }
+      await item("ti-kept", "recent-11", "done", RECENT);
+      await item("ti-done", "old-success", "done", OLD);
+      await item("ti-failed", "old-success", "failed", OLD);
+      await item("ti-orphan-old", "missing", "done", OLD);
+      await item("ti-orphan-new", "missing", "done", RECENT);
+      async function event(id: string, status: string, at: number) {
+        await put(bucket, eventKey(id), {
+          schemaVersion: 1, id, idempotencyKey: `k-${id}`, op: "put", source: "web", bucketName: "files",
+          path: `${id}.txt`, createdAt: at, status, attempts: 1, processedAt: status === "processed" ? at : null,
+        });
+      }
+      for (let i = 0; i < 12; i += 1) await event(`ev-${String(i).padStart(2, "0")}`, "processed", RECENT + i * 1000);
+      await event("ev-old", "processed", OLD);
+      await event("ev-failed", "failed", OLD);
+      await event("ev-pending", "pending", OLD);
+      await put(bucket, deliveryKey("ev-old", "job-keep"), { eventId: "ev-old", jobId: "job-keep", runId: "old-success" });
+      await put(bucket, deliveryKey("ev-11", "job-keep"), { eventId: "ev-11", jobId: "job-keep", runId: "old-success" });
+      async function write(id: string, stage: string, at: number) {
+        await put(bucket, writeLogKey(id), { id, bucketName: "files", path: "files/a", stage, payload: "{}", updatedAt: at });
+      }
+      for (let i = 0; i < 12; i += 1) await write(`wr-${String(i).padStart(2, "0")}`, "completed", RECENT + i * 1000);
+      await write("wr-old", "completed", OLD);
+      await write("wr-conflict", "conflict", OLD);
+      await write("wr-prepared", "prepared", OLD);
+      async function outbox(id: string, committed: number, at: number) {
+        await put(bucket, outboxKey(id), { id, payload: "{}", committed, retryAt: at });
+      }
+      await outbox("ob-old", 1, OLD);
+      await outbox("ob-new", 1, RECENT);
+      await outbox("ob-open", 0, OLD);
+      async function dead(id: string, runId: string | null, at: number) {
+        await put(bucket, deadLetterKey(id), {
+          id, runId, createdAt: at, replayRequestedAt: null, replayClaimUntil: 0, replayedAt: null,
+        });
+      }
+      for (let i = 0; i < 12; i += 1) await dead(`dead-${String(i).padStart(2, "0")}`, "run-failed", RECENT + i * 1000);
+      await dead("dead-old", null, OLD);
+      await dead("dead-queued", "run-queued", OLD);
+      await dead("dead-running", "run-running", OLD);
 
       assert.ok(await saveAutocleanSettings(enabledLogs));
       const result = await runAutoclean(NOW);
       assert.equal(result.deletedLogs > 0, true);
       assert.equal(result.failed, 0);
 
-      const runs = new Set(ids(db, "sync_runs"));
+      const runs = new Set(await ids(bucket, RUNS));
       for (let i = 2; i < 12; i += 1) assert.ok(runs.has(`recent-${String(i).padStart(2, "0")}`));
       assert.equal(runs.has("recent-00"), false);
       assert.equal(runs.has("recent-01"), false);
       assert.equal(runs.has("old-success"), false);
       for (const id of ["run-failed", "run-error"]) assert.equal(runs.has(id), false);
       for (const id of ["run-queued", "run-running", "run-partial", "run-cancelled"]) assert.ok(runs.has(id));
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_jobs"), 1);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_snapshots"), 1);
-      assert.deepEqual(ids(db, "sync_dead_letters").sort(), [
+      assert.equal(await count(bucket, JOBS), 1);
+      assert.equal(await count(bucket, SNAPS), 1);
+      assert.deepEqual(await ids(bucket, DEADS), [
         "dead-02", "dead-03", "dead-04", "dead-05", "dead-06", "dead-07",
         "dead-08", "dead-09", "dead-10", "dead-11", "dead-queued", "dead-running",
       ]);
 
-      const items = new Set(ids(db, "transfer_items"));
+      const items = new Set(await ids(bucket, ITEMS));
       assert.ok(items.has("ti-kept"));
       assert.ok(items.has("ti-failed"));
       assert.ok(items.has("ti-orphan-new"));
       assert.equal(items.has("ti-done"), false);
       assert.equal(items.has("ti-orphan-old"), false);
 
-      const events = new Set(ids(db, "file_events"));
+      const events = new Set(await ids(bucket, EVENTS));
       assert.equal(events.has("ev-00"), false);
       assert.equal(events.has("ev-01"), false);
       assert.equal(events.has("ev-old"), false);
       assert.ok(events.has("ev-11"));
       assert.ok(events.has("ev-failed"));
       assert.ok(events.has("ev-pending"));
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM file_event_deliveries"), 1);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM file_event_deliveries WHERE event_id = 'ev-11'"), 1);
+      const deliveries = await docs<{ eventId: string }>(bucket, DELIVERIES);
+      assert.equal(deliveries.length, 1);
+      assert.equal(deliveries.filter((row) => row.eventId === "ev-11").length, 1);
 
-      const writes = new Set(ids(db, "system_write_log"));
+      const writes = new Set(await ids(bucket, WRITES));
       assert.equal(writes.has("wr-old"), false);
       assert.ok(writes.has("wr-11"));
       assert.ok(writes.has("wr-conflict"));
       assert.ok(writes.has("wr-prepared"));
-      const out = new Set(ids(db, "file_event_outbox"));
+      const out = new Set(await ids(bucket, OUTBOX));
       assert.ok(out.has("ob-old"));
       assert.ok(out.has("ob-new"));
       assert.ok(out.has("ob-open"));
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM autoclean_state"), 1);
+      assert.equal(await stateCount(bucket), 1);
     });
   });
 
   it("does not delete when the last cleanup is still inside six hours", async () => {
-    await withDb(async ({ db, writes }) => {
-      insertRun(db, "old-success", "success", OLD);
-      db.prepare("INSERT INTO autoclean_state (id, last_run_at) VALUES (1, ?)").run(NOW - 60_000);
+    await withStore(async ({ bucket, writes }) => {
+      await insertRun(bucket, "old-success", "success", OLD);
+      await put(bucket, autocleanStateKey(), { lastRunAt: NOW - 60_000 });
       await saveAutocleanSettings(enabledLogs);
       writes.length = 0;
       const result = await runAutoclean(NOW);
       assert.equal(result.skipped, "throttled");
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs"), 1);
-      assert.equal(Number((db.prepare("SELECT last_run_at AS n FROM autoclean_state").get() as { n: number }).n), NOW - 60_000);
+      assert.equal(await count(bucket, RUNS), 1);
+      const clock = await docs<{ lastRunAt: number }>(bucket, new RegExp(`^${autocleanStateKey().replace(/[.]/g, "\\.")}$`));
+      assert.equal(clock[0]?.lastRunAt, NOW - 60_000);
       assert.deepEqual(writes, []);
     });
   });
 
   it("expires failed runs and dead letters by age even below the count limit", async () => {
-    await withDb(async ({ db }) => {
-      insertRun(db, "old-failed", "failed", OLD);
-      insertRun(db, "old-error", "error", OLD);
-      insertRun(db, "recent-failed", "failed", RECENT);
-      const dead = db.prepare("INSERT INTO sync_dead_letters (id, created_at) VALUES (?, ?)");
-      dead.run("old-dead", OLD);
-      dead.run("recent-dead", RECENT);
+    await withStore(async ({ bucket }) => {
+      await insertRun(bucket, "old-failed", "failed", OLD);
+      await insertRun(bucket, "old-error", "error", OLD);
+      await insertRun(bucket, "recent-failed", "failed", RECENT);
+      await put(bucket, deadLetterKey("old-dead"), { id: "old-dead", runId: null, createdAt: OLD, replayRequestedAt: null, replayClaimUntil: 0, replayedAt: null });
+      await put(bucket, deadLetterKey("recent-dead"), { id: "recent-dead", runId: null, createdAt: RECENT, replayRequestedAt: null, replayClaimUntil: 0, replayedAt: null });
 
       await saveAutocleanSettings(enabledLogs);
       assert.deepEqual(await runAutoclean(NOW), {
         skipped: null, deletedLogs: 3, deletedTrash: 0, failed: 0,
       });
-      assert.deepEqual(ids(db, "sync_runs"), ["recent-failed"]);
-      assert.deepEqual(ids(db, "sync_dead_letters"), ["recent-dead"]);
+      assert.deepEqual(await ids(bucket, RUNS), ["recent-failed"]);
+      assert.deepEqual(await ids(bucket, DEADS), ["recent-dead"]);
     });
   });
 
   it("stops at the batch limit and continues on a later run", async () => {
-    await withDb(async ({ db }) => {
-      for (let i = 0; i < AUTOCLEAN_LOG_BATCH + 5; i += 1) insertRun(db, `run-${String(i).padStart(4, "0")}`, "success", OLD + i);
-      insertRun(db, "run-running", "running", OLD);
+    await withStore(async ({ bucket }) => {
+      for (let i = 0; i < AUTOCLEAN_LOG_BATCH + 5; i += 1) await insertRun(bucket, `run-${String(i).padStart(4, "0")}`, "success", OLD + i);
+      await insertRun(bucket, "run-running", "running", OLD);
       await saveAutocleanSettings({ ...enabledLogs, logKeepCount: 10, logKeepDays: 1 });
       const first = await runAutoclean(NOW);
       assert.equal(first.deletedLogs, AUTOCLEAN_LOG_BATCH);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'success'"), 5);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'running'"), 1);
+      const runs = await docs<{ status: string }>(bucket, RUNS);
+      assert.equal(runs.filter((row) => row.status === "success").length, 5);
+      assert.equal(runs.filter((row) => row.status === "running").length, 1);
       const second = await runAutoclean(NOW + 7 * 60 * 60 * 1000);
       assert.equal(second.deletedLogs, 5);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'success'"), 0);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs WHERE status = 'running'"), 1);
+      const after = await docs<{ status: string }>(bucket, RUNS);
+      assert.equal(after.filter((row) => row.status === "success").length, 0);
+      assert.equal(after.filter((row) => row.status === "running").length, 1);
     });
   });
 
   it("creates the clock table on the first real deletion when the migration was not applied", async () => {
-    await withDb(async ({ db }) => {
-      insertRun(db, "old-success", "success", OLD);
+    await withStore(async ({ bucket }) => {
+      await insertRun(bucket, "old-success", "success", OLD);
       await saveAutocleanSettings({ ...enabledLogs, logKeepDays: 1 });
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'autoclean_state'"), 0);
+      assert.equal(await stateCount(bucket), 0);
       await runAutoclean(NOW);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs"), 0);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM autoclean_state"), 1);
-    }, false);
+      assert.equal(await count(bucket, RUNS), 0);
+      assert.equal(await stateCount(bucket), 1);
+    });
   });
 
   it("leaves the clock unset when there is nothing to remove", async () => {
-    await withDb(async ({ db, writes }) => {
-      insertRun(db, "fresh", "success", RECENT);
+    await withStore(async ({ bucket, writes }) => {
+      await insertRun(bucket, "fresh", "success", RECENT);
       await saveAutocleanSettings(enabledLogs);
       writes.length = 0;
       const result = await runAutoclean(NOW);
       assert.equal(result.skipped, "idle");
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM autoclean_state"), 0);
+      assert.equal(await stateCount(bucket), 0);
       assert.equal(writes.some((key) => key === keys.autoclean()), false);
     });
   });
 
   it("refuses an illegal save and does not delete on a legal save", async () => {
-    await withDb(async ({ db }) => {
-      insertRun(db, "old-success", "success", OLD);
+    await withStore(async ({ bucket }) => {
+      await insertRun(bucket, "old-success", "success", OLD);
       assert.equal(await saveAutocleanSettings({ ...enabledLogs, logKeepCount: 9 }), null);
       assert.equal(await saveAutocleanSettings({ ...enabledLogs, trashDays: "30" }), null);
       const saved = await saveAutocleanSettings({ ...enabledLogs, trashEnabled: true, trashDays: 30 });
       assert.equal(saved?.trashEnabled, true);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM sync_runs"), 1);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM autoclean_state"), 0);
+      assert.equal(await count(bucket, RUNS), 1);
+      assert.equal(await stateCount(bucket), 0);
     });
   });
 
   it("previews expired trash without deleting it", async () => {
-    await withDb(async ({ db, driver }) => {
+    await withStore(async ({ bucket, driver }) => {
       await seedOwner();
       await seedTrashed(driver, {
         id: "old-file", name: "notes.txt", path: "files/notes.txt", parentId: "root", type: "text", size: 1500, deletedAt: OLD,
@@ -467,12 +513,12 @@ describe("autoclean store", () => {
       assert.equal(preview?.items[0]?.size, 1500);
       assert.equal(await fileRepository.get("old-file") !== null, true);
       assert.equal(await driver.head("files/notes.txt") !== null, true);
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM autoclean_state"), 0);
+      assert.equal(await stateCount(bucket), 0);
     });
   });
 
   it("purges expired top-level trash, including a folder tree, and leaves the rest", async () => {
-    await withDb(async ({ driver }) => {
+    await withStore(async ({ driver }) => {
       await seedOwner();
       await seedTrashed(driver, {
         id: "old-folder", name: "Album", path: "files/Album", parentId: "root", type: "folder", size: 0, deletedAt: OLD,
@@ -503,7 +549,7 @@ describe("autoclean store", () => {
   });
 
   it("purges at most 50 trash items in one pass", async () => {
-    await withDb(async ({ driver }) => {
+    await withStore(async ({ driver }) => {
       await seedOwner();
       for (let i = 0; i < 55; i += 1) {
         await seedTrashed(driver, {
@@ -524,7 +570,7 @@ describe("autoclean store", () => {
   });
 
   it("keeps going when one trash item cannot be removed", async () => {
-    await withDb(async ({ db, driver }) => {
+    await withStore(async ({ bucket, driver }) => {
       await seedOwner();
       await seedTrashed(driver, {
         id: "bad", name: "bad.txt", path: "files/bad.txt", parentId: "root", type: "text", size: 4, deletedAt: OLD,
@@ -539,7 +585,7 @@ describe("autoclean store", () => {
       assert.equal(blocked.deletedTrash, 0);
       assert.equal(blocked.failed, 1);
       assert.ok(await fileRepository.get("bad"));
-      assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM autoclean_state"), 0);
+      assert.equal(await stateCount(bucket), 0);
 
       await seedTrashed(driver, {
         id: "good", name: "good.txt", path: "files/good.txt", parentId: "root", type: "text", size: 4, deletedAt: OLD + 1,
@@ -574,5 +620,25 @@ describe("autoclean store", () => {
     } finally {
       setAutocleanDirectory(null);
     }
+  });
+
+  it("deletes an archived copy when retention and the 30-day archive both match", async () => {
+    await withStore(async ({ bucket }) => {
+      await insertRun(bucket, "old-success", "success", OLD);
+      await put(bucket, eventKey("ev-old"), {
+        schemaVersion: 1, id: "ev-old", idempotencyKey: "k-old", op: "put", source: "web", bucketName: "files",
+        path: "old.txt", createdAt: OLD, status: "processed", attempts: 1, processedAt: OLD,
+      });
+      assert.equal(await archiveOldRecords(bucket, NOW) > 0, true);
+      assert.equal(await bucket.head(eventKey("ev-old")), null);
+      const archived = (await listAll(bucket, ".folder/archive/")).filter((object) => object.key?.endsWith("/events/ev-old.json"));
+      assert.equal(archived.length, 1);
+      await saveAutocleanSettings({ ...enabledLogs, logKeepCount: 10, logKeepDays: 30 });
+      const result = await runAutoclean(NOW);
+      assert.equal(result.failed, 0);
+      assert.equal(result.deletedLogs >= 2, true);
+      assert.equal(await bucket.head(runKey("old-success")), null);
+      assert.equal((await listAll(bucket, ".folder/archive/")).some((object) => object.key?.includes("ev-old")), false);
+    });
   });
 });

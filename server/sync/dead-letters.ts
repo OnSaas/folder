@@ -1,83 +1,107 @@
-import { cloudflareEnv, getD1Binding } from "./runtime";
-import { sendSyncMessage, type SyncQueueMessageLike } from "./queue";
+import type { SyncQueueMessageLike } from "./queue";
+import { sendSyncMessage } from "./queue";
+import { cloudflareEnv, getBlobBinding } from "./runtime";
+import {
+  isReplayEligible,
+  listDeadLetterDocs,
+  mutateDeadLetter,
+  readDeadLetter,
+  saveDeadLetterDoc,
+} from "./r2-journal";
 
 export function isDeadLetterQueue(name?: string) {
   return name === (cloudflareEnv()?.SYNC_QUEUE_DLQ_NAME || "folder-sync-dlq");
 }
 
 export async function saveDeadLetter(message: SyncQueueMessageLike) {
-  const db = getD1Binding();
-  if (!db || !message.id) throw new Error("Missing dead-letter storage or message ID");
+  const bucket = getBlobBinding();
+  if (!bucket || !message.id) throw new Error("Missing dead-letter storage or message ID");
   const body = message.body as { type?: unknown; runId?: unknown } | null;
   const runId = (body?.type === "batch" || body?.type === "scan") && typeof body.runId === "string"
     ? body.runId : null;
-  await db.prepare(`INSERT INTO sync_dead_letters (id, run_id, created_at)
-    VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING`).bind(message.id, runId, Date.now()).run();
+  await saveDeadLetterDoc(bucket, {
+    id: message.id,
+    runId,
+    createdAt: Date.now(),
+    replayRequestedAt: null,
+    replayClaimUntil: 0,
+    replayedAt: null,
+  });
 }
 
-const eligibleRun = `SELECT r.id FROM sync_runs r
-  JOIN sync_jobs j ON j.id = r.job_id
-  JOIN sync_job_configurations c ON c.id = j.id
-  WHERE r.id = sync_dead_letters.run_id AND r.trigger != 'immediate'
-    AND r.status IN ('queued', 'running') AND r.stop_requested IS NULL
-    AND j.enabled = 1 AND j.paused_reason IS NULL AND r.job_configuration = c.config
-    AND r.id = (SELECT id FROM sync_runs WHERE job_id = j.id ORDER BY started_at DESC, id DESC LIMIT 1)`;
-
 export async function eligibleReplayRun(id: string) {
-  const db = getD1Binding();
-  return db?.prepare(`SELECT run_id FROM sync_dead_letters
-    WHERE id = ? AND replay_requested_at IS NOT NULL AND EXISTS (${eligibleRun})`)
-    .bind(id).first<{ run_id: string }>();
+  const bucket = getBlobBinding();
+  if (!bucket) return undefined;
+  const letter = await readDeadLetter(bucket, id);
+  if (!letter?.runId || letter.replayRequestedAt == null) return undefined;
+  if (!(await isReplayEligible(bucket, letter.runId))) return undefined;
+  return { run_id: letter.runId };
 }
 
 export async function requestDeadLetterReplay(id: string) {
-  const db = getD1Binding();
-  if (!db) return "unavailable";
-  const record = await db.prepare(`SELECT replayed_at FROM sync_dead_letters WHERE id = ?`)
-    .bind(id).first<{ replayed_at: number | null }>();
+  const bucket = getBlobBinding();
+  if (!bucket) return "unavailable";
+  const record = await readDeadLetter(bucket, id);
   if (!record) return "missing";
-  if (record.replayed_at !== null) return "sent";
-  const requested = await db.prepare(`UPDATE sync_dead_letters
-    SET replay_requested_at = COALESCE(replay_requested_at, ?)
-    WHERE id = ? AND replayed_at IS NULL AND EXISTS (${eligibleRun}) RETURNING id`)
-    .bind(Date.now(), id).first();
-  if (!requested) {
-    const current = await db.prepare("SELECT replayed_at FROM sync_dead_letters WHERE id = ?")
-      .bind(id).first<{ replayed_at: number | null }>();
-    return current?.replayed_at != null ? "sent" : "conflict";
+  if (record.replayedAt != null) return "sent";
+  if (!(await isReplayEligible(bucket, record.runId))) return "conflict";
+  if (record.replayRequestedAt == null) {
+    const marked = await mutateDeadLetter(bucket, id, doc => {
+      if (doc.replayedAt != null) return "conflict";
+      return { ...doc, replayRequestedAt: doc.replayRequestedAt ?? Date.now() };
+    });
+    if (marked !== "ok") {
+      const current = await readDeadLetter(bucket, id);
+      return current?.replayedAt != null ? "sent" : "conflict";
+    }
   }
   return await sendDeadLetterReplay(id) ? "sent" : "pending";
 }
 
 async function sendDeadLetterReplay(id: string) {
-  const db = getD1Binding();
-  if (!db) return false;
+  const bucket = getBlobBinding();
+  if (!bucket) return false;
+  const letter = await readDeadLetter(bucket, id);
+  if (!letter?.runId || !(await isReplayEligible(bucket, letter.runId))) return false;
   const now = Date.now();
   const until = now + 60_000;
-  const claimed = await db.prepare(`UPDATE sync_dead_letters SET replay_claim_until = ? WHERE id = ?
-    AND replay_requested_at IS NOT NULL AND replayed_at IS NULL AND replay_claim_until <= ?
-    AND EXISTS (${eligibleRun}) RETURNING run_id`)
-    .bind(until, id, now).first<{ run_id: string }>();
-  if (!claimed) return false;
+  let claimedRun: string | null = null;
+  const claimed = await mutateDeadLetter(bucket, id, doc => {
+    if (doc.replayRequestedAt == null || doc.replayedAt != null || doc.replayClaimUntil > Date.now() || !doc.runId) {
+      return "skip";
+    }
+    claimedRun = doc.runId;
+    return { ...doc, replayClaimUntil: until };
+  });
+  if (claimed !== "ok" || !claimedRun) return false;
+  const runId: string = claimedRun;
   try {
-    if (!await sendSyncMessage({ type: "scan", runId: claimed.run_id, replayId: id })) return false;
-    await db.prepare("UPDATE sync_dead_letters SET replayed_at = ? WHERE id = ? AND replay_claim_until = ?")
-      .bind(Date.now(), id, until).run();
+    if (!await sendSyncMessage({ type: "scan", runId, replayId: id })) return false;
+    await mutateDeadLetter(bucket, id, doc => {
+      if (doc.replayClaimUntil !== until) return "skip";
+      return { ...doc, replayedAt: Date.now() };
+    });
     return true;
   } catch (error) {
     console.warn("Dead-letter replay delayed", id, error instanceof Error ? error.name : "error");
     return false;
   } finally {
-    await db.prepare("UPDATE sync_dead_letters SET replay_claim_until = 0 WHERE id = ? AND replay_claim_until = ?")
-      .bind(id, until).run();
+    await mutateDeadLetter(bucket, id, doc => {
+      if (doc.replayClaimUntil !== until) return "skip";
+      return { ...doc, replayClaimUntil: 0 };
+    });
   }
 }
 
 export async function recoverDeadLetterReplays() {
-  const db = getD1Binding();
-  if (!db) return;
-  const pending = await db.prepare(`SELECT id FROM sync_dead_letters WHERE replayed_at IS NULL
-    AND replay_requested_at IS NOT NULL AND replay_claim_until <= ? AND EXISTS (${eligibleRun})
-    ORDER BY replay_requested_at LIMIT 10`).bind(Date.now()).all<{ id: string }>();
-  for (const row of pending.results ?? []) await sendDeadLetterReplay(row.id);
+  const bucket = getBlobBinding();
+  if (!bucket) return;
+  const now = Date.now();
+  const pending = (await listDeadLetterDocs(bucket))
+    .filter(doc => doc.replayedAt == null && doc.replayRequestedAt != null && doc.replayClaimUntil <= now)
+    .sort((a, b) => (a.replayRequestedAt ?? 0) - (b.replayRequestedAt ?? 0))
+    .slice(0, 10);
+  for (const doc of pending) {
+    if (await isReplayEligible(bucket, doc.runId)) await sendDeadLetterReplay(doc.id);
+  }
 }

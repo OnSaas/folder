@@ -2,7 +2,8 @@ import { assertCopiedContent, hashTransferBody } from "../utils/copy-verificatio
 import { getDriver, R2Driver } from "../storage/drivers";
 import type { ObjectMeta } from "../storage/drivers/types";
 import { fileRepository } from "../repositories/file";
-import { getD1Binding } from "../sync/runtime";
+import { getBlobBinding } from "../sync/runtime";
+import { insertWriteLog, listRecoverableWrites, updateWriteLog } from "../sync/r2-journal";
 import { ensurePath, insertUpdateFile } from "../utils/db";
 import { recordFileEvent, type FileEventOp } from "../utils/file-events";
 
@@ -26,8 +27,8 @@ function sameVersion(first: ObjectMeta, second: ObjectMeta) {
 
 async function commitIndexAndEvent(write: WrittenObject) {
   const { bucketName, path, userId, target } = write;
-  const db = getD1Binding();
-  if (db) {
+  const bucket = getBlobBinding();
+  if (bucket) {
     const current = await getDriver().head(path);
     if (!current || !sameVersion(current, target)) throw new Error("目标已变化，需人工处理");
   }
@@ -43,8 +44,7 @@ async function commitIndexAndEvent(write: WrittenObject) {
     op: write.op ?? "copy", source: write.source, bucketName, path, fileId: saved.id, size: target.size,
     userId, version: write.id, activityOnly: write.activityOnly,
   });
-  if (db) await db.prepare("UPDATE system_write_log SET stage = 'completed', updated_at = ? WHERE id = ?")
-    .bind(Date.now(), write.journalId ?? write.id).run();
+  if (bucket) await updateWriteLog(bucket, write.journalId ?? write.id, { stage: "completed", payload: JSON.stringify(write) });
   return saved;
 }
 
@@ -55,18 +55,20 @@ export async function prepareSystemWrite(write: SystemWrite, assertLease?: () =>
     throw new Error("目标与现有文件夹或索引冲突");
   }
   await ensurePath(bucketName, path, userId, true);
-  const db = getD1Binding();
+  const bucket = getBlobBinding();
   const driver = getDriver();
-  const old = db ? await driver.get(path) : null;
+  const old = bucket ? await driver.get(path) : null;
   if (write.createOnly && old) {
     await old.body.cancel();
     throw createError({ status: 409, message: "A file already exists at the target path" });
   }
   const journalId = crypto.randomUUID();
   const backup = old ? `.trash/.system-overwrites/${id}/${journalId}` : undefined;
-  if (db) await db.prepare(`INSERT INTO system_write_log (id, bucket_name, path, stage, payload, updated_at)
-    VALUES (?, ?, ?, 'prepared', ?, ?)`)
-    .bind(journalId, bucketName, path, JSON.stringify({ ...write, journalId, backup, previous: old?.meta }), Date.now()).run();
+  if (bucket) await insertWriteLog(bucket, {
+    id: journalId, bucketName, path, stage: "prepared",
+    payload: JSON.stringify({ ...write, journalId, backup, previous: old?.meta }),
+    updatedAt: Date.now(),
+  });
   if (old && backup) {
     const source = hashTransferBody(old.body);
     const saved = await driver.put(backup, source.stream, {
@@ -80,7 +82,7 @@ export async function prepareSystemWrite(write: SystemWrite, assertLease?: () =>
   return {
     async put(body: Parameters<R2Driver["put"]>[1], options: Parameters<R2Driver["put"]>[2]) {
       await assertLease?.();
-      if (db && driver instanceof R2Driver) return driver.put(path, body, options, old?.meta ?? null);
+      if (bucket && driver instanceof R2Driver) return driver.put(path, body, options, old?.meta ?? null);
       return driver.put(path, body, options);
     },
     async commit(target: ObjectMeta, digest: string) {
@@ -92,9 +94,8 @@ export async function prepareSystemWrite(write: SystemWrite, assertLease?: () =>
 }
 
 async function setWriteStage(write: WrittenObject, stage: "object_written" | "verified") {
-  const db = getD1Binding();
-  if (db) await db.prepare("UPDATE system_write_log SET stage = ?, payload = ?, updated_at = ? WHERE id = ?")
-    .bind(stage, JSON.stringify(write), Date.now(), write.journalId ?? write.id).run();
+  const bucket = getBlobBinding();
+  if (bucket) await updateWriteLog(bucket, write.journalId ?? write.id, { stage, payload: JSON.stringify(write) });
 }
 
 async function verifyAndCommit(write: WrittenObject, assertLease?: () => Promise<void>) {
@@ -106,24 +107,20 @@ async function verifyAndCommit(write: WrittenObject, assertLease?: () => Promise
 }
 
 export async function recoverVerifiedSystemWrites() {
-  const db = getD1Binding();
-  if (!db) return;
-  const result = await db.prepare(`SELECT payload FROM system_write_log
-    WHERE stage IN ('object_written', 'verified') AND updated_at <= ? ORDER BY updated_at LIMIT 10`)
-    .bind(Date.now() - 60_000).all<{ payload: string }>();
-  for (const row of result.results ?? []) {
+  const bucket = getBlobBinding();
+  if (!bucket) return;
+  const rows = await listRecoverableWrites(bucket, Date.now() - 60_000, 10);
+  for (const row of rows) {
     const write = JSON.parse(row.payload) as WrittenObject;
     try {
       const current = await getDriver().head(write.path);
       if (current && sameVersion(current, write.target)) {
         await verifyAndCommit(write);
       } else {
-        await db.prepare("UPDATE system_write_log SET stage = 'conflict', updated_at = ? WHERE id = ?")
-          .bind(Date.now(), write.journalId ?? write.id).run();
+        await updateWriteLog(bucket, write.journalId ?? row.id, { stage: "conflict" });
       }
     } catch (error) {
-      await db.prepare("UPDATE system_write_log SET updated_at = ? WHERE id = ?")
-        .bind(Date.now(), write.journalId ?? write.id).run();
+      await updateWriteLog(bucket, write.journalId ?? row.id, { updatedAt: Date.now() });
       console.warn("System write recovery delayed", write.id, error instanceof Error ? error.name : "error");
     }
   }

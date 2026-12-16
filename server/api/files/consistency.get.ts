@@ -1,6 +1,7 @@
 import { fileRepository } from "../../repositories/file";
 import { cloudflareEnv } from "../../sync/runtime";
 import { ensureOwnerAndBucket } from "../../utils/owner";
+import { isHiddenUserPath } from "../../utils/state-folder";
 
 type Listing = {
   list(options: { prefix: string; cursor?: string; limit: number }): Promise<{
@@ -37,7 +38,9 @@ export default defineEventHandler(async (event) => {
   const page = await blob.list({ prefix, cursor: query.cursor ? String(query.cursor) : undefined, limit });
   const trashKeys = phase === "trash" ? new Set((await fileRepository.listByUser(user.id))
     .filter(row => row.bucketName === bucket.name && row.deletedAt).map(row => row.trashKey)) : null;
-  const findings = await Promise.all(page.objects.map(async object => {
+  const findings = await Promise.all(page.objects.filter(object =>
+    !object.key.startsWith(".folder/") && !isHiddenUserPath(bucket.name, object.key)
+  ).map(async object => {
     const row = trashKeys ? null : await fileRepository.getByPath(bucket.name, object.key);
     if (trashKeys ? !trashKeys.has(object.key) : !row || row.deletedAt || row.type === "folder") {
       return { path: object.key, issue: "unindexed_object" };

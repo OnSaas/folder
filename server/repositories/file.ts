@@ -1,4 +1,5 @@
 import { stageFileMutation } from "../utils/file-event-outbox";
+import { isHiddenUserPath } from "../utils/state-folder";
 import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
 import { keys } from "../storage/keys";
 import {
@@ -163,17 +164,19 @@ export const fileRepository = {
     return (await fileRepository.getMany(ids)).filter(file =>
       !file.deletedAt &&
       (!file.bucketName || file.bucketName === bucketName) &&
-      (!file.parentId || file.parentId === parentId));
+      (!file.parentId || file.parentId === parentId) &&
+      !isHiddenUserPath(file.bucketName || bucketName, file.path));
   },
 
   async listByUser(userId: string): Promise<FileRecord[]> {
     const ids = await getList(keys.userFiles(userId));
-    return fileRepository.getMany(ids);
+    return (await fileRepository.getMany(ids)).filter(file => !isHiddenUserPath(file.bucketName, file.path));
   },
 
   async listTrash(userId: string): Promise<FileRecord[]> {
     const ids = await getList(keys.trash(userId));
-    return (await fileRepository.getMany(ids)).filter(file => file.deletedAt && file.userId === userId);
+    return (await fileRepository.getMany(ids)).filter(file =>
+      file.deletedAt && file.userId === userId && !isHiddenUserPath(file.bucketName, file.path));
   },
 
   async getMany(ids: string[]): Promise<FileRecord[]> {

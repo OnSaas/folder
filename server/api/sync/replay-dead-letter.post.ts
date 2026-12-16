@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
   const status = await requestDeadLetterReplay(id);
   if (status === "missing") throw createError({ status: 404, message: "找不到死信" });
   if (status === "conflict") throw createError({ status: 409, message: "任务配置或运行已变化，需人工处理" });
-  if (status === "unavailable") throw createError({ status: 503, message: "重放需要 D1 绑定" });
+  if (status === "unavailable") throw createError({ status: 503, message: "重放需要同步存储" });
   if (status === "pending") setResponseStatus(event, 202);
   return { id, status };
 });

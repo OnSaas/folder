@@ -20,13 +20,6 @@
       "bucket_name": "<r2-bucket-name>"
     }
   ],
-  "d1_databases": [
-    {
-      "binding": "SYNC_DB",
-      "database_name": "folder-sync",
-      "database_id": "<CLOUDFLARE_D1_SYNC_ID>"
-    }
-  ],
   "queues": {
     "producers": [{ "binding": "SYNC_QUEUE", "queue": "folder-sync" }],
     "consumers": [

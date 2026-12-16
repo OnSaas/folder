@@ -5,7 +5,7 @@ import { getDriver } from "../storage/drivers";
 import { keys } from "../storage/keys";
 import { getJson, getList, setJson } from "../storage/kv";
 import type { FileRecord } from "../storage/types";
-import { getD1Binding } from "../sync/runtime";
+import { getBlobBinding } from "../sync/runtime";
 import { moveRecordsToTrash } from "./db";
 import { recordFileEvent } from "./file-events";
 import { withFileMutationLock } from "./file-mutation-lock";
@@ -299,7 +299,7 @@ async function runRetention(scope: Scope, target: RuleTarget, source: string): P
     const detail = { source, bucket: scope.name, folderId: folder.id, fileId: file.id, trashKey: file.trashKey };
     console.info("Retention moved file to trash", detail);
     try {
-      if (getD1Binding()) await recordFileEvent({
+      if (getBlobBinding()) await recordFileEvent({
         op: "delete", source: `retention:${source}`, bucketName: scope.name, path: file.path,
         version: `${file.id}:${file.deletedAt}`, fileId: file.id, size: file.size, userId: file.userId,
         activityOnly: true,

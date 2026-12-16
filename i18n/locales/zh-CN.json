@@ -164,6 +164,7 @@
     "nameRequired": "名称必填",
     "needExtension": "文件名必须包含扩展名",
     "noSlash": "名称不能包含 '/'",
+    "reserved": "系统根目录保留名称 .folder",
     "placeholder": "输入 {type} 名称"
   },
   "settings": {
@@ -315,6 +316,7 @@
     "cantMove": "无法移动",
     "cantCopy": "无法复制",
     "cantDelete": "无法删除",
+    "reservedFolder": "系统根目录保留名称 .folder",
     "invalidPassword": "密码错误",
     "tooManyAttempts": "尝试次数过多，请 15 分钟后再试",
     "restoreConflict": "同名文件已存在，请重命名现有文件或改选其他项",

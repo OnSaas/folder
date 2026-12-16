@@ -14,4 +14,10 @@ describe("nameIssue", () => {
     assert.equal(nameIssue("notes.txt", "file"), null);
     assert.equal(nameIssue("docs", "folder"), null);
   });
+
+  it("reserves .folder only at the system root", () => {
+    assert.equal(nameIssue(".folder", "folder", { atRoot: true }), "reserved");
+    assert.equal(nameIssue(".folder", "folder"), null);
+    assert.equal(nameIssue(".folder", "folder", { atRoot: false }), null);
+  });
 });

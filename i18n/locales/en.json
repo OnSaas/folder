@@ -164,6 +164,7 @@
     "nameRequired": "Name is required",
     "needExtension": "File name must include extension",
     "noSlash": "Name cannot contain '/'",
+    "reserved": "The name .folder is reserved at the system root",
     "placeholder": "Enter {type} name"
   },
   "settings": {
@@ -315,6 +316,7 @@
     "cantMove": "Can't move item",
     "cantCopy": "Can't make copy",
     "cantDelete": "Can't delete item",
+    "reservedFolder": "The name .folder is reserved at the system root",
     "invalidPassword": "Invalid password",
     "tooManyAttempts": "Too many attempts, try again in 15 minutes",
     "restoreConflict": "That name is already in use, rename the existing item or restore something else",

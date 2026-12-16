@@ -3,7 +3,8 @@ import { normalizeSyncFolders } from "../utils/sync-scope";
 import { checkSyncSourceFolder, listScopedSourcePage } from "./source-folders";
 import { recoverDeadLetterReplays } from "./dead-letters";
 import { recoverFileEventOutbox } from "../utils/file-event-outbox";
-import { D1SyncStore } from "./d1";
+import { archiveOldRecords } from "./r2-archive";
+import { R2SyncStore } from "./r2";
 import { ulid } from "ulidx";
 import {
   SCHEMA_VERSION,
@@ -21,17 +22,17 @@ import { fileRepository } from "../repositories/file";
 import { storageRepository } from "../repositories/storage";
 import { ensureOwnerAndBucket } from "../utils/owner";
 import { sanitizeObjectPath } from "../utils/object-path";
+import { isReservedSyncPrefix, isStateEntry, isStateRelPath, isTrashPath } from "../utils/state-folder";
 import { toObjectPath } from "../utils/namespace";
 import { isExcluded, isIncluded, nextRunAt, shouldCopy } from "../utils/sync-match";
 import { nudgeAutoclean } from "../autoclean/nudge";
 import { fileEventDelivery, listPendingFileEvents, markFileEventFailed, markFileEventProcessed } from "../utils/file-events";
 import { getJson, setJson, delKey } from "../storage/kv";
 import { keys } from "../storage/keys";
-import { syncJobRepository } from "../repositories/sync";
 import { stopAtCheckpoint } from "./checkpoint";
 import type { SyncStatsDelta, SyncStore } from "./store";
 import { getSyncQueue, sendSyncMessage } from "./queue";
-import { getD1Binding, getSyncStore, requireSyncStore } from "./runtime";
+import { getBlobBinding, getSyncStore, requireSyncStore } from "./runtime";
 
 export const SYNC_LEASE_MS = 120_000;
 // Workers Free allows 50 fetches per invocation. OpenList scan uses one head
@@ -162,13 +163,13 @@ function runIsActive(run: SyncRun) {
   return run.status === "running" || run.status === "queued";
 }
 
-export function validateJob(job: SyncJob) {
+export function validateJob(job: SyncJob, bucketName = "") {
   const sourceStorageId = job.sourceStorageId || "primary";
   if (!job.targetStorageId) throw httpError(400, "Target storage is required");
   if (sourceStorageId === job.targetStorageId) {
     throw httpError(400, "Source and target storage must differ");
   }
-  if ([job.sourcePrefix, job.targetPrefix].some(isInternalPath)) {
+  if ([job.sourcePrefix, job.targetPrefix].some(path => isReservedSyncPrefix(path, bucketName))) {
     throw httpError(400, "不能同步内部路径");
   }
   if (job.sourceFolders !== undefined) {
@@ -182,9 +183,16 @@ export function validateJob(job: SyncJob) {
   }
 }
 
-function isInternalPath(path: string) {
-  const clean = sanitizeObjectPath(path);
-  return clean === ".trash" || clean.startsWith(".trash/");
+export async function validateStoredJob(job: SyncJob) {
+  let bucketName = "";
+  if ((job.sourceStorageId || "primary") === "primary" || job.targetStorageId === "primary") {
+    try {
+      bucketName = (await ensureOwnerAndBucket()).bucket.name;
+    } catch {
+      bucketName = "";
+    }
+  }
+  validateJob(job, bucketName);
 }
 
 type StorageRoute = { identity: string; prefix: string };
@@ -259,7 +267,7 @@ export async function listSourcePage(
     const files = await fileRepository.listByUser(user.id);
     const prefix = job.sourcePrefix ? sanitizeObjectPath(job.sourcePrefix) : "";
     const logical = files
-      .filter((file) => !file.deletedAt && file.type !== "folder")
+      .filter((file) => !file.deletedAt && file.type !== "folder" && !isStateEntry(file.path, bucket.name))
       .map((file) => ({
         path: withoutBucket(file.path, bucket.name),
         size: file.size,
@@ -267,6 +275,7 @@ export async function listSourcePage(
         updatedAt: file.updatedAt,
       }))
       .filter((item) => !prefix || item.path === prefix || item.path.startsWith(`${prefix}/`))
+      .filter((item) => !isStateEntry(item.path, prefix))
       .sort((a, b) => a.path.localeCompare(b.path));
     const offset = cursor ? Math.max(0, Number(cursor) || 0) : 0;
     const slice = logical.slice(offset, offset + SYNC_SCAN_PAGE);
@@ -287,40 +296,13 @@ export async function listSourcePage(
   const page = driver.listRecursive
     ? await driver.listRecursive(job.sourcePrefix, options)
     : await driver.list(job.sourcePrefix, options);
-  const files = page.items.filter((item) => !item.isDir && !isInternalPath(item.path));
+  const files = page.items.filter((item) => !item.isDir && !isStateEntry(item.path, job.sourcePrefix));
   const items = files.slice(resume.offset, resume.offset + SYNC_SCAN_PAGE);
   const offset = resume.offset + items.length;
   const nextCursor = offset < files.length
     ? SCAN_OFFSET_PREFIX + JSON.stringify({ cursor: resume.cursor, offset })
     : page.cursor;
   return { items, nextCursor };
-}
-
-export async function importLegacyJobs(store: SyncStore) {
-  if (await getJson<boolean>(keys.syncD1Imported())) return { imported: 0 };
-  const current = await store.listJobs();
-  if (current.length > 0) {
-    await setJson(keys.syncD1Imported(), true);
-    return { imported: 0 };
-  }
-  const legacy = await syncJobRepository.list();
-  for (const job of legacy) {
-    const next: SyncJob = {
-      ...job,
-      schemaVersion: SCHEMA_VERSION,
-      sourceStorageId: job.sourceStorageId || "primary",
-      includes: job.includes || ["*"],
-      retries: job.retries ?? 3,
-      mirrorDeletes:
-        job.mirrorDeletes ?? (job.deletePolicy === "mirror" || job.deletePolicy === "trash"),
-      deleteThreshold: job.deleteThreshold ?? 100,
-      deleteSource: job.deleteSource ?? false,
-      eventTrigger: job.eventTrigger ?? false,
-    };
-    await store.saveJob(next);
-  }
-  await setJson(keys.syncD1Imported(), true);
-  return { imported: legacy.length };
 }
 
 async function extendLease(store: SyncStore, run: SyncRun, now: number) {
@@ -351,13 +333,12 @@ export async function startSyncRun(
 ) {
   const now = opts.now ?? Date.now();
   const store = opts.store ?? requireSyncStore();
-  await importLegacyJobs(store);
   let job = await store.getJob(jobId);
   if (!job) throw httpError(404, "Job not found");
   if (!job.enabled) return { skipped: true as const, reason: "disabled" };
   if (job.deletedAt) return { skipped: true as const, reason: "deleted" };
   if (job.pausedReason && !opts.retry) return { skipped: true as const, reason: "paused" };
-  validateJob(job);
+  await validateStoredJob(job);
   assertNoJobConflicts(job, await store.listJobs(), await syncStorageRoutes());
 
   const activeBeforeLock = await store.getActiveRun(job.id);
@@ -377,7 +358,7 @@ export async function startSyncRun(
   }
   job = currentJob;
   try {
-    validateJob(job);
+    await validateStoredJob(job);
     assertNoJobConflicts(job, await store.listJobs(), await syncStorageRoutes());
   } catch (error) {
     await store.unlockJob(job.id, now);
@@ -404,7 +385,7 @@ export async function startSyncRun(
     stats: emptyStats(),
     errors: [],
   };
-  if (opts.eventId && store instanceof D1SyncStore) {
+  if (opts.eventId && store instanceof R2SyncStore) {
     try {
       if (!await store.acceptEventRun(opts.eventId, run)) {
         await store.unlockJob(job.id, now);
@@ -430,7 +411,7 @@ export async function startSyncRun(
     const token = crypto.randomUUID();
     const claimedAt = Date.now();
     if (await store.tryClaimRun(run.id, token, claimedAt, claimedAt + SYNC_LEASE_MS)) {
-      const worker = store instanceof D1SyncStore ? store.withLease(run.id, token) : store;
+      const worker = store instanceof R2SyncStore ? store.withLease(run.id, token) : store;
       try {
         await runInline(worker, run, opts.deadline ?? now + INLINE_BUDGET_MS);
       } catch (error) {
@@ -488,7 +469,7 @@ async function failRun(store: SyncStore, run: SyncRun, err: unknown, now: number
     run.errors.push({ path: "", message: errorMessage(err) });
   }
   await store.saveRun(run);
-  await store.unlockJob(run.jobId, now);
+  await store.unlockJob(run.jobId, now, run.id);
 }
 
 export async function scanRunStep(
@@ -536,11 +517,15 @@ export async function scanRunStep(
       isFolderDescendant(meta.path, folder) && isFolderDescendant(sanitizeObjectPath(meta.path), folder)
     )) continue;
     const rel = relativePath(meta.path, job.sourcePrefix);
-    if (rel === null) {
+    if (rel === null || isStateRelPath(rel) || isTrashPath(rel)) {
       pending.skipped += 1;
       continue;
     }
     const targetPath = joinPrefix(job.targetPrefix, rel || meta.path.split("/").pop() || "");
+    if (isStateEntry(targetPath, job.targetPrefix) || isStateEntry(targetPath)) {
+      pending.skipped += 1;
+      continue;
+    }
     const version = sourceVersionOf(meta);
     const route = JSON.stringify([job.sourceStorageId || "primary", meta.path, job.targetStorageId, targetPath]);
     const itemId = await transferItemId(run.id, route, version);
@@ -658,7 +643,7 @@ async function pauseForAuth(
   run.errors.push({ path: "", message: reason });
   await store.saveRun(run);
   await store.saveJob({ ...job, pausedReason: reason, updatedAt: now });
-  await store.unlockJob(job.id, now);
+  await store.unlockJob(job.id, now, run.id);
 }
 
 async function driverPathFor(storageId: string, logicalPath: string, bucketName: string) {
@@ -681,7 +666,13 @@ async function processItem(
   if (item.op === "delete") throw new Error("已阻止：待人工确认的历史删除请求");
   const got = await src.get(sourceDriverPath);
   if (!got) throw new Error("Source object missing");
-  const assertLease = store instanceof D1SyncStore ? () => store.assertWorkerLease() : undefined;
+  if (isStateEntry(item.targetPath, job.targetPrefix) || isStateRelPath(item.sourcePath) || isStateEntry(item.targetPath)) {
+    item.status = "skipped";
+    item.updatedAt = now;
+    await store.updateItem(item);
+    return { bytes: 0, warning: null };
+  }
+  const assertLease = store instanceof R2SyncStore ? () => store.assertWorkerLease() : undefined;
   const commit = job.targetStorageId === "primary"
     ? await prepareSystemWrite({
       bucketName, path: targetDriverPath, userId: (await ensureOwnerAndBucket()).user.id,
@@ -837,7 +828,7 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
     const bucket = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
     let checks = 0;
     for (const snapshot of await s.listSnapshots(job.id)) {
-      if (wanted.has(snapshot.targetPath) || isInternalPath(snapshot.targetPath) ||
+      if (wanted.has(snapshot.targetPath) || isStateEntry(snapshot.targetPath, job.targetPrefix) || isStateEntry(snapshot.targetPath) ||
           relativePath(snapshot.targetPath, job.targetPrefix) === null ||
           relativePath(snapshot.sourcePath, job.sourcePrefix) === null) continue;
       const folder = scopedSnapshotFolder(job, snapshot.sourcePath, snapshot.targetPath);
@@ -920,8 +911,8 @@ export async function finalizeRun(
       const bucket = (job.sourceStorageId || "primary") === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
       const candidates = new Set(preview.candidates);
       for (const snapshot of await store.listSnapshots(job.id)) {
-        if (!candidates.has(snapshot.targetPath) || (job.sourceFolders?.length &&
-          !scopedSnapshotFolder(job, snapshot.sourcePath, snapshot.targetPath))) continue;
+        if (!candidates.has(snapshot.targetPath) || isStateEntry(snapshot.targetPath, job.targetPrefix) || isStateEntry(snapshot.targetPath) ||
+          (job.sourceFolders?.length && !scopedSnapshotFolder(job, snapshot.sourcePath, snapshot.targetPath))) continue;
         if (await stopAtCheckpoint(store, run, job)) return run;
         try {
           const sourcePath = await driverPathFor(job.sourceStorageId || "primary", snapshot.sourcePath, bucket);
@@ -965,7 +956,7 @@ export async function finalizeRun(
     updatedAt: now,
   };
   await store.saveJob(updated);
-  await store.unlockJob(job.id, now);
+  await store.unlockJob(job.id, now, run.id);
   if (run.status === "success") await nudgeAutoclean();
   return (await store.getRun(run.id)) || run;
 }
@@ -998,7 +989,7 @@ export async function consumeFileEvents(
   const jobs = (await store.listJobs()).filter((job) => job.enabled && job.eventTrigger);
   const latest = new Map<string, (typeof events)[number]>();
   let merged = 0;
-  const durable = Boolean(getD1Binding());
+  const durable = store instanceof R2SyncStore || Boolean(getBlobBinding());
   for (const event of events) {
     const key = `${event.bucketName}\u0000${event.path}`;
     const prev = durable ? undefined : latest.get(key);
@@ -1028,7 +1019,7 @@ export async function consumeFileEvents(
         if (await fileEventDelivery(event.id, job.id)) continue;
         const result = await startSyncRun(job.id, "event", { store, now, eventId: event.id });
         if (!result.skipped) {
-          if (!(store instanceof D1SyncStore)) await fileEventDelivery(event.id, job.id, result.run.id);
+          if (!(store instanceof R2SyncStore)) await fileEventDelivery(event.id, job.id, result.run.id);
           started.push(result.run.id);
           fired = true;
         } else if (result.reason !== "accepted") {
@@ -1076,11 +1067,12 @@ export async function runSchedulerTick(opts: EngineOptions = {}) {
   const now = opts.now ?? Date.now();
   const store = opts.store ?? requireSyncStore();
   try {
-    await importLegacyJobs(store);
     await recoverVerifiedSystemWrites();
     await recoverFileEventOutbox();
     await recoverDeadLetterReplays();
     const events = await consumeFileEvents(store, now);
+    const bucket = getBlobBinding();
+    if (bucket) await archiveOldRecords(bucket, now);
     const recovering = new Set<string>();
     if (getSyncQueue()) {
       const stalled = (await store.listRecentRuns(100, true))

@@ -1,5 +1,0 @@
--- Optional after reverting the application. Leaving the additive columns is safe.
-ALTER TABLE sync_runs DROP COLUMN worker_until;
-ALTER TABLE sync_runs DROP COLUMN worker_token;
-ALTER TABLE sync_runs DROP COLUMN current_path;
-ALTER TABLE sync_runs DROP COLUMN stop_requested;

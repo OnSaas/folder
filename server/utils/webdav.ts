@@ -27,6 +27,7 @@ import {
   recordAuthFailure,
 } from "./rate-limit";
 import { withFileEventOutbox } from "./file-event-outbox";
+import { isStateRelPath } from "./state-folder";
 
 export const DAV_ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND";
 
@@ -285,6 +286,13 @@ export async function handleDav(event: any) {
   const url = getRequestURL(event);
   const mount = davMount(url.pathname);
   const rel = assertSafeRelPath(davRelPath(url.pathname, mount));
+  if (isStateRelPath(rel)) {
+    const read = method === "GET" || method === "HEAD" || method === "PROPFIND" || method === "OPTIONS";
+    throw createError({
+      status: read ? 404 : 400,
+      message: read ? "Not Found" : "The name .folder is reserved at the system root",
+    });
+  }
 
   // Only class 1 is implemented (no server-side locking); do not advertise more.
   setResponseHeader(event, "DAV", "1");
@@ -471,6 +479,9 @@ export async function handleDav(event: any) {
       throw createError({ status: 502, message: DEST_OTHER_HOST });
     }
     assertSafeRelPath(destRel);
+    if (isStateRelPath(destRel)) {
+      throw createError({ status: 400, message: "The name .folder is reserved at the system root" });
+    }
     const dest = await resolveNode(bucket.name, destRel);
     if (dest.kind !== "missing" && !overwrite) {
       throw createError({ status: 412, message: "Precondition Failed" });

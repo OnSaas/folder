@@ -1,9 +1,9 @@
 import { storageRepository } from "~~/server/repositories/storage";
-import { syncJobRepository } from "~~/server/repositories/sync";
+import { listSyncJobs } from "~~/server/sync/service";
 
 export default defineEventHandler(async (event) => {
   const { id } = getRouterParams(event);
-  const jobs = await syncJobRepository.list();
+  const jobs = await listSyncJobs();
   const referencing = jobs.filter((job) => job.targetStorageId === id);
   if (referencing.length) {
     throw createError({

@@ -62,42 +62,6 @@ const out = {
 const SYNC_QUEUE = "folder-sync";
 const SYNC_QUEUE_DLQ = "folder-sync-dlq";
 
-async function lookupD1Id(accountId) {
-  if (process.env.CLOUDFLARE_D1_SYNC_ID) return process.env.CLOUDFLARE_D1_SYNC_ID;
-  const token = process.env.CLOUDFLARE_API_TOKEN;
-  if (!accountId || !token) return "";
-  try {
-    const res = await fetch(
-      `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    if (!res.ok) return "";
-    const body = await res.json();
-    const found = (body.result || []).find((db) => db.name === "folder-sync");
-    return found?.uuid || "";
-  } catch {
-    return "";
-  }
-}
-
-const d1Id = await lookupD1Id(process.env.CLOUDFLARE_ACCOUNT_ID || src.account_id);
-if (d1Id) {
-  out.d1_databases = [
-    { binding: "SYNC_DB", database_name: "folder-sync", database_id: d1Id },
-  ];
-} else if (process.env.CLOUDFLARE_ALLOW_LEGACY_SYNC === "1") {
-  console.warn(
-    "[deploy] folder-sync D1 not found; deploying without SYNC_DB (legacy KV sync fallback)"
-  );
-} else {
-  console.error(
-    "[deploy] folder-sync D1 not found. Create the database and " +
-      "wrangler d1 migrations apply folder-sync --remote, or set " +
-      "CLOUDFLARE_ALLOW_LEGACY_SYNC=1 to deploy without the P3 engine."
-  );
-  process.exit(1);
-}
-
 out.vars = { ...out.vars, SYNC_QUEUE_DLQ_NAME: SYNC_QUEUE_DLQ };
 out.queues = {
   producers: [{ binding: "SYNC_QUEUE", queue: SYNC_QUEUE }],
@@ -109,7 +73,7 @@ out.queues = {
       max_retries: 5,
       dead_letter_queue: SYNC_QUEUE_DLQ,
     },
-    ...(d1Id ? [{ queue: SYNC_QUEUE_DLQ, max_batch_size: 10, max_retries: 5 }] : []),
+    { queue: SYNC_QUEUE_DLQ, max_batch_size: 10, max_retries: 5 },
   ],
 };
 // Cron triggers are opt-in: the Workers Free plan caps an account at 5 cron

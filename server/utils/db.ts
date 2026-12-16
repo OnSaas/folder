@@ -15,6 +15,12 @@ import {
   measureTrashFolder,
   type FolderMeasure,
 } from "./folder-measure";
+import { isHiddenUserPath } from "./state-folder";
+
+function rejectReserved(bucketName: string, fullPath: string) {
+  if (!isHiddenUserPath(bucketName, fullPath)) return;
+  throw createError({ status: 400, message: "The name .folder is reserved at the system root" });
+}
 
 function fail(status: number, key: string): never {
   throw createError({ status, message: tError(useEvent(), key) });
@@ -165,7 +171,7 @@ export const getFiles = async (event, bucketName: string, userId: string) => {
   const params = getRouterParams(event);
   const parentId = (params.id as string) || "root";
   let list = await fileRepository.listChildren(bucketName, parentId);
-  list = list.filter((file) => file.userId === userId);
+  list = list.filter((file) => file.userId === userId && !isHiddenUserPath(bucketName, file.path));
   list = applyFileFilters(list, queryString);
   const sorted = sortFiles(list, queryString);
   const page = paginate(sorted, queryString);
@@ -209,6 +215,7 @@ export const ensurePath = async (
   isFile?: boolean
 ) => {
   fullPath = cleanPath(fullPath);
+  rejectReserved(bucketName, fullPath);
   const pathSegments = fullPath.split("/");
   if (isFile) pathSegments.pop();
   let current = { id: "root", path: "" };
@@ -259,6 +266,7 @@ export const insertUpdateFile = async (
 ) => {
   const { userId } = data;
   const path = cleanPath(data.fullPath);
+  rejectReserved(bucketName, path);
   const existing = await fileRepository.getByPath(bucketName, path);
   if (existing) {
     return toApiFile(
@@ -320,6 +328,7 @@ export const searchFiles = async (bucketName: string, query: string) => {
       (file) =>
         file.bucketName === bucketName &&
         !file.deletedAt &&
+        !isHiddenUserPath(bucketName, file.path) &&
         file.name.toLowerCase().includes(q)
     )
     .map((file) => ({
@@ -373,7 +382,7 @@ export const getFavorites = async (event: any, bucketName: string, userId: strin
   const queryString = getQuery(event) as QueryString;
   const ids = await favoriteRepository.list(userId);
   const files = (await fileRepository.getMany(ids)).filter(
-    (file) => file.bucketName === bucketName && !file.deletedAt
+    (file) => file.bucketName === bucketName && !file.deletedAt && !isHiddenUserPath(bucketName, file.path)
   );
   const sorted = sortFiles(files, queryString);
   const page = paginate(sorted, queryString);
@@ -386,7 +395,7 @@ export const getFavorites = async (event: any, bucketName: string, userId: strin
 export const getRecent = async (event: any, userId: string) => {
   const queryString = getQuery(event) as QueryString;
   const files = (await fileRepository.listByUser(userId)).filter(
-    (file) => !file.deletedAt
+    (file) => !file.deletedAt && !isHiddenUserPath(file.bucketName, file.path)
   );
   const sorted = sortFiles(files, { ...queryString, sortBy: "updatedAt", order: "desc" });
   const page = paginate(sorted, queryString);
@@ -400,7 +409,8 @@ export const getRecent = async (event: any, userId: string) => {
 export const getNestedFolders = async (bucketName: string, userId: string) => {
   const folders = (await fileRepository.listByUser(userId)).filter(
     (file) =>
-      file.bucketName === bucketName && file.type === "folder" && !file.deletedAt
+      file.bucketName === bucketName && file.type === "folder" && !file.deletedAt &&
+      !isHiddenUserPath(bucketName, file.path)
   );
   if (folders.length > 0) return makeNested(folders, "root");
   return [];
@@ -577,7 +587,7 @@ export const restoreFiles = async (bucketName: string, ids: string[]) => {
 
 export const getTrashed = async (event: any, userId: string) => {
   const queryString = getQuery(event) as QueryString;
-  const files = await fileRepository.listTrash(userId);
+  const files = (await fileRepository.listTrash(userId)).filter(file => !isHiddenUserPath(file.bucketName, file.path));
   const sorted = [...files].sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
   const page = paginate(sorted, queryString);
   const extras = new Map<string, FolderMeasure>();
@@ -673,6 +683,7 @@ export const renameFile = async (
   }
   const parentPath = file.path.split("/").slice(0, -1).join("/");
   const newPath = parentPath ? `${parentPath}/${name}` : name;
+  rejectReserved(bucketName, newPath);
   const conflict = await fileRepository.getByPath(bucketName, newPath);
   if (conflict && conflict.id !== file.id) {
     fail(400, "errors.nameExists");
@@ -700,6 +711,7 @@ export const moveFile = async (
   }
   const parent = await getParent(bucketName, parentId);
   const newPath = cleanPath(`${parent.path}/${name ?? file.name}`);
+  rejectReserved(bucketName, newPath);
   if (newPath === file.path) return { success: true };
   const conflict = await fileRepository.getByPath(bucketName, newPath);
   if (conflict) {
@@ -730,6 +742,7 @@ export const copyFileItem = async (
   }
   const parentPath = file.path.split("/").slice(0, -1).join("/");
   const newPath = parentPath ? `${parentPath}/${name}` : name;
+  rejectReserved(bucketName, newPath);
   const conflict = await fileRepository.getByPath(bucketName, newPath);
   if (conflict) {
     fail(400, "errors.nameExists");

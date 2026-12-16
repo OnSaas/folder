@@ -13,8 +13,9 @@ import { assertSafeUrl, safeFetch, isPrivateIp, UnsafeUrlError } from "../../uti
 import { transferObject } from "../../utils/transfer";
 import { toPublicStorage, assertStorageEnabled } from "../../utils/storages";
 import { storageRepository } from "../../repositories/storage";
-import { syncJobRepository } from "../../repositories/sync";
 import { SCHEMA_VERSION } from "../types";
+import { MemorySyncStore } from "../../sync/store";
+import { setSyncStoreOverride } from "../../sync/runtime";
 
 // Minimal Nitro stubs so API handlers and utils that call createError work.
 const g = globalThis as any;
@@ -380,32 +381,38 @@ describe("P2 storage connection management", () => {
 
   it("deleting a storage referenced by a sync job is rejected with 409", async () => {
     const deleteHandler = (await import("../../api/storages/[id].delete")).default as (event: any) => Promise<any>;
-    await storageRepository.create(makeRecord());
-    await syncJobRepository.save({
-      schemaVersion: SCHEMA_VERSION,
-      id: "job1",
-      name: "nightly",
-      enabled: true,
-      sourcePrefix: "",
-      targetStorageId: "st1",
-      targetPrefix: "backup",
-      mode: "incremental",
-      deletePolicy: "keep",
-      conflict: "newer",
-      excludes: [],
-      schedule: { kind: "manual" },
-      failedPaths: [],
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    const event = { __params: { id: "st1" } };
-    (globalThis as any).getRouterParams = (e: any) => e.__params;
-    await assert.rejects(deleteHandler(event), (err: any) => err.statusCode === 409 && /job1/.test(err.message));
-    assert.ok(await storageRepository.get("st1"), "record must survive a rejected delete");
+    const store = new MemorySyncStore();
+    setSyncStoreOverride(store);
+    try {
+      await storageRepository.create(makeRecord());
+      await store.saveJob({
+        schemaVersion: SCHEMA_VERSION,
+        id: "job1",
+        name: "nightly",
+        enabled: true,
+        sourcePrefix: "",
+        targetStorageId: "st1",
+        targetPrefix: "backup",
+        mode: "incremental",
+        deletePolicy: "keep",
+        conflict: "newer",
+        excludes: [],
+        schedule: { kind: "manual" },
+        failedPaths: [],
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const event = { __params: { id: "st1" } };
+      (globalThis as any).getRouterParams = (e: any) => e.__params;
+      await assert.rejects(deleteHandler(event), (err: any) => err.statusCode === 409 && /job1/.test(err.message));
+      assert.ok(await storageRepository.get("st1"), "record must survive a rejected delete");
 
-    await syncJobRepository.delete("job1");
-    const res = await deleteHandler(event);
-    assert.equal(res.ok, true);
-    assert.equal(await storageRepository.get("st1"), null);
+      await store.deleteJob("job1");
+      const res = await deleteHandler(event);
+      assert.equal(res.ok, true);
+      assert.equal(await storageRepository.get("st1"), null);
+    } finally {
+      setSyncStoreOverride(null);
+    }
   });
 });

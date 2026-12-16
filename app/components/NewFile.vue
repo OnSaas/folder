@@ -33,10 +33,12 @@ const items = computed(() => [
     },
   ],
 ]);
+const atRoot = computed(() => !route.params.id || route.params.id === "root");
 const issueText = (issue) => {
   if (issue === "empty") return t("create.nameRequired");
   if (issue === "slash") return t("create.noSlash");
   if (issue === "extension") return t("create.needExtension");
+  if (issue === "reserved") return t("create.reserved");
   return "";
 };
 const touched = ref(false);
@@ -44,12 +46,12 @@ watch(
   () => [form.value.name, form.value.type],
   () => {
     if (!touched.value) return;
-    error.value = issueText(nameIssue(form.value.name, form.value.type));
+    error.value = issueText(nameIssue(form.value.name, form.value.type, { atRoot: atRoot.value }));
   }
 );
 const onSubmit = async () => {
   touched.value = true;
-  const issue = nameIssue(form.value.name, form.value.type);
+  const issue = nameIssue(form.value.name, form.value.type, { atRoot: atRoot.value });
   if (issue) {
     error.value = issueText(issue);
     return;

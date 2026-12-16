@@ -1,14 +1,9 @@
 import { nudgeAutoclean } from "../autoclean/nudge";
 import { ulid } from "ulidx";
-import { syncRunRepository } from "../repositories/sync";
 import { getSyncStore } from "../sync/runtime";
-import type { SyncStatsDelta, SyncStore } from "../sync/store";
-import { keys } from "../storage/keys";
-import { setJson } from "../storage/kv";
+import type { SyncStore } from "../sync/store";
 import { SCHEMA_VERSION, type SyncRun, type TransferItem } from "../storage/types";
 import type { TransferMode, TransferResult } from "./transfer";
-
-const LEGACY_TRANSFER_JOB = "immediate-transfers";
 
 export type ImmediateJournal = Pick<
   SyncStore,
@@ -18,48 +13,27 @@ export type ImmediateJournal = Pick<
 };
 
 export function immediateJournal(store = getSyncStore()): ImmediateJournal {
-  if (store) {
-    return {
-      async saveRun(run) {
-        const saved = await store.saveRun(run);
-        if (run.status === "running" && run.stats.copied === 0) {
-          await store.setCurrentPath(run.id, run.currentPath ?? null);
-        }
-        return saved;
-      },
-      incrementRunStats: (id, delta) => store.incrementRunStats(id, delta),
-      async saveItem(item) {
-        if (item.status === "pending" && !item.size) await store.upsertItems([item]);
-        else await store.updateItem(item);
-      },
-      beginImmediateCompletion: id => store.beginImmediateCompletion(id),
-    };
+  if (!store) {
+    const err = new Error("同步存储未配置，同步引擎不可用") as Error & { statusCode?: number; status?: number };
+    err.statusCode = 503;
+    err.status = 503;
+    throw err;
   }
   return {
-    saveRun: run => syncRunRepository.save({ ...run, jobId: LEGACY_TRANSFER_JOB }),
-    async incrementRunStats(id, delta) {
-      const run = await syncRunRepository.get(id);
-      if (!run) return null;
-      run.stats = {
-        scanned: run.stats.scanned + (delta.scanned ?? 0),
-        copied: run.stats.copied + (delta.copied ?? 0),
-        skipped: run.stats.skipped + (delta.skipped ?? 0),
-        deleted: run.stats.deleted + (delta.deleted ?? 0),
-        failed: run.stats.failed + (delta.failed ?? 0),
-        bytes: run.stats.bytes + (delta.bytes ?? 0),
-      };
-      await syncRunRepository.save(run);
-      return run.stats;
+    async saveRun(run) {
+      const saved = await store.saveRun(run);
+      if (run.status === "running" && run.stats.copied === 0) {
+        await store.setCurrentPath(run.id, run.currentPath ?? null);
+      }
+      return saved;
     },
+    incrementRunStats: (id, delta) => store.incrementRunStats(id, delta),
     async saveItem(item) {
-      await setJson(keys.immediateTransferItem(item.id), item, 7 * 24 * 60 * 60);
+      if (item.status === "pending" && !item.size) await store.upsertItems([item]);
+      else await store.updateItem(item);
     },
-    async beginImmediateCompletion() { return true; },
+    beginImmediateCompletion: id => store.beginImmediateCompletion(id),
   };
-}
-
-export function listLegacyImmediateRuns() {
-  return syncRunRepository.list(LEGACY_TRANSFER_JOB);
 }
 
 export async function executeImmediateTransfer(

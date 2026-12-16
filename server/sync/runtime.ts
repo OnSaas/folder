@@ -1,35 +1,39 @@
 import type { SyncStore } from "./store";
-import { D1SyncStore, type D1Database } from "./d1";
+import { R2SyncStore } from "./r2";
+import type { FolderBucket } from "./r2-bucket";
 
 export function cloudflareEnv(): Record<string, unknown> | null {
   const env = (globalThis as { __env__?: Record<string, unknown> }).__env__;
   return env && typeof env === "object" ? env : null;
 }
 
-export function getD1Binding(): D1Database | null {
-  const candidate = cloudflareEnv()?.SYNC_DB as D1Database | undefined;
-  return candidate && typeof candidate.prepare === "function" ? candidate : null;
+export function getBlobBinding(): FolderBucket | null {
+  const candidate = cloudflareEnv()?.BLOB as FolderBucket | undefined;
+  if (!candidate || typeof candidate.get !== "function" || typeof candidate.put !== "function" || typeof candidate.list !== "function") {
+    return null;
+  }
+  return candidate;
 }
+
+const heldLocks = new Map<string, string>();
 
 let storeOverride: SyncStore | null = null;
 
-/** Tests (and local simulations) can inject a store without a D1 binding. */
+/** Tests can inject a store without a blob binding. */
 export function setSyncStoreOverride(store: SyncStore | null) {
   storeOverride = store;
 }
 
 export function getSyncStore(): SyncStore | null {
   if (storeOverride) return storeOverride;
-  const db = getD1Binding();
-  return db ? new D1SyncStore(db) : null;
+  const blob = getBlobBinding();
+  return blob ? new R2SyncStore(blob, undefined, heldLocks) : null;
 }
 
 export function requireSyncStore(): SyncStore {
   const store = getSyncStore();
   if (!store) {
-    const err = new Error(
-      "SYNC_DB (D1 binding) is not configured; sync engine is unavailable"
-    ) as Error & { statusCode?: number; status?: number };
+    const err = new Error("同步存储未配置，同步引擎不可用") as Error & { statusCode?: number; status?: number };
     err.statusCode = 503;
     err.status = 503;
     throw err;

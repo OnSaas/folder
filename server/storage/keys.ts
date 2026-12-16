@@ -19,16 +19,9 @@ export const keys = {
   storageList: () => `idx:storage:list`,
   listCache: (storageId: string, digest: string) =>
     `cache:list:${storageId}:${digest}`,
-  syncJob: (id: string) => `sync:job:${id}`,
-  syncJobs: () => `idx:sync:jobs`,
-  immediateTransferItem: (id: string) => `transfer:immediate:item:${id}`,
-  syncRun: (id: string) => `sync:run:${id}`,
-  syncRuns: (jobId: string) => `idx:sync:runs:${jobId}`,
-  syncLock: (jobId: string) => `sync:lock:${jobId}`,
   fileEvent: (id: string) => `event:${id}`,
   fileEvents: () => `idx:events:all`,
   fileEventIdem: (key: string) => `idx:events:idem:${key}`,
-  syncD1Imported: () => `sync:d1:imported:v1`,
   syncScheduler: () => `sync:scheduler`,
   // Legacy key. Reads still accept it; writes go to syncDefaults.
   backupDefaults: () => `settings:backup-defaults`,

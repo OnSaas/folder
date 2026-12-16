@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { FileRecord } from "../storage/types";
-import { getD1Binding } from "../sync/runtime";
+import { getBlobBinding } from "../sync/runtime";
 import { getJson, getList } from "../storage/kv";
 import { keys } from "../storage/keys";
 import { recordFileEvent } from "./file-events";
+import { delayOutbox, deleteOutbox, insertOutbox, listDueOutbox, markOutboxCommitted } from "../sync/r2-journal";
 
 type EventInput = Parameters<typeof recordFileEvent>[0];
 const context = new AsyncLocalStorage<{ source: string; copyFrom?: string; move?: boolean }>();
@@ -33,18 +34,17 @@ export async function stageFileMutation(record: FileRecord, before?: FileRecord 
     version: crypto.randomUUID(),
   };
   const entry: Entry = { event, record, oldPath: pathChanged ? before?.path : undefined };
-  const db = getD1Binding();
-  if (db) await db.prepare(`INSERT INTO file_event_outbox (id, payload, retry_at) VALUES (?, ?, ?)`)
-    .bind(event.version, JSON.stringify(entry), Date.now() + 60_000).run();
+  const bucket = getBlobBinding();
+  if (bucket) await insertOutbox(bucket, String(event.version), JSON.stringify(entry), Date.now() + 60_000);
   return async () => {
-    if (!db) {
+    if (!bucket) {
       await recordFileEvent(event);
       return;
     }
     try {
-      await db.prepare("UPDATE file_event_outbox SET committed = 1 WHERE id = ?").bind(event.version).run();
+      await markOutboxCommitted(bucket, String(event.version));
       await recordFileEvent(event);
-      await db.prepare("DELETE FROM file_event_outbox WHERE id = ?").bind(event.version).run();
+      await deleteOutbox(bucket, String(event.version));
     } catch (error) {
       console.warn("File event publication delayed", event.version, error instanceof Error ? error.name : "error");
     }
@@ -68,22 +68,20 @@ async function mutationVisible({ record, oldPath }: Entry) {
 }
 
 export async function recoverFileEventOutbox() {
-  const db = getD1Binding();
-  if (!db) return;
-  const rows = await db.prepare("SELECT id, payload, committed FROM file_event_outbox WHERE retry_at <= ? ORDER BY retry_at LIMIT 50")
-    .bind(Date.now()).all<{ id: string; payload: string; committed: number }>();
-  for (const row of rows.results ?? []) {
+  const bucket = getBlobBinding();
+  if (!bucket) return;
+  const rows = await listDueOutbox(bucket, Date.now(), 50);
+  for (const row of rows) {
     const entry = JSON.parse(row.payload) as Entry;
     try {
       if (row.committed || await mutationVisible(entry)) {
         await recordFileEvent(entry.event);
-        await db.prepare("DELETE FROM file_event_outbox WHERE id = ?").bind(row.id).run();
+        await deleteOutbox(bucket, row.id);
         continue;
       }
     } catch (error) {
       console.warn("File event outbox recovery delayed", row.id, error instanceof Error ? error.name : "error");
     }
-    await db.prepare("UPDATE file_event_outbox SET retry_at = ? WHERE id = ?")
-      .bind(Date.now() + 300_000, row.id).run();
+    await delayOutbox(bucket, row.id, Date.now() + 300_000);
   }
 }

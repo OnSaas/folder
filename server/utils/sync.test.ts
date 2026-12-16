@@ -1,4 +1,4 @@
-import { describe, it, before } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 
 (globalThis as any).createError = (opts: { status?: number; message?: string }) => {
@@ -15,12 +15,13 @@ import { fileRepository } from "../repositories/file";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { storageRepository } from "../repositories/storage";
-import { syncJobRepository } from "../repositories/sync";
 import { keys } from "../storage/keys";
 import { setJson } from "../storage/kv";
 import { SCHEMA_VERSION } from "../storage/types";
 import { isExcluded, cronMatches, nextRunAt } from "./sync-match";
 import { shouldCopy, runSyncJob } from "./sync";
+import { MemorySyncStore } from "../sync/store";
+import { setSyncStoreOverride } from "../sync/runtime";
 
 describe("sync match", () => {
   it("excludes glob names", () => {
@@ -71,8 +72,10 @@ describe("sync engine", () => {
   const kv = new MemoryKv();
   const primary = new MemoryDriver("primary");
   const dest = new MemoryDriver("b2");
+  const store = new MemorySyncStore();
 
   before(async () => {
+    setSyncStoreOverride(store);
     setKvOverride(kv);
     clearDriverCache();
     setDriverOverride("primary", primary);
@@ -142,9 +145,13 @@ describe("sync engine", () => {
     });
   });
 
+  after(() => {
+    setSyncStoreOverride(null);
+  });
+
   it("copies primary to dest, keeps extras, skips excludes", async () => {
     await dest.put("backup/old.bin", new Uint8Array([7]), { contentType: "application/octet-stream" });
-    const job = await syncJobRepository.save({
+    const job = await store.saveJob({
       schemaVersion: SCHEMA_VERSION,
       id: "job1",
       name: "Nightly",
@@ -170,10 +177,10 @@ describe("sync engine", () => {
     assert.ok(await dest.head("backup/old.bin"));
   });
 
-  it("blocks mirror cleanup without the D1 engine", async () => {
-    const job = await syncJobRepository.save({
+  it("keeps unmanaged destination files when mirror has no snapshot candidates", async () => {
+    const job = await store.saveJob({
       schemaVersion: SCHEMA_VERSION,
-      id: "job2",
+      id: "job1",
       name: "Mirror",
       enabled: true,
       sourcePrefix: "",
@@ -181,6 +188,7 @@ describe("sync engine", () => {
       targetPrefix: "backup",
       mode: "full",
       deletePolicy: "mirror",
+      mirrorDeletes: true,
       conflict: "skip",
       excludes: ["*.tmp"],
       schedule: { kind: "manual" },
@@ -192,7 +200,7 @@ describe("sync engine", () => {
     assert.equal(result.skipped, false);
     if (result.skipped) return;
     assert.ok(await dest.head("backup/old.bin"));
-    assert.notEqual(result.run.status, "success");
     assert.ok(await dest.head("backup/keep.pdf"));
+    assert.equal(result.run.status, "success");
   });
 });
