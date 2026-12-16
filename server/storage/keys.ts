@@ -2,6 +2,7 @@ export const keys = {
   owner: () => `idx:owner`,
   user: (id: string) => `user:${id}`,
   davUser: (username: string) => `idx:dav:user:${username.toLowerCase()}`,
+  davDisplayName: () => "settings:dav-username",
   bucket: (id: string) => `bucket:${id}`,
   bucketName: (name: string) => `idx:bucket:name:${name}`,
   userBucket: (userId: string) => `idx:user:${userId}:bucket`,

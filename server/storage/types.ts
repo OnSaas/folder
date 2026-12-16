@@ -7,7 +7,8 @@ export type DavCredential = {
   note: string;
   createdAt: number;
   enabled: boolean;
-  hash: string;
+  hash?: string;
+  encryptedPassword?: string;
 };
 
 export type UserRecord = {

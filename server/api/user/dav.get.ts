@@ -8,5 +8,5 @@ export default defineEventHandler(async (event) => {
   const migrated = record && await userRepository.migrateDav(record);
   if (!migrated) throw createError({ status: 404, message: tError(event, "errors.generic") });
   setResponseHeader(event, "Cache-Control", "no-store");
-  return davSettings(migrated);
+  return davSettings(migrated, true);
 });
