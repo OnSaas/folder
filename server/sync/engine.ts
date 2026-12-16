@@ -20,7 +20,8 @@ import { ensureOwnerAndBucket } from "../utils/owner";
 import { sanitizeObjectPath } from "../utils/object-path";
 import { toObjectPath } from "../utils/namespace";
 import { isExcluded, isIncluded, nextRunAt, shouldCopy } from "../utils/sync-match";
-import { fileEventDelivery, listPendingFileEvents, markFileEventFailed, markFileEventProcessed, pruneProcessedFileEvents } from "../utils/file-events";
+import { nudgeAutoclean } from "../autoclean/nudge";
+import { fileEventDelivery, listPendingFileEvents, markFileEventFailed, markFileEventProcessed } from "../utils/file-events";
 import { getJson, setJson, delKey } from "../storage/kv";
 import { keys } from "../storage/keys";
 import { syncJobRepository } from "../repositories/sync";
@@ -921,6 +922,7 @@ export async function finalizeRun(
   };
   await store.saveJob(updated);
   await store.unlockJob(job.id, now);
+  if (run.status === "success") await nudgeAutoclean();
   return (await store.getRun(run.id)) || run;
 }
 
@@ -1035,7 +1037,6 @@ export async function runSchedulerTick(opts: EngineOptions = {}) {
     await recoverFileEventOutbox();
     await recoverDeadLetterReplays();
     const events = await consumeFileEvents(store, now);
-    await pruneProcessedFileEvents(now);
     const recovering = new Set<string>();
     if (getSyncQueue()) {
       const stalled = (await store.listRecentRuns(100, true))

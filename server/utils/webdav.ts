@@ -1,3 +1,4 @@
+import { nudgeAutoclean } from "../autoclean/nudge";
 import { retentionAfterUpload } from "./retention";
 import { withFileMutationLock } from "./file-mutation-lock";
 import { createHash } from "node:crypto";
@@ -443,6 +444,7 @@ export async function handleDav(event: any) {
       const saved = await write.commit(target, createHash("sha256").update(bytes).digest("hex"));
       await retentionAfterUpload(bucket, saved.parentId, "dav");
     });
+    await nudgeAutoclean(event);
     setResponseStatus(event, node.kind === "file" ? 204 : 201);
     return "";
   }

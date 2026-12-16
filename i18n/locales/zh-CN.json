@@ -273,6 +273,7 @@
     "sectionDav": "WebDAV",
     "sectionStorage": "存储",
     "sectionSync": "同步默认",
+    "sectionAutoclean": "自动清除",
     "syncDefaultsHelp": "这些是新建同步任务时使用的默认策略。任务在「同步」里管理",
     "syncDefaultsInfo": "同步默认说明",
     "davAdd": "添加密码",
@@ -432,5 +433,27 @@
     "invalidPath": "文件夹路径无效",
     "mount": "外部挂载不支持保留规则",
     "root": "根目录不支持保留规则"
+  },
+  "autoclean": {
+    "title": "自动清除",
+    "intro": "默认关闭，开启前不会删除已有内容。保存设置不会立刻删除",
+    "logs": "日志",
+    "logsSwitch": "清除旧日志",
+    "logsHelp": "只清除已成功的旧记录，条数和天数同时生效，超出任一限制的才会删除。失败的运行记录和死信会保留",
+    "count": "保留条数",
+    "days": "保留天数",
+    "countHint": "请填写 10 到 100000 的整数",
+    "daysHint": "请填写 1 到 3650 的整数",
+    "trash": "回收站",
+    "trashSwitch": "永久删除过期的回收站内容",
+    "trashHelp": "超过天数的项目会被永久删除，文件夹连同其中的内容一起删除。请先预览再开启",
+    "trashDays": "保留天数",
+    "preview": "预览将删除的内容",
+    "previewEmpty": "没有超过期限的项目",
+    "previewSummary": "{count} 项 · {files} 个文件 · {size}",
+    "previewSafe": "预览不会删除任何内容",
+    "enableWarn": "保存后，之后的自动清除会永久删除已超过期限的 {count} 项（{size}）",
+    "later": "不会在保存时删除，而是等到下次同步、上传，或打开回收站、活动记录时再处理",
+    "invalid": "请输入允许范围内的整数"
   }
 }

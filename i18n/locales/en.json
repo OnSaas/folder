@@ -273,6 +273,7 @@
     "sectionDav": "WebDAV",
     "sectionStorage": "Storage",
     "sectionSync": "Sync defaults",
+    "sectionAutoclean": "Automatic cleanup",
     "syncDefaultsHelp": "These defaults are used when you create a sync job. Jobs are managed under Sync",
     "syncDefaultsInfo": "About sync defaults",
     "davAdd": "Add password",
@@ -432,5 +433,27 @@
     "invalidPath": "Invalid folder path",
     "mount": "External mounts do not support retention rules",
     "root": "The root folder does not support retention rules"
+  },
+  "autoclean": {
+    "title": "Automatic cleanup",
+    "intro": "Cleanup stays off until you turn it on. Saving does not delete anything",
+    "logs": "Logs",
+    "logsSwitch": "Clean old logs",
+    "logsHelp": "Keeps the newest successful entries that are also still inside the day window. Failed runs and dead letters are kept",
+    "count": "Entries to keep",
+    "days": "Days to keep",
+    "countHint": "Whole number from 10 to 100000",
+    "daysHint": "Whole number from 1 to 3650",
+    "trash": "Trash",
+    "trashSwitch": "Permanently delete old trash",
+    "trashHelp": "Items older than the chosen number of days are removed, including everything inside a trashed folder. Preview the list before turning this on",
+    "trashDays": "Days before removal",
+    "preview": "Preview what would be removed",
+    "previewEmpty": "Nothing is past the time limit",
+    "previewSummary": "{count} items · {files} files · {size}",
+    "previewSafe": "Preview never deletes",
+    "enableWarn": "After you save, later cleanup will permanently delete {count} items ({size}) that are already past the limit",
+    "later": "Removal waits for the next sync, upload, or when Trash or activity is opened",
+    "invalid": "Enter a whole number inside the allowed range"
   }
 }

@@ -3,6 +3,7 @@ import { getContentType } from "~~/shared/utils/helper";
 import { getDriver, R2Driver } from "~~/server/storage/drivers";
 import { withFileEventOutbox } from "~~/server/utils/file-event-outbox";
 
+import { nudgeAutoclean } from "~~/server/autoclean/nudge";
 import { retentionAfterUpload } from "~~/server/utils/retention";
 import { withFileMutationLock } from "~~/server/utils/file-mutation-lock";
 
@@ -40,7 +41,8 @@ export default eventHandler(async (event) => {
     return response;
   }
   if (action !== "complete") return driver.handleMultipartUpload(event);
-  return withFileMutationLock(bucket.name, async () => {
+  let uploaded = false;
+  const completed = await withFileMutationLock(bucket.name, async () => {
     const response = await driver.handleMultipartUpload(event);
     if (response.action === "complete") {
       let contentType =
@@ -71,8 +73,11 @@ export default eventHandler(async (event) => {
           await updateContentType(file.id, metadata.contentType);
         }
         await retentionAfterUpload(bucket, file.parentId, "web");
+        uploaded = true;
       }
     }
     return response;
   });
+  if (uploaded) await nudgeAutoclean(event);
+  return completed;
 });

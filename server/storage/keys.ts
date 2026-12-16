@@ -34,4 +34,5 @@ export const keys = {
   // Legacy key. Reads still accept it; writes go to syncDefaults.
   backupDefaults: () => `settings:backup-defaults`,
   syncDefaults: () => `settings:sync-defaults`,
+  autoclean: () => `settings:autoclean`,
 };

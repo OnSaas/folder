@@ -24,6 +24,7 @@ const sections = computed(() => [
   { key: "dav", label: t("settings.sectionDav"), icon: "lucide:plug" },
   { key: "storage", label: t("settings.sectionStorage"), icon: "lucide:hard-drive" },
   { key: "retention", label: t("retention.title"), icon: "lucide:history" },
+  { key: "autoclean", label: t("settings.sectionAutoclean"), icon: "lucide:eraser" },
   { key: "sync-defaults", label: t("settings.sectionSync"), icon: "lucide:sliders-horizontal" },
 ]);
 
@@ -307,6 +308,7 @@ const saveUsername = async () => {
 
       <div class="flex min-w-0 max-w-3xl grow flex-col gap-8">
         <RetentionSettings v-if="active === 'retention'" />
+        <AutocleanSettings v-if="active === 'autoclean'" />
         <section v-show="active === 'general'" class="flex flex-col gap-4">
           <h2 class="text-base font-medium">{{ t("settings.sectionGeneral") }}</h2>
           <ul class="divide-y divide-default rounded-md border border-default">

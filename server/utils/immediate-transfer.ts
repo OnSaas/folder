@@ -1,3 +1,4 @@
+import { nudgeAutoclean } from "../autoclean/nudge";
 import { ulid } from "ulidx";
 import { syncRunRepository } from "../repositories/sync";
 import { getSyncStore } from "../sync/runtime";
@@ -133,6 +134,7 @@ export async function executeImmediateTransfer(
 
   // A journal outage after deleting the source must not report a failed move to the caller.
   await finish().catch(error => console.error("Could not finalize transfer", id, error));
+  if (run.status === "success") await nudgeAutoclean();
   return {
     ...result,
     mode: input.mode,

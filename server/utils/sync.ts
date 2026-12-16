@@ -16,6 +16,7 @@ import {
   nextRunAt,
   shouldCopy,
 } from "./sync-match";
+import { nudgeAutoclean } from "../autoclean/nudge";
 import { getSyncStore } from "../sync/runtime";
 import { startSyncRun, validateJob } from "../sync/engine";
 
@@ -191,6 +192,7 @@ async function runLegacySyncJob(job: SyncJob, trigger: SyncRun["trigger"], now =
     run.finishedAt = Date.now();
     if (!unfinished) run.cursor = undefined;
     await syncRunRepository.save(run);
+    if (run.status === "success") await nudgeAutoclean();
 
     const nextFailed = unfinished
       ? [...failed, ...job.failedPaths.filter((path) => !failed.includes(path))].slice(0, MAX_FAILED)
