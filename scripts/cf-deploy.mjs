@@ -104,7 +104,7 @@ out.queues = {
   consumers: [
     {
       queue: SYNC_QUEUE,
-      max_batch_size: 10,
+      max_batch_size: 1,
       max_batch_timeout: 30,
       max_retries: 5,
       dead_letter_queue: SYNC_QUEUE_DLQ,

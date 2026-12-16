@@ -142,6 +142,39 @@ test("handles OpenList envelope errors and rejects unsafe download locations", a
   await assert.rejects(driver.get("private"), /Could not reach the OpenList download/);
 });
 
+test("reports sanitized fetch exceptions for API requests and downloads", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const detail = "Too many subrequests by single Worker invocation";
+  const driver = new OpenListDriver("test", { endpoint, username: "user", password: "my-password" },
+    mockFetch((req) => {
+      if (route(req) === "auth/login") return ok({ token: "my-session-token" });
+      if (route(req) === "fs/get" && logged.mock.callCount()) {
+        return ok({ ...file, raw_url: "https://8.8.8.8/file?token=download-signature" });
+      }
+      throw new TypeError(`${detail}\n\x00my-password my-session-token ${req.url} ${"x".repeat(500)}`);
+    }));
+  for (const [stage, operation] of [
+    ["fs/get", () => driver.head("file")],
+    ["download", () => driver.get("file")],
+  ] as const) {
+    await assert.rejects(operation, {
+      statusCode: 502,
+      message: new RegExp(`\\(${stage} after [0-9]+ms\\): TypeError: ${detail} \\[redacted\\] \\[redacted\\]`),
+    });
+    const [label, fields] = logged.mock.calls.at(-1)!.arguments as unknown as [string, Record<string, unknown>];
+    assert.equal(label, "OpenList fetch failed");
+    assert.equal(fields.stage, stage);
+    assert.equal(fields.endpointHost, "1.1.1.1");
+    assert.equal(fields.errorName, "TypeError");
+    assert.equal(typeof fields.elapsedMs, "number");
+    const errorMessage = String(fields.errorMessage);
+    assert.ok(errorMessage.startsWith(detail));
+    assert.ok(errorMessage.length <= 300);
+    assert.doesNotMatch(errorMessage, /my-password|my-session-token|download-signature|[\p{Cc}]/u);
+  }
+  assert.equal(logged.mock.callCount(), 2);
+});
+
 test("list and head include the OpenList S3 error detail from a 500 envelope", async () => {
   const detail = "S3 Error [Unauthorized]: Unauthorized (status 401)";
   const driver = new OpenListDriver("test", { endpoint, token: "direct" }, mockFetch(() => error(500, detail)));
@@ -207,6 +240,22 @@ test("sync source scan resumes through nested directories and leaves mount listi
   } finally {
     clearDriverCache();
   }
+});
+
+test("resumes legacy OpenList page numbers and bounds files per scan step", async () => {
+  const entries = Array.from({ length: 14 }, (_, index) => ({ ...file, name: `file-${index}` }));
+  const driver = new OpenListDriver("source", { endpoint, token: "direct" }, mockFetch(async (req) => {
+    const { page, per_page: perPage } = await req.json();
+    assert.equal(page, 2);
+    assert.equal(perPage, 200);
+    return ok({ content: entries, total: 214 });
+  }));
+  const first = await driver.listRecursive("", { cursor: '[{"path":"","cursor":"2"}]', limit: 12 });
+  assert.equal(first.items.length, 12);
+  assert.ok(first.cursor);
+  const second = await driver.listRecursive("", { cursor: first.cursor, limit: 12 });
+  assert.deepEqual([...first.items, ...second.items].map(({ path }) => path), entries.map(({ name }) => name));
+  assert.equal(second.cursor, undefined);
 });
 
 test("saves encrypted credentials in memory KV and keeps them out of public storage responses", async () => {
