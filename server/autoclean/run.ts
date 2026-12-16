@@ -61,7 +61,7 @@ export async function runAutoclean(now = Date.now(), directory: AutocleanDirecto
     for (const kind of LOG_KINDS) {
       try {
         const records = await directory.listLogs(kind);
-        const ids = planLogDeletions(records, settings.logKeepCount, cutoff, AUTOCLEAN_LOG_BATCH);
+        const ids = planLogDeletions(kind, records, settings.logKeepCount, cutoff, AUTOCLEAN_LOG_BATCH);
         if (!ids.length) continue;
         const result = await directory.deleteLogs(kind, ids);
         deletedLogs += result.deleted.length;

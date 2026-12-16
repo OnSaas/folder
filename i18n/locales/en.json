@@ -439,7 +439,7 @@
     "intro": "Cleanup stays off until you turn it on. Saving does not delete anything",
     "logs": "Logs",
     "logsSwitch": "Clean old logs",
-    "logsHelp": "Keeps the newest successful entries that are also still inside the day window. Failed runs and dead letters are kept",
+    "logsHelp": "Successful and failed sync runs and dead letters can be removed when they exceed either retention limit. Queued and running sync runs and their dead letters are kept.",
     "count": "Entries to keep",
     "days": "Days to keep",
     "countHint": "Whole number from 10 to 100000",

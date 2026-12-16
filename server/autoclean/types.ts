@@ -7,15 +7,15 @@ import type { AutocleanSettings, LogKind, LogRecord, TrashCandidate } from "../.
  *   .folder/autoclean/settings.json
  *   .folder/autoclean/state.json          written only after a real deletion
  *   .folder/logs/sync-runs/<id>.json
+ *   .folder/logs/dead-letters/<id>.json
  *   .folder/logs/transfer-items/<id>.json orphan journals whose run is gone
  *   .folder/logs/file-events/<id>.json
  *   .folder/logs/write-log/<id>.json
  *   .folder/logs/event-outbox/<id>.json
  *   .folder/trash/index.json
  *
- * Dead letters are not part of this directory. Sync jobs and snapshots are not
- * either. Swapping the adapter is the migration off D1; the planner and the
- * settings page stay put.
+ * Swapping the adapter is the migration off D1; the planner and the settings
+ * page stay put.
  */
 export type AutocleanState = { lastRunAt: number };
 
