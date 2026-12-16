@@ -196,7 +196,7 @@ async function submitCopy() {
         dir === 'col'
           ? [
               'h-full flex-col items-stretch rounded-lg border bg-elevated',
-              selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-primary/60',
+              selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented',
             ]
           : ['min-h-11 px-2 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
       ]"

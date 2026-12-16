@@ -4,8 +4,8 @@ const props = defineProps<{
   loading: boolean;
 }>();
 const gridLayout = {
-  "grid-compact": "grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6",
-  grid: "grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5",
+  "grid-compact": "grid-cols-2 gap-3 p-1 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6",
+  grid: "grid-cols-2 gap-3 p-1 sm:grid-cols-3 xl:grid-cols-5",
   list: "grid-cols-1 gap-0 divide-y divide-default overflow-hidden rounded-lg border border-default bg-elevated",
   table: "grid-cols-1 gap-0 divide-y divide-default overflow-hidden rounded-lg border border-default bg-elevated",
 };
