@@ -1,14 +1,21 @@
 import { insertUpdateFile, updateContentType } from "~~/server/utils/db";
-import { toObjectPath } from "~~/server/utils/namespace";
 import { getContentType } from "~~/shared/utils/helper";
 import { getDriver, R2Driver } from "~~/server/storage/drivers";
 import { withFileEventOutbox } from "~~/server/utils/file-event-outbox";
+
+import { retentionAfterUpload } from "~~/server/utils/retention";
+import { withFileMutationLock } from "~~/server/utils/file-mutation-lock";
 
 export default eventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event);
   // @ts-ignore
   const userId = user.id;
-  const { id } = getRouterParams(event);
+  const { id, action, pathname } = getRouterParams(event, { decode: true });
+  const segments = pathname?.split("/") ?? [];
+  if (!segments.length || segments.some(part => !part || part === "." || part === ".." || /[\\\u0000-\u001f]/.test(part)) ||
+      (action !== "create" && segments[0] !== bucket.name)) {
+    throw createError({ status: 400, message: "Invalid upload path" });
+  }
 
   // Get headers from the request to extract custom metadata
   const headers = event.headers;
@@ -16,7 +23,7 @@ export default eventHandler(async (event) => {
   const headerContentType = headers.get("x-amz-meta-content-type") || null;
   if (id !== "root") {
     const folder = await getFolder(id);
-    if (!folder) {
+    if (!folder || folder.bucketName !== bucket.name || folder.deletedAt || folder.type !== "folder") {
       throw createError({
         status: 404,
         message: "Folder not found",
@@ -27,37 +34,45 @@ export default eventHandler(async (event) => {
   if (!(driver instanceof R2Driver)) {
     throw createError({ status: 501, message: "Multipart upload requires R2" });
   }
-  const response = await driver.handleMultipartUpload(event);
-  if (response.action === "complete") {
-    // Remove the prefix only from the start of the pathname
-    let contentType =
-      response.data.contentType ||
-      headerContentType ||
-      getContentType(response.data.pathname);
-    contentType = contentType.toLowerCase().trim();
-    // Basic validation (ensure it follows the pattern type/subtype)
-    if (!contentType || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(contentType)) {
-      // Invalid content type format, fall back to a safe default based on extension
-      contentType = getContentType(response.data.pathname);
-    }
-    const file = await withFileEventOutbox("web:upload", () => insertUpdateFile(bucket, id, {
-      ...response.data,
-      fullPath: toObjectPath(bucket.name, response.data.pathname),
-      contentType,
-      userId,
-      dimensions,
-    }));
-    if (file && file.id) {
-      const metadata = await getDriver(file.storageId || "primary").head(file.objectPath);
-      if (
-        metadata &&
-        metadata.contentType &&
-        metadata.contentType !== contentType &&
-        metadata.contentType !== "application/octet-stream"
-      ) {
-        await updateContentType(file.id, metadata.contentType);
+  if (action === "create") {
+    const response = await driver.handleMultipartUpload(event, { prefix: bucket.name });
+    response.data.pathname = response.data.pathname.split("/").map(encodeURIComponent).join("/");
+    return response;
+  }
+  if (action !== "complete") return driver.handleMultipartUpload(event);
+  return withFileMutationLock(bucket.name, async () => {
+    const response = await driver.handleMultipartUpload(event);
+    if (response.action === "complete") {
+      let contentType =
+        response.data.contentType ||
+        headerContentType ||
+        getContentType(response.data.pathname);
+      contentType = contentType.toLowerCase().trim();
+      // Basic validation (ensure it follows the pattern type/subtype)
+      if (!contentType || !/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(contentType)) {
+        // Invalid content type format, fall back to a safe default based on extension
+        contentType = getContentType(response.data.pathname);
+      }
+      const file = await withFileEventOutbox("web:upload", () => insertUpdateFile(bucket.name, id, {
+        ...response.data,
+        fullPath: response.data.pathname,
+        contentType,
+        userId,
+        dimensions,
+      }));
+      if (file && file.id) {
+        const metadata = await getDriver(file.storageId || "primary").head(file.objectPath);
+        if (
+          metadata &&
+          metadata.contentType &&
+          metadata.contentType !== contentType &&
+          metadata.contentType !== "application/octet-stream"
+        ) {
+          await updateContentType(file.id, metadata.contentType);
+        }
+        await retentionAfterUpload(bucket, file.parentId, "web");
       }
     }
-  }
-  return response;
+    return response;
+  });
 });

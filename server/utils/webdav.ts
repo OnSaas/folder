@@ -1,3 +1,5 @@
+import { retentionAfterUpload } from "./retention";
+import { withFileMutationLock } from "./file-mutation-lock";
 import { createHash } from "node:crypto";
 import { prepareSystemWrite } from "../services/files";
 import { parsePasswordHash, sha256Hex, timingSafeEqual, verifyPassword } from "./password";
@@ -9,7 +11,6 @@ import {
   ensurePath,
   insertUpdateFile,
   moveFile,
-  renameFile,
 } from "./db";
 import { copyBlob } from "./blob";
 import { getDriver } from "../storage/drivers";
@@ -433,13 +434,16 @@ export async function handleDav(event: any) {
       });
     }
     const contentType = getHeader(event, "content-type") || getContentType(fullPath);
-    const write = await prepareSystemWrite({
-      bucketName: bucket.name, path: fullPath, userId: user.id,
-      id: crypto.randomUUID(), source: `dav:${mount}`, op: "put",
+    await withFileMutationLock(bucket.name, async () => {
+      const write = await prepareSystemWrite({
+        bucketName: bucket.name, path: fullPath, userId: user.id,
+        id: crypto.randomUUID(), source: `dav:${mount}`, op: "put",
+      });
+      const target = await write.put(bytes, { contentType, size: bytes.byteLength });
+      if (target.size !== bytes.byteLength) throw new Error("目标文件大小不匹配");
+      const saved = await write.commit(target, createHash("sha256").update(bytes).digest("hex"));
+      await retentionAfterUpload(bucket, saved.parentId, "dav");
     });
-    const target = await write.put(bytes, { contentType, size: bytes.byteLength });
-    if (target.size !== bytes.byteLength) throw new Error("目标文件大小不匹配");
-    await write.commit(target, createHash("sha256").update(bytes).digest("hex"));
     setResponseStatus(event, node.kind === "file" ? 204 : 201);
     return "";
   }
@@ -449,12 +453,13 @@ export async function handleDav(event: any) {
       throw createError({ status: 404, message: "Not Found" });
     }
     const removedId = node.file.id;
-    await withFileEventOutbox(`dav:${mount}`, () => deleteFiles(bucket.name, [removedId]));
+    await withFileMutationLock(bucket.name, () =>
+      withFileEventOutbox(`dav:${mount}`, () => deleteFiles(bucket.name, [removedId])));
     setResponseStatus(event, 204);
     return "";
   }
 
-  if (method === "COPY" || method === "MOVE") {
+  if (method === "COPY" || method === "MOVE") return withFileMutationLock(bucket.name, async () => {
     if (node.kind === "root" || node.kind === "missing" || !node.file) {
       throw createError({ status: 404, message: "Not Found" });
     }
@@ -488,13 +493,12 @@ export async function handleDav(event: any) {
       await withFileEventOutbox(`dav:${mount}`, () => copyNode(bucket.name, file, destFull, user.id), { copyFrom: file.path });
     } else {
       await withFileEventOutbox(`dav:${mount}`, async () => {
-        await moveFile(bucket.name, file.id, parentId);
-        if (destName !== file.name) await renameFile(bucket.name, file.id, destName);
+        await moveFile(bucket.name, file.id, parentId, destName);
       }, { move: true });
     }
     setResponseStatus(event, dest.kind === "missing" ? 201 : 204);
     return "";
-  }
+  });
 
   // PROPPATCH/LOCK/UNLOCK are not implemented: fall through to 405 instead of
   // pretending to succeed, and they are not advertised in Allow/DAV headers.

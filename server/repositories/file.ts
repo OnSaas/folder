@@ -101,9 +101,67 @@ export const fileRepository = {
     return next;
   },
 
+  async markTrashed(entries: { before: FileRecord; next: FileRecord }[]) {
+    const trashByUser = new Map<string, string[]>();
+    for (const { next } of entries) {
+      const ids = trashByUser.get(next.userId) ?? [];
+      ids.push(next.id);
+      trashByUser.set(next.userId, ids);
+    }
+    const indexFailures = new Map<string, unknown>();
+    // Publish restore lookup before committing tombstones. Readers filter live
+    // records if a later record write fails or a batch is interrupted.
+    for (const [userId, ids] of trashByUser) {
+      try {
+        const key = keys.trash(userId);
+        await setJson(key, [...new Set([...(await getList(key)), ...ids])]);
+      } catch (error) {
+        indexFailures.set(userId, error);
+      }
+    }
+
+    const removals = new Map<string, Set<string>>();
+    const remove = (key: string, id: string) => {
+      if (!removals.has(key)) removals.set(key, new Set());
+      removals.get(key)!.add(id);
+    };
+    const committed: FileRecord[] = [];
+    const failed: { file: FileRecord; error: unknown }[] = [];
+    for (const { before, next } of entries) {
+      try {
+        if (indexFailures.has(next.userId)) throw indexFailures.get(next.userId);
+        const publish = await stageFileMutation(next, before);
+        await setJson(keys.file(next.id), next);
+        committed.push(next);
+        remove(keys.children(next.bucketName, next.parentId), next.id);
+        if (next.parentId === "root") remove(keys.userRoot(next.userId), next.id);
+        try {
+          const key = keys.path(next.bucketName, next.path);
+          if (await getJson(key) === next.id) await delKey(key);
+          await publish?.();
+        } catch (error) {
+          console.error("Trash path cleanup or activity publication failed", { id: next.id, error });
+        }
+      } catch (error) {
+        failed.push({ file: before, error });
+      }
+    }
+    for (const [key, ids] of removals) {
+      try {
+        const next = (await getList(key)).filter(id => !ids.has(id));
+        if (next.length) await setJson(key, next);
+        else await delKey(key);
+      } catch (error) {
+        console.error("Trash child index cleanup failed", { key, error });
+      }
+    }
+    return { committed, failed };
+  },
+
   async listChildren(bucketName: string, parentId: string): Promise<FileRecord[]> {
     const ids = await getList(keys.children(bucketName, parentId));
-    return fileRepository.getMany(ids);
+    return (await fileRepository.getMany(ids)).filter(file =>
+      !file.deletedAt && file.bucketName === bucketName && file.parentId === parentId);
   },
 
   async listByUser(userId: string): Promise<FileRecord[]> {
@@ -113,7 +171,7 @@ export const fileRepository = {
 
   async listTrash(userId: string): Promise<FileRecord[]> {
     const ids = await getList(keys.trash(userId));
-    return fileRepository.getMany(ids);
+    return (await fileRepository.getMany(ids)).filter(file => file.deletedAt && file.userId === userId);
   },
 
   async getMany(ids: string[]): Promise<FileRecord[]> {

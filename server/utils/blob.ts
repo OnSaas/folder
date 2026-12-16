@@ -8,7 +8,7 @@ export const moveBlob = async (source: string, target: string) => {
     else if (driver.copy) {
       await driver.copy(source, target);
       await driver.delete(source);
-    }
+    } else throw new Error("Storage cannot move objects");
   } catch (err) {
     failBlob("errors.cantMove");
   }

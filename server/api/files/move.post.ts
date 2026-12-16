@@ -1,3 +1,4 @@
+import { withFileMutationLock } from "../../utils/file-mutation-lock";
 import { withFileEventOutbox } from "../../utils/file-event-outbox";
 
 export default defineEventHandler(async (event) => {
@@ -6,5 +7,5 @@ export default defineEventHandler(async (event) => {
   if (!body.file || !body.parentId) {
     throw createError({ status: 400, message: "Invalid Request" });
   }
-  return withFileEventOutbox("web:api", () => moveFile(bucket.name, body.file.id, body.parentId));
+  return withFileMutationLock(bucket.name, () => withFileEventOutbox("web:api", () => moveFile(bucket.name, body.file.id, body.parentId)));
 });

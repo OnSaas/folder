@@ -363,5 +363,34 @@
       "copy": "Copied",
       "rename": "Renamed"
     }
+  },
+  "retention": {
+    "title": "Retention rules",
+    "scope": "Applies only to files directly in the current folder",
+    "order": "Newest modified or uploaded files stay. File ID breaks ties. Older files go to Trash and can be restored",
+    "triggers": "Enabled rules run after web and WebDAV uploads or when you run them. Saving a rule moves no files",
+    "keep": "Files to keep",
+    "enabled": "Enabled",
+    "save": "Save",
+    "saved": "Rule saved",
+    "preview": "Preview",
+    "run": "Run",
+    "remove": "Delete",
+    "edit": "Edit",
+    "empty": "No retention rules",
+    "keepSummary": "Keep {count} files",
+    "locations": "Available for folders in primary storage. The root and external mounts are excluded",
+    "runConfirm": "Move older files to Trash now? You can restore them from Trash",
+    "removeConfirm": "Delete this rule? Files already in Trash can still be restored",
+    "previewResult": "Keep {kept} · To Trash {count}",
+    "runResult": "Moved to Trash {count}",
+    "failed": "Failed to move {count} files",
+    "bytes": "{size} B",
+    "unavailable": "Folder unavailable",
+    "disabled": "Enable the rule before running it",
+    "invalidCount": "Enter a whole number from 1 to 1000",
+    "invalidPath": "Invalid folder path",
+    "mount": "External mounts do not support retention rules",
+    "root": "The root folder does not support retention rules"
   }
 }

@@ -20,6 +20,7 @@ export type FileMenuHandlers = {
   crossCopy: () => void;
   crossMove: () => void;
   addSync: () => void;
+  retention?: () => void;
 };
 
 export function fileMenuGroups(
@@ -118,6 +119,11 @@ export function fileMenuGroups(
       },
     ],
     [
+      ...(folder && handlers.retention ? [{
+        label: t("retention.title"),
+        icon: "lucide:history",
+        onSelect: handlers.retention,
+      }] : []),
       {
         label: t("file.moveTo"),
         icon: "lucide:folder-input",

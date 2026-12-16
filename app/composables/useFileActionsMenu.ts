@@ -3,6 +3,7 @@ import type { Ref } from "vue";
 export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
   const { t } = useI18n();
   const router = useRouter();
+  const { target } = useRetention();
   const { setFavorite, deleteFiles, restoreFiles } = useFileActions();
   const { openMove } = useMove();
   const { openCopy } = useCopy();
@@ -33,6 +34,7 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
           crossAction.value = "move";
           crossOpen.value = true;
         },
+        retention: () => { target.value = { folderId: current.id, path: current.path }; },
         addSync: () => {
           router.push({ path: "/sync", query: { create: "1", source: "primary", path: current.path } });
         },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { locale, setLocale } = useI18n();
 const { user } = useUserSession();
+const { target: retentionTarget } = useRetention();
 
 useHead({
   titleTemplate: (title) =>
@@ -37,6 +38,7 @@ watch(
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
+    <RetentionDialog v-if="retentionTarget" :key="retentionTarget.folderId" :folder="retentionTarget" />
     <ConfirmDialog />
     <AppToast />
   </UApp>

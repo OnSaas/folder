@@ -54,6 +54,7 @@ export type FileRecord = {
   deletedAt?: number | null;
   storageId?: string | null;
   trashKey?: string | null;
+  trashReason?: "retention" | null;
 };
 
 export type StorageStatus = "ok" | "error" | "unknown";

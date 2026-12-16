@@ -363,5 +363,34 @@
       "copy": "已复制",
       "rename": "已重命名"
     }
+  },
+  "retention": {
+    "title": "保留规则",
+    "scope": "仅当前文件夹的直接文件",
+    "order": "按修改或上传时间从新到旧保留，时间相同按文件编号排序，超出的旧文件移入回收站，可恢复",
+    "triggers": "启用后在网页或 WebDAV 上传完成时执行，也可手动执行。保存规则不会移动文件",
+    "keep": "保留份数",
+    "enabled": "启用",
+    "save": "保存",
+    "saved": "规则已保存",
+    "preview": "预览",
+    "run": "执行",
+    "remove": "删除",
+    "edit": "编辑",
+    "empty": "暂无保留规则",
+    "keepSummary": "保留 {count} 份",
+    "locations": "规则适用于主存储的文件夹，根目录和外部挂载除外",
+    "runConfirm": "将超出的旧文件移入回收站？可在回收站恢复",
+    "removeConfirm": "删除这条规则？已移入回收站的文件仍可恢复",
+    "previewResult": "保留 {kept} 份 · 将移入回收站 {count} 份",
+    "runResult": "已移入回收站 {count} 份",
+    "failed": "{count} 份文件移动失败",
+    "bytes": "{size} B",
+    "unavailable": "文件夹不可用",
+    "disabled": "请先启用规则",
+    "invalidCount": "请输入 1 至 1000 的整数",
+    "invalidPath": "文件夹路径无效",
+    "mount": "外部挂载不支持保留规则",
+    "root": "根目录不支持保留规则"
   }
 }

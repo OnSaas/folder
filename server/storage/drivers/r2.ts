@@ -22,7 +22,7 @@ export type BlobBackend = {
     uploadedAt?: string | Date;
   } | null>;
   serve?: (event: unknown, path: string) => Promise<unknown>;
-  handleMultipartUpload?: (event: unknown) => Promise<any>;
+  handleMultipartUpload?: (event: unknown, options?: { prefix: string }) => Promise<any>;
 };
 
 const caps: DriverCaps = {
@@ -225,10 +225,10 @@ export class R2Driver implements StorageDriver {
     return this.blob.serve(event, path);
   }
 
-  handleMultipartUpload(event: unknown) {
+  handleMultipartUpload(event: unknown, options?: { prefix: string }) {
     if (!this.blob.handleMultipartUpload) {
       throw new Error("Multipart upload is not available");
     }
-    return this.blob.handleMultipartUpload(event);
+    return this.blob.handleMultipartUpload(event, options);
   }
 }

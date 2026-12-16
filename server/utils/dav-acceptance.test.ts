@@ -23,6 +23,8 @@ import {
   validTextFiles,
 } from "../../shared/utils/constants";
 import { moveBlob, copyBlob } from "./blob";
+import { changeRetentionRule } from "./retention";
+import { fileRepository } from "../repositories/file";
 
 // Nitro stubs: run the real handleDav against MemoryKv + MemoryDriver.
 function installGlobals() {
@@ -234,6 +236,30 @@ describe("S1/P1 dual-path WebDAV", () => {
     );
     await check(first.password, 401);
     await check(second.password, 207);
+  });
+
+  it("runs retention from both PUT aliases and returns success after a failed trash move", async () => {
+    const scope = { name: "files", userId: "owner" };
+    for (const mount of ["/dav", "/webdav"]) {
+      const prefix = `${mount}/keep-${mount.slice(1)}`;
+      assert.equal((await dav({ method: "MKCOL", path: prefix })).status, 201);
+      const old = await dav({ method: "PUT", path: `${prefix}/old.txt`, body: "old" });
+      assert.equal(old.status, 201);
+      const folder = await fileRepository.getByPath("files", `files/keep-${mount.slice(1)}`);
+      assert.ok(folder);
+      await changeRetentionRule(scope, { folderId: folder.id }, { keep: 1, enabled: true });
+      assert.equal((await dav({ method: "PUT", path: `${prefix}/new.txt`, body: "new" })).status, 201);
+      assert.equal((await dav({ method: "GET", path: `${prefix}/old.txt` })).status, 404);
+      const originalMove = primary.move;
+      primary.move = async () => { throw new Error("injected driver failure"); };
+      try {
+        assert.equal((await dav({ method: "PUT", path: `${prefix}/latest.txt`, body: "latest" })).status, 201);
+        assert.equal((await dav({ method: "GET", path: `${prefix}/latest.txt` })).status, 200);
+        assert.equal((await dav({ method: "GET", path: `${prefix}/new.txt` })).status, 200);
+      } finally {
+        primary.move = originalMove;
+      }
+    }
   });
 
   it("serves identical DAV content across both aliases", async () => {

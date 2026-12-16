@@ -9,6 +9,7 @@ import { tError } from "./i18n";
 import { trashObjectKey } from "../storage/drivers";
 import { toDisplayPath } from "./namespace";
 import { planRestore } from "./restore-plan";
+import { moveBlob, copyBlob } from "./blob";
 import { paginateList } from "./pagination";
 
 function fail(status: number, key: string): never {
@@ -458,23 +459,47 @@ export const getFilesRecursive = async (bucketName: string, items: string[]) => 
   return fileRepository.listRecursiveIds(bucketName, items);
 };
 
-export const deleteFiles = async (bucketName: string, items: string[]) => {
-  const deletedAt = Date.now();
-  const allIds = await getFilesRecursive(bucketName, items);
-  const records = await fileRepository.getMany(allIds);
-  await Promise.all(
-    records.map(async (item) => {
-      if (item.deletedAt) return;
-      if (item.type !== "folder") {
-        const trashKey = trashObjectKey(item.path, deletedAt);
-        await moveBlob(item.path, trashKey);
-        await fileRepository.update({ ...item, deletedAt, trashKey }, item);
-      } else {
-        await fileRepository.update({ ...item, deletedAt }, item);
+export async function moveRecordsToTrash(
+  bucketName: string,
+  records: FileRecord[],
+  options?: { retention: true; eligible: (file: FileRecord) => Promise<boolean> },
+) {
+  const entries: { before: FileRecord; next: FileRecord }[] = [];
+  const failed: { file: FileRecord; error: unknown }[] = [];
+  for (const item of records) {
+    if (item.bucketName !== bucketName || item.deletedAt) continue;
+    try {
+      if (options && !await options.eligible(item)) throw new Error("File changed before trash move");
+      const deletedAt = Date.now();
+      const trashKey = item.type === "folder" ? null : trashObjectKey(item.path, deletedAt);
+      if (trashKey) await moveBlob(item.path, trashKey);
+      entries.push({ before: item, next: {
+        ...item, deletedAt, trashKey, updatedAt: deletedAt, trashReason: options?.retention ? "retention" : null,
+      } });
+    } catch (error) {
+      failed.push({ file: item, error });
+    }
+  }
+  const saved = await fileRepository.markTrashed(entries);
+  for (const failure of saved.failed) {
+    const entry = entries.find(({ before }) => before.id === failure.file.id);
+    // Keep a recoverable trash copy if compensation also fails.
+    if (entry?.next.trashKey) {
+      try {
+        await moveBlob(entry.next.trashKey, failure.file.path);
+      } catch (error) {
+        console.error("Trash rollback failed", { id: failure.file.id, trashKey: entry.next.trashKey, error });
       }
-    })
-  );
-  return { success: true, deleted: allIds.length };
+    }
+  }
+  return { moved: saved.committed, failed: [...failed, ...saved.failed] };
+}
+
+export const deleteFiles = async (bucketName: string, items: string[]) => {
+  const records = await fileRepository.getMany(await getFilesRecursive(bucketName, items));
+  const result = await moveRecordsToTrash(bucketName, records);
+  if (result.failed.length) throw result.failed[0].error;
+  return { success: true, deleted: result.moved.length };
 };
 
 export const restoreFiles = async (bucketName: string, ids: string[]) => {
@@ -520,6 +545,17 @@ export const restoreFiles = async (bucketName: string, ids: string[]) => {
     .filter((file): file is FileRecord => Boolean(file));
 
   for (const file of ordered) {
+    if (file.trashReason !== "retention" || file.parentId === "root") continue;
+    const parent = byId.get(file.parentId) ?? await fileRepository.get(file.parentId);
+    if (parent?.bucketName === bucketName && parent.type === "folder") {
+      file.path = `${parent.path}/${file.name}`;
+    }
+  }
+
+  const paths = new Set<string>();
+  for (const file of ordered) {
+    if (paths.has(file.path)) fail(409, "errors.restoreConflict");
+    paths.add(file.path);
     const live = await fileRepository.getByPath(bucketName, file.path);
     if (live && live.id !== file.id) fail(409, "errors.restoreConflict");
     if (file.type !== "folder" && !file.trashKey) fail(400, "errors.cantMove");
@@ -529,7 +565,7 @@ export const restoreFiles = async (bucketName: string, ids: string[]) => {
     if (file.type !== "folder" && file.trashKey) {
       await moveBlob(file.trashKey, file.path);
     }
-    await fileRepository.update({ ...file, deletedAt: null, trashKey: null }, file);
+    await fileRepository.update({ ...file, deletedAt: null, trashKey: null, trashReason: null }, file);
   }
   return { success: true, restored: ordered.length };
 };
@@ -593,14 +629,15 @@ export const renameFile = async (
 export const moveFile = async (
   bucketName: string,
   fileId: string,
-  parentId: string
+  parentId: string,
+  name?: string,
 ) => {
   const file = await fileRepository.get(fileId);
   if (!file || file.bucketName !== bucketName) {
     fail(404, "errors.fileNotFound");
   }
   const parent = await getParent(bucketName, parentId);
-  const newPath = cleanPath(`${parent.path}/${file.name}`);
+  const newPath = cleanPath(`${parent.path}/${name ?? file.name}`);
   if (newPath === file.path) return { success: true };
   const conflict = await fileRepository.getByPath(bucketName, newPath);
   if (conflict) {
@@ -611,7 +648,7 @@ export const moveFile = async (
     await moveBlob(oldPath, newPath);
   }
   await fileRepository.update(
-    { ...file, parentId: parent.id, path: newPath },
+    { ...file, name: name ?? file.name, parentId: parent.id, path: newPath },
     file
   );
   if (file.type === "folder") {

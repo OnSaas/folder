@@ -4,6 +4,7 @@ export type RestoreNode = {
   parentId: string;
   type: string;
   deletedAt?: number | null;
+  trashReason?: "retention" | null;
   bucketName: string;
 };
 
@@ -37,7 +38,7 @@ export function planRestore(input: {
     if (node.type === "folder" && node.deletedAt) {
       const prefix = `${node.path}/`;
       for (const item of input.trash) {
-        if (item.path === node.path || item.path.startsWith(prefix)) add(item);
+        if (!item.trashReason && (item.path === node.path || item.path.startsWith(prefix))) add(item);
       }
     }
     let parentId = node.parentId;

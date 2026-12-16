@@ -45,6 +45,7 @@ async function commitIndexAndEvent(write: WrittenObject) {
   });
   if (db) await db.prepare("UPDATE system_write_log SET stage = 'completed', updated_at = ? WHERE id = ?")
     .bind(Date.now(), write.journalId ?? write.id).run();
+  return saved;
 }
 
 export async function prepareSystemWrite(write: SystemWrite, assertLease?: () => Promise<void>) {
@@ -85,7 +86,7 @@ export async function prepareSystemWrite(write: SystemWrite, assertLease?: () =>
     async commit(target: ObjectMeta, digest: string) {
       const written = { ...write, target, digest, backup, journalId, previous: old?.meta };
       await setWriteStage(written, "object_written");
-      await verifyAndCommit(written, assertLease);
+      return verifyAndCommit(written, assertLease);
     },
   };
 }
@@ -101,7 +102,7 @@ async function verifyAndCommit(write: WrittenObject, assertLease?: () => Promise
   if (write.digest) await assertCopiedContent(driver, write.target, write.digest);
   await setWriteStage(write, "verified");
   await assertLease?.();
-  await commitIndexAndEvent(write);
+  return commitIndexAndEvent(write);
 }
 
 export async function recoverVerifiedSystemWrites() {

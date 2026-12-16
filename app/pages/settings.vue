@@ -8,6 +8,7 @@ const sections = computed(() => [
   { key: "general", label: t("settings.sectionGeneral"), icon: "lucide:settings-2" },
   { key: "dav", label: t("settings.sectionDav"), icon: "lucide:plug" },
   { key: "storage", label: t("settings.sectionStorage"), icon: "lucide:hard-drive" },
+  { key: "retention", label: t("retention.title"), icon: "lucide:history" },
   { key: "backup", label: t("settings.sectionSync"), icon: "lucide:archive" },
 ]);
 
@@ -147,6 +148,7 @@ const changePassword = async (id: string, enabled?: boolean) => {
       </nav>
 
       <div class="flex min-w-0 max-w-3xl grow flex-col gap-8">
+        <RetentionSettings v-if="active === 'retention'" />
         <section v-show="active === 'general'" class="flex flex-col gap-4">
           <h2 class="text-base font-medium">{{ t("settings.sectionGeneral") }}</h2>
           <ul class="divide-y divide-default rounded-md border border-default">
