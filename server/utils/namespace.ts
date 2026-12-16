@@ -1,6 +1,6 @@
 import { cleanPath } from "../../shared/utils/helper";
 
-// The primary storage (R2) keeps its internal object keys and KV path indexes
+// The primary storage (R2) keeps its internal object keys and index paths
 // prefixed with the bucket name (e.g. `files/docs/a.txt`). That prefix is an
 // implementation detail: URLs, breadcrumbs and API responses never expose it.
 // These helpers map between the two forms at the resolution layer only — the

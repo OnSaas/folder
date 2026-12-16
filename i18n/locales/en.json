@@ -167,6 +167,24 @@
     "reserved": "The name .folder is reserved at the system root",
     "placeholder": "Enter {type} name"
   },
+  "indexSettings": {
+    "title": "File index",
+    "count": "Records",
+    "size": "Size",
+    "updated": "Last updated",
+    "location": "Storage",
+    "pending": "Index has not been written",
+    "loading": "Loading index status…",
+    "rebuild": "Rebuild index",
+    "update": "Update index",
+    "confirm": "Scan System R2 and rebuild the index? This removes records still missing after an earlier scan. File bodies are kept.",
+    "unavailable": "Index status is unavailable.",
+    "failed": "Index maintenance could not finish.",
+    "conflict": "The index changed during the scan. Try again.",
+    "queued": "Waiting to scan System R2…",
+    "scanning": "Scanned {count} objects (attempt {attempt})…",
+    "result": "Scanned {scanned} · Added {added} · Removed {removed} · Updated {updated} · Kept {kept} · Missing bodies {missing} · {seconds}s"
+  },
   "settings": {
     "title": "Settings",
     "language": "Language",

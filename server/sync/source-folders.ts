@@ -2,8 +2,6 @@ import { isFolderDescendant } from "../../shared/utils/sync-scope";
 import { fileRepository } from "../repositories/file";
 import { getStoredDriver } from "../storage/drivers";
 import type { ObjectMeta } from "../storage/drivers/types";
-import { keys } from "../storage/keys";
-import { getList } from "../storage/kv";
 import type { SyncJob } from "../storage/types";
 import { toDisplayPath, toObjectPath } from "../utils/namespace";
 import { findOwnerBucket } from "../utils/owner";
@@ -36,10 +34,10 @@ async function listDirectory(storageId: string, path: string, cursor: string | u
     const directory = await systemDirectory(path);
     if (!directory) return { items: [] };
     const { bucket, parentId } = directory;
-    const ids = await getList(keys.children(bucket.name, parentId));
+    const children = await fileRepository.listChildren(bucket.name, parentId);
     const offset = Number(cursor ?? 0);
     if (!Number.isSafeInteger(offset) || offset < 0) throw scopeError("Invalid folder page");
-    const files = await fileRepository.getMany(ids.slice(offset, offset + limit));
+    const files = children.slice(offset, offset + limit);
     const items: ObjectMeta[] = files
       .filter(file => !file.deletedAt && file.parentId === parentId && file.bucketName === bucket.name)
       .map(file => ({
@@ -47,7 +45,7 @@ async function listDirectory(storageId: string, path: string, cursor: string | u
         size: file.size, contentType: file.contentType, updatedAt: file.updatedAt,
       }));
     const next = offset + limit;
-    return { items, cursor: next < ids.length ? String(next) : undefined };
+    return { items, cursor: next < children.length ? String(next) : undefined };
   }
   const driver = await getStoredDriver(storageId, { requireEnabled: true });
   if (!driver.list) throw scopeError("This storage cannot list folders");

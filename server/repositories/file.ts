@@ -1,218 +1,160 @@
 import { stageFileMutation } from "../utils/file-event-outbox";
-import { isHiddenUserPath } from "../utils/state-folder";
 import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
-import { keys } from "../storage/keys";
-import {
-  addToList,
-  delKey,
-  getJson,
-  getList,
-  removeFromList,
-  setJson,
-} from "../storage/kv";
+import { changeFileIndex, indexKey, putIndexRecord, readFileIndex } from "../storage/file-index";
+import { getBlobBinding } from "../sync/runtime";
+import { legacyFileRepository } from "./file-kv";
+
+function records(rows: FileRecord[] | undefined): FileRecord[] {
+  return structuredClone(rows ?? []);
+}
 
 export const fileRepository = {
   async get(id: string): Promise<FileRecord | null> {
-    const file = await getJson<FileRecord & { visibility?: string; sharedCount?: number }>(
-      keys.file(id)
-    );
-    if (!file) return null;
-    // Drop retired fields on read so normal read-modify-write updates strip them from KV.
-    delete file.visibility;
-    delete file.sharedCount;
-    return file;
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.get(id);
+    return structuredClone((await readFileIndex(bucket)).byId.get(id) ?? null);
   },
 
   async getByPath(bucketName: string, path: string): Promise<FileRecord | null> {
-    const id = await getJson<string>(keys.path(bucketName, path));
-    if (!id) return null;
-    const file = await fileRepository.get(id);
-    if (!file || file.deletedAt) return null;
-    return file;
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.getByPath(bucketName, path);
+    return structuredClone((await readFileIndex(bucket)).byPath.get(indexKey(bucketName, path)) ?? null);
   },
 
   async create(data: Omit<FileRecord, "schemaVersion">): Promise<FileRecord> {
-    const record: FileRecord = { ...data, schemaVersion: SCHEMA_VERSION };
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.create(data);
+    const record = { ...data, schemaVersion: SCHEMA_VERSION };
     const publish = await stageFileMutation(record);
-    await setJson(keys.file(record.id), record);
-    await addToList(keys.userFiles(record.userId), record.id);
-    if (record.deletedAt) {
-      await addToList(keys.trash(record.userId), record.id);
-    } else {
-      await setJson(keys.path(record.bucketName, record.path), record.id);
-      await addToList(
-        keys.children(record.bucketName, record.parentId),
-        record.id
-      );
-      if (record.parentId === "root") {
-        await addToList(keys.userRoot(record.userId), record.id);
-      }
-    }
+    await changeFileIndex(bucket, index => putIndexRecord(index, record));
     await publish?.();
     return record;
   },
 
   async update(record: FileRecord, previous?: FileRecord | null): Promise<FileRecord> {
-    const before = previous ?? (await fileRepository.get(record.id));
-    const next: FileRecord = {
-      ...record,
-      schemaVersion: SCHEMA_VERSION,
-      updatedAt: Date.now(),
-    };
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.update(record, previous);
+    const before = previous ?? await fileRepository.get(record.id);
+    const next = { ...record, schemaVersion: SCHEMA_VERSION, updatedAt: Date.now() };
     const publish = await stageFileMutation(next, before);
-    await setJson(keys.file(next.id), next);
-
-    if (before) {
-      if (!before.deletedAt && before.path !== next.path) {
-        await delKey(keys.path(before.bucketName, before.path));
+    let committed = next;
+    await changeFileIndex(bucket, index => {
+      const current = index.records.find(row => row.id === next.id);
+      if (before && !current) throw Object.assign(new Error("File was removed concurrently"), { statusCode: 409 });
+      if (before && current) {
+        const changes = Object.fromEntries(Object.entries(next).filter(([key, value]) =>
+          JSON.stringify(value) !== JSON.stringify(before[key as keyof FileRecord])));
+        committed = { ...current, ...changes, updatedAt: next.updatedAt };
       }
-      if (
-        !before.deletedAt &&
-        (before.parentId !== next.parentId || before.deletedAt !== next.deletedAt)
-      ) {
-        await removeFromList(
-          keys.children(before.bucketName, before.parentId),
-          before.id
-        );
-        if (before.parentId === "root") {
-          await removeFromList(keys.userRoot(before.userId), before.id);
-        }
-      }
-    }
-
-    if (next.deletedAt) {
-      await delKey(keys.path(next.bucketName, next.path));
-      await removeFromList(
-        keys.children(next.bucketName, next.parentId),
-        next.id
-      );
-      if (next.parentId === "root") {
-        await removeFromList(keys.userRoot(next.userId), next.id);
-      }
-      await addToList(keys.trash(next.userId), next.id);
-    } else {
-      await setJson(keys.path(next.bucketName, next.path), next.id);
-      await addToList(keys.children(next.bucketName, next.parentId), next.id);
-      if (next.parentId === "root") {
-        await addToList(keys.userRoot(next.userId), next.id);
-      }
-      await removeFromList(keys.trash(next.userId), next.id);
-    }
+      putIndexRecord(index, committed);
+    });
     await publish?.();
-    return next;
+    return committed;
   },
 
   async markTrashed(entries: { before: FileRecord; next: FileRecord }[]) {
-    const trashByUser = new Map<string, string[]>();
-    for (const { next } of entries) {
-      const ids = trashByUser.get(next.userId) ?? [];
-      ids.push(next.id);
-      trashByUser.set(next.userId, ids);
-    }
-    const indexFailures = new Map<string, unknown>();
-    // Publish restore lookup before committing tombstones. Readers filter live
-    // records if a later record write fails or a batch is interrupted.
-    for (const [userId, ids] of trashByUser) {
-      try {
-        const key = keys.trash(userId);
-        await setJson(key, [...new Set([...(await getList(key)), ...ids])]);
-      } catch (error) {
-        indexFailures.set(userId, error);
-      }
-    }
-
-    const removals = new Map<string, Set<string>>();
-    const remove = (key: string, id: string) => {
-      if (!removals.has(key)) removals.set(key, new Set());
-      removals.get(key)!.add(id);
-    };
-    const committed: FileRecord[] = [];
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.markTrashed(entries);
+    if (!entries.length) return { committed: [], failed: [] };
     const failed: { file: FileRecord; error: unknown }[] = [];
-    for (const { before, next } of entries) {
+    const staged = [];
+    for (const entry of entries) {
       try {
-        if (indexFailures.has(next.userId)) throw indexFailures.get(next.userId);
-        const publish = await stageFileMutation(next, before);
-        await setJson(keys.file(next.id), next);
-        committed.push(next);
-        remove(keys.children(next.bucketName, next.parentId), next.id);
-        if (next.parentId === "root") remove(keys.userRoot(next.userId), next.id);
-        try {
-          const key = keys.path(next.bucketName, next.path);
-          if (await getJson(key) === next.id) await delKey(key);
-          await publish?.();
-        } catch (error) {
-          console.error("Trash path cleanup or activity publication failed", { id: next.id, error });
-        }
+        staged.push({ ...entry, publish: await stageFileMutation(entry.next, entry.before) });
       } catch (error) {
-        failed.push({ file: before, error });
+        failed.push({ file: entry.before, error });
       }
     }
-    for (const [key, ids] of removals) {
-      try {
-        const next = (await getList(key)).filter(id => !ids.has(id));
-        if (next.length) await setJson(key, next);
-        else await delKey(key);
-      } catch (error) {
-        console.error("Trash child index cleanup failed", { key, error });
-      }
+    if (!staged.length) return { committed: [], failed };
+    let committed: FileRecord[] = [];
+    try {
+      await changeFileIndex(bucket, index => {
+        const byId = new Map(index.records.map(row => [row.id, row]));
+        committed = staged.map(({ before, next }) => {
+          const current = byId.get(next.id);
+          if (!current || current.path !== before.path || current.deletedAt !== before.deletedAt) {
+            throw Object.assign(new Error("File changed before trash commit"), { statusCode: 409 });
+          }
+          const trashed = { ...current, deletedAt: next.deletedAt, updatedAt: next.updatedAt,
+            trashKey: next.trashKey, trashReason: next.trashReason };
+          byId.set(next.id, trashed);
+          return trashed;
+        });
+        index.records = [...byId.values()];
+      });
+    } catch (error) {
+      return { committed: [], failed: [...failed, ...staged.map(({ before }) => ({ file: before, error }))] };
     }
+    for (const entry of staged) await entry.publish?.();
     return { committed, failed };
   },
 
   async listChildren(bucketName: string, parentId: string): Promise<FileRecord[]> {
-    const ids = await getList(keys.children(bucketName, parentId));
-    return (await fileRepository.getMany(ids)).filter(file =>
-      !file.deletedAt &&
-      (!file.bucketName || file.bucketName === bucketName) &&
-      (!file.parentId || file.parentId === parentId) &&
-      !isHiddenUserPath(file.bucketName || bucketName, file.path));
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.listChildren(bucketName, parentId);
+    return records((await readFileIndex(bucket)).children.get(indexKey(bucketName, parentId)));
   },
 
   async listByUser(userId: string): Promise<FileRecord[]> {
-    const ids = await getList(keys.userFiles(userId));
-    return (await fileRepository.getMany(ids)).filter(file => !isHiddenUserPath(file.bucketName, file.path));
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.listByUser(userId);
+    return records((await readFileIndex(bucket)).byUser.get(userId));
   },
 
   async listTrash(userId: string): Promise<FileRecord[]> {
-    const ids = await getList(keys.trash(userId));
-    return (await fileRepository.getMany(ids)).filter(file =>
-      file.deletedAt && file.userId === userId && !isHiddenUserPath(file.bucketName, file.path));
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.listTrash(userId);
+    return records((await readFileIndex(bucket)).trash.get(userId));
   },
 
   async getMany(ids: string[]): Promise<FileRecord[]> {
-    const rows = await Promise.all(ids.map((id) => fileRepository.get(id)));
-    return rows.filter((row): row is FileRecord => !!row);
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.getMany(ids);
+    const { byId } = await readFileIndex(bucket);
+    return records(ids.flatMap(id => {
+      const file = byId.get(id);
+      return file ? [file] : [];
+    }));
   },
 
   async purge(record: FileRecord): Promise<void> {
-    const pathOwner = await getJson<string>(keys.path(record.bucketName, record.path));
-    if (pathOwner === record.id) await delKey(keys.path(record.bucketName, record.path));
-    await delKey(keys.file(record.id));
-    await removeFromList(keys.trash(record.userId), record.id);
-    await removeFromList(keys.userFiles(record.userId), record.id);
-    await removeFromList(keys.userRoot(record.userId), record.id);
-    await removeFromList(keys.children(record.bucketName, record.parentId), record.id);
-    if (record.type === "folder") await delKey(keys.children(record.bucketName, record.id));
+    await fileRepository.purgeMany([record]);
+  },
+
+  async purgeMany(victims: FileRecord[]): Promise<void> {
+    const bucket = getBlobBinding();
+    if (!bucket) {
+      for (const file of victims) await legacyFileRepository.purge(file);
+      return;
+    }
+    if (!victims.length) return;
+    const ids = new Set(victims.map(file => file.id));
+    await changeFileIndex(bucket, index => {
+      index.records = index.records.filter(file => !ids.has(file.id));
+      for (const user of new Set(victims.map(file => file.userId))) {
+        if (Object.hasOwn(index.favorites, user)) {
+          index.favorites[user] = index.favorites[user].filter(id => !ids.has(id));
+        }
+      }
+    });
   },
 
   async listRecursiveIds(bucketName: string, ids: string[]): Promise<string[]> {
-    const all: string[] = [];
+    const bucket = getBlobBinding();
+    if (!bucket) return legacyFileRepository.listRecursiveIds(bucketName, ids);
+    const { byId, children } = await readFileIndex(bucket);
     const seen = new Set<string>();
-    const walk = async (current: string[]) => {
-      const records = await fileRepository.getMany(current);
-      const folderIds: string[] = [];
-      for (const item of records) {
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
-        all.push(item.id);
-        if (item.type === "folder") folderIds.push(item.id);
+    const walk = (current: string[]) => {
+      const folders: string[] = [];
+      for (const id of current) {
+        const file = byId.get(id);
+        if (!file || file.bucketName !== bucketName || seen.has(id)) continue;
+        seen.add(id);
+        if (file.type === "folder") folders.push(id);
       }
-      for (const folderId of folderIds) {
-        const childIds = await getList(keys.children(bucketName, folderId));
-        if (childIds.length) await walk(childIds);
-      }
+      for (const id of folders) walk((children.get(indexKey(bucketName, id)) ?? []).map(file => file.id));
     };
-    await walk(ids);
-    return all;
+    walk(ids);
+    return [...seen];
   },
 };

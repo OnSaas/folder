@@ -331,6 +331,8 @@ const saveUsername = async () => {
           </ul>
         </section>
 
+        <IndexSettings v-if="active === 'general'" />
+
         <section v-show="active === 'dav'" class="flex min-w-0 flex-col gap-4">
           <div class="flex items-center gap-1">
             <h2 class="text-base font-medium">{{ t("settings.dav") }}</h2>

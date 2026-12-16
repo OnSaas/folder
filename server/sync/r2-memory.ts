@@ -1,6 +1,6 @@
-import type { FolderBucket, FolderBody, FolderHead, FolderPutResult } from "./r2-bucket";
+import type { FolderBucket, FolderBody, FolderHead, FolderPutOptions, FolderPutResult } from "./r2-bucket";
 
-type Entry = { body: string; etag: string; httpEtag: string };
+type Entry = { body: string; etag: string; httpEtag: string; uploaded: Date; httpMetadata?: { contentType?: string } };
 
 /**
  * In-memory R2 binding. Conditional puts return null instead of writing, and
@@ -27,24 +27,25 @@ export class MemoryFolderBucket implements FolderBucket {
     const body = entry.body;
     return {
       key,
-      etag: entry.etag,
-      httpEtag: entry.httpEtag,
-      size: body.length,
+      ...this.metadata(key, entry),
       text: async () => body,
       arrayBuffer: async () => new TextEncoder().encode(body).buffer as ArrayBuffer,
     };
   }
 
+  private metadata(key: string, entry: Entry): FolderHead {
+    return { key, etag: entry.etag, httpEtag: entry.httpEtag,
+      size: new TextEncoder().encode(entry.body).byteLength, uploaded: entry.uploaded,
+      httpMetadata: entry.httpMetadata };
+  }
+
   async head(key: string): Promise<FolderHead | null> {
     const entry = this.objects.get(key);
     if (!entry) return null;
-    return { key, etag: entry.etag, httpEtag: entry.httpEtag, size: entry.body.length };
+    return this.metadata(key, entry);
   }
 
-  async put(key: string, value: string | ArrayBuffer | Uint8Array, options?: {
-    onlyIf?: Headers;
-    httpMetadata?: { contentType?: string };
-  }): Promise<FolderPutResult | null> {
+  async put(key: string, value: string | ArrayBuffer | Uint8Array, options?: FolderPutOptions): Promise<FolderPutResult | null> {
     const failure = this.failures.find(item => item.left > 0 && item.match(key));
     if (failure) {
       failure.left -= 1;
@@ -53,15 +54,16 @@ export class MemoryFolderBucket implements FolderBucket {
     const current = this.objects.get(key);
     const onlyIf = options?.onlyIf;
     if (onlyIf) {
-      const none = onlyIf.get("If-None-Match");
-      const match = onlyIf.get("If-Match");
+      const none = onlyIf.etagDoesNotMatch;
+      const match = onlyIf.etagMatches;
       if (none === "*" && current) return null;
-      if (match && (!current || current.httpEtag !== match)) return null;
+      if (match && (!current || current.etag !== match)) return null;
     }
     const httpEtag = this.nextEtag();
     const body = typeof value === "string" ? value : new TextDecoder().decode(value);
-    this.objects.set(key, { body, etag: httpEtag.slice(1, -1), httpEtag });
-    return { etag: httpEtag.slice(1, -1), httpEtag, size: body.length, uploaded: new Date() };
+    const entry = { body, etag: httpEtag.slice(1, -1), httpEtag, uploaded: new Date(), httpMetadata: options?.httpMetadata };
+    this.objects.set(key, entry);
+    return this.metadata(key, entry);
   }
 
   async delete(key: string | string[]): Promise<void> {
@@ -79,7 +81,7 @@ export class MemoryFolderBucket implements FolderBucket {
     return {
       objects: slice.map(key => {
         const entry = this.objects.get(key)!;
-        return { key, etag: entry.etag, httpEtag: entry.httpEtag, size: entry.body.length };
+        return this.metadata(key, entry);
       }),
       truncated,
       cursor: truncated ? slice[slice.length - 1] : undefined,

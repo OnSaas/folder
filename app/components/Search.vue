@@ -1,8 +1,9 @@
 <script setup lang="ts">
-const route = useRoute();
+import { refDebounced } from "@vueuse/core";
 const { t } = useI18n();
 const open = useState("command-search-open", () => false);
 const searchTerm = ref("");
+const debouncedTerm = refDebounced(searchTerm, 300);
 
 defineShortcuts({
   meta_k: () => {
@@ -13,9 +14,8 @@ const { data: files, status } = await useFetch(
   `/api/files/search`,
   {
     query: {
-      q: searchTerm,
+      q: debouncedTerm,
     },
-    watch: [searchTerm],
     key: "command-palette-files",
     transform: (
       data: { id: string; name: string; path: string; type: string }[]
@@ -43,7 +43,7 @@ const groups = computed(() => [
     label: searchTerm.value
       ? t("search.matching", { q: searchTerm.value })
       : t("search.files"),
-    items: files.value || [],
+    items: searchTerm.value === debouncedTerm.value ? files.value || [] : [],
   },
 ]);
 </script>

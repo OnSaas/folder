@@ -16,6 +16,7 @@ import {
   type FolderMeasure,
 } from "./folder-measure";
 import { isHiddenUserPath } from "./state-folder";
+import { getBlobBinding } from "../sync/runtime";
 
 function rejectReserved(bucketName: string, fullPath: string) {
   if (!isHiddenUserPath(bucketName, fullPath)) return;
@@ -46,6 +47,7 @@ function toApiFile(file: FileRecord, extra: Record<string, unknown> = {}) {
     metadata: file.metadata,
     storageId: file.storageId || "primary",
     trashKey: file.trashKey || null,
+    bodyMissing: file.bodyMissing || undefined,
     createdAt: new Date(file.createdAt),
     updatedAt: new Date(file.updatedAt),
     deletedAt: file.deletedAt ? new Date(file.deletedAt) : null,
@@ -318,25 +320,19 @@ export const getParent = async (bucketName: string, id: string) => {
   return parent;
 };
 
-export const searchFiles = async (bucketName: string, query: string) => {
-  const bucket = await bucketRepository.getByName(bucketName);
-  if (!bucket) return [];
-  const files = await fileRepository.listByUser(bucket.userId);
-  const q = query.toLowerCase();
-  return files
-    .filter(
-      (file) =>
-        file.bucketName === bucketName &&
-        !file.deletedAt &&
-        !isHiddenUserPath(bucketName, file.path) &&
-        file.name.toLowerCase().includes(q)
-    )
-    .map((file) => ({
-      id: file.id,
-      name: file.name,
-      path: toDisplayPath(file.bucketName, file.path),
-      type: file.type,
-    }));
+export const searchFiles = async (bucketName: string, query: string, requestedLimit = 50, userId?: string) => {
+  const ownerId = userId ?? (await bucketRepository.getByName(bucketName))?.userId;
+  const q = query.trim().toLowerCase();
+  if (!ownerId || !q) return [];
+  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 50;
+  const matches = [];
+  for (const file of await fileRepository.listByUser(ownerId)) {
+    if (file.bucketName !== bucketName || file.deletedAt || isHiddenUserPath(bucketName, file.path) ||
+        !file.name.toLowerCase().includes(q)) continue;
+    matches.push({ id: file.id, name: file.name, path: toDisplayPath(bucketName, file.path), type: file.type });
+    if (matches.length === limit) break;
+  }
+  return matches;
 };
 
 export const setFavorite = async (userId: string, fileId: string) => {
@@ -621,6 +617,7 @@ async function deleteTrashBlob(file: FileRecord) {
   if (file.type === "folder") return;
   const driver = getDriver();
   if (file.trashKey) {
+    rejectReserved(file.bucketName, file.trashKey);
     await driver.delete(file.trashKey);
     return;
   }
@@ -646,9 +643,9 @@ export const purgeTrashed = async (
   } catch {
     fail(500, "errors.cantDelete");
   }
-  for (const file of victims) {
-    await fileRepository.purge(file);
-    await favoriteRepository.remove(file.userId, file.id);
+  await fileRepository.purgeMany(victims);
+  if (!getBlobBinding()) {
+    for (const file of victims) await favoriteRepository.remove(file.userId, file.id);
   }
   return { success: true, deleted: victims.length };
 };

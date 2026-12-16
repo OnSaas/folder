@@ -54,6 +54,9 @@ export type FileRecord = {
   updatedAt: number;
   deletedAt?: number | null;
   storageId?: string | null;
+  etag?: string;
+  bodyMissing?: boolean;
+  recoveredFromBody?: boolean;
   trashKey?: string | null;
   trashReason?: "retention" | null;
 };

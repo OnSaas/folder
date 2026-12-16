@@ -167,6 +167,24 @@
     "reserved": "系统根目录保留名称 .folder",
     "placeholder": "输入 {type} 名称"
   },
+  "indexSettings": {
+    "title": "文件索引",
+    "count": "记录数",
+    "size": "大小",
+    "updated": "最后更新",
+    "location": "存储位置",
+    "pending": "索引尚未写入",
+    "loading": "正在加载索引状态…",
+    "rebuild": "重建索引",
+    "update": "更新索引",
+    "confirm": "扫描 System R2 并重建索引？仍缺少对象且在上次扫描已标记的记录将被移除，文件内容会保留。",
+    "unavailable": "无法获取索引状态。",
+    "failed": "索引维护未能完成。",
+    "conflict": "扫描期间索引发生变化，请重试。",
+    "queued": "等待扫描 System R2…",
+    "scanning": "已扫描 {count} 个对象（第 {attempt} 次尝试）…",
+    "result": "扫描 {scanned} · 新增 {added} · 移除 {removed} · 更新 {updated} · 保留 {kept} · 缺少对象 {missing} · {seconds} 秒"
+  },
   "settings": {
     "title": "设置",
     "language": "语言",

@@ -58,6 +58,7 @@ async function belongsToScope(scope: Scope, file: FileRecord) {
   if (hasBucket && file.bucketName !== scope.name) return false;
   if (hasUser && file.userId !== scope.userId) return false;
   if (hasBucket || hasUser) return true;
+  if (getBlobBinding()) return (await fileRepository.listByUser(scope.userId)).some(row => row.id === file.id);
   const ids = await getList(keys.userFiles(scope.userId));
   return ids.includes(file.id);
 }
@@ -153,11 +154,14 @@ async function resolveLiveFolder(scope: Scope, folder: FileRecord): Promise<stri
       }
       return { id: node.id, display };
     }
-    if ((await getList(keys.children(scope.name, parentKey))).includes(node.id)) {
+    const hasChild = async (parent: string) => getBlobBinding()
+      ? (await fileRepository.listChildren(scope.name, parent)).some(row => row.id === node.id)
+      : (await getList(keys.children(scope.name, parent))).includes(node.id);
+    if (await hasChild(parentKey)) {
       return { id: node.id, display };
     }
     if (pid && pid !== parentKey && pid !== "root" &&
-        (await getList(keys.children(scope.name, pid))).includes(node.id)) {
+        await hasChild(pid)) {
       return { id: node.id, display };
     }
     return null;

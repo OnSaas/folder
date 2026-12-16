@@ -5,6 +5,8 @@ export type FolderHead = {
   etag?: string;
   httpEtag?: string;
   size?: number;
+  uploaded?: Date;
+  httpMetadata?: { contentType?: string };
 };
 
 export type FolderBody = FolderHead & {
@@ -20,15 +22,17 @@ export type FolderPutResult = {
   uploaded?: Date;
 };
 
+export type FolderPutOptions = {
+  onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
+  httpMetadata?: { contentType?: string };
+};
+
 export type FolderBucket = {
   get(key: string): Promise<FolderBody | null>;
   head(key: string): Promise<FolderHead | null>;
-  put(key: string, value: string | ArrayBuffer | Uint8Array, options?: {
-    onlyIf?: Headers;
-    httpMetadata?: { contentType?: string };
-  }): Promise<FolderPutResult | null>;
+  put(key: string, value: string | ArrayBuffer | Uint8Array, options?: FolderPutOptions): Promise<FolderPutResult | null>;
   delete(key: string | string[]): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
+  list(options?: { prefix?: string; cursor?: string; limit?: number; include?: string[] }): Promise<{
     objects: FolderHead[];
     truncated?: boolean;
     cursor?: string;
@@ -63,8 +67,8 @@ export async function putJson(
   match: "*" | string,
 ): Promise<string | null> {
   const onlyIf = match === "*"
-    ? new Headers({ "If-None-Match": "*" })
-    : new Headers({ "If-Match": match });
+    ? { etagDoesNotMatch: "*" }
+    : { etagMatches: match.replace(/^"|"$/g, "") };
   const result = await bucket.put(key, JSON.stringify(value), {
     onlyIf,
     httpMetadata: { contentType: "application/json" },

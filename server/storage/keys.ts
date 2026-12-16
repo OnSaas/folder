@@ -17,8 +17,6 @@ export const keys = {
   storage: (id: string) => `storage:${id}`,
   storageMount: (mountPath: string) => `idx:storage:mount:${mountPath}`,
   storageList: () => `idx:storage:list`,
-  listCache: (storageId: string, digest: string) =>
-    `cache:list:${storageId}:${digest}`,
   fileEvent: (id: string) => `event:${id}`,
   fileEvents: () => `idx:events:all`,
   fileEventIdem: (key: string) => `idx:events:idem:${key}`,

@@ -1,6 +1,7 @@
 import { fileRepository } from "../../repositories/file";
 import { cloudflareEnv } from "../../sync/runtime";
-import { ensureOwnerAndBucket } from "../../utils/owner";
+import { verifyBucket } from "../../utils/permission";
+import { nativeBodyKey } from "../../utils/index-maintenance";
 import { isHiddenUserPath } from "../../utils/state-folder";
 
 type Listing = {
@@ -13,7 +14,7 @@ type Listing = {
 };
 
 export default defineEventHandler(async (event) => {
-  const { user, bucket } = await ensureOwnerAndBucket();
+  const { user, bucket } = await verifyBucket(event);
   const blob = cloudflareEnv()?.BLOB as Listing | undefined;
   if (!blob?.list || !blob.head) throw createError({ status: 503, message: "对象一致性检查需要 R2 绑定" });
   const query = getQuery(event);
@@ -26,7 +27,7 @@ export default defineEventHandler(async (event) => {
     const page = rows.slice(0, limit);
     const findings = await Promise.all(page.map(async row => {
       if (row.deletedAt && !row.trashKey) return { path: row.path, issue: "trash_key_missing" };
-      const object = await blob.head(row.deletedAt ? row.trashKey! : row.path);
+      const object = await blob.head(nativeBodyKey(row.deletedAt ? row.trashKey! : row.path));
       if (!object) return { path: row.path, issue: row.deletedAt ? "trash_object_missing" : "object_missing" };
       if (object.size !== row.size) return { path: row.path, issue: "size_mismatch", indexed: row.size, actual: object.size };
       return null;
@@ -36,16 +37,12 @@ export default defineEventHandler(async (event) => {
   const phase = query.phase === "trash" ? "trash" : "objects";
   const prefix = phase === "trash" ? `.trash/${bucket.name}/` : `${bucket.name}/`;
   const page = await blob.list({ prefix, cursor: query.cursor ? String(query.cursor) : undefined, limit });
-  const trashKeys = phase === "trash" ? new Set((await fileRepository.listByUser(user.id))
-    .filter(row => row.bucketName === bucket.name && row.deletedAt).map(row => row.trashKey)) : null;
-  const findings = await Promise.all(page.objects.filter(object =>
-    !object.key.startsWith(".folder/") && !isHiddenUserPath(bucket.name, object.key)
-  ).map(async object => {
-    const row = trashKeys ? null : await fileRepository.getByPath(bucket.name, object.key);
-    if (trashKeys ? !trashKeys.has(object.key) : !row || row.deletedAt || row.type === "folder") {
-      return { path: object.key, issue: "unindexed_object" };
-    }
-    return null;
-  }));
-  return { phase, findings: findings.filter(Boolean), nextCursor: page.truncated ? page.cursor : undefined };
+  const indexedKeys = new Set((await fileRepository.listByUser(user.id))
+    .filter(row => row.bucketName === bucket.name && row.type !== "folder" &&
+      (!row.storageId || row.storageId === "primary") && Boolean(row.deletedAt) === (phase === "trash"))
+    .map(row => nativeBodyKey(phase === "trash" ? row.trashKey ?? "" : row.path)));
+  const findings = page.objects
+    .filter(object => !isHiddenUserPath(bucket.name, object.key) && !indexedKeys.has(object.key))
+    .map(object => ({ path: object.key, issue: "unindexed_object" }));
+  return { phase, findings, nextCursor: page.truncated ? page.cursor : undefined };
 });

@@ -1,0 +1,278 @@
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { mapLegacyIndex, isLegacyIndexKey, verifyIndex } from "../../scripts/migrate-kv-index-to-r2.mjs";
+import { fileRepository } from "../repositories/file";
+import { favoriteRepository } from "../repositories/favorite";
+import { setKvOverride } from "../storage/kv";
+import { MemoryKv } from "../storage/memory";
+import { FILE_INDEX_KEY, readFileIndex, type FileIndex } from "../storage/file-index";
+import { MemoryFolderBucket } from "../sync/r2-memory";
+import { putJson, readJson, type FolderPutOptions } from "../sync/r2-bucket";
+import { trashObjectKey } from "../storage/drivers/types";
+import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
+import { fileIndexStatus, reconcileFileIndex } from "./index-maintenance";
+import { createFolder, getUserFiles, purgeTrashed, searchFiles } from "./db";
+import { bucketRepository } from "../repositories/bucket";
+import { keys } from "../storage/keys";
+import { listSyncSourceFolders } from "../sync/source-folders";
+import { clearDriverCache, setDriverOverride } from "../storage/drivers";
+import { MemoryDriver } from "../storage/drivers/memory";
+import { handleDav } from "./webdav";
+import { sha256Hex } from "./password";
+import { userRepository } from "../repositories/user";
+import { listPendingFileEvents } from "./file-events";
+
+const scope = { name: "box", userId: "owner" };
+const globals = globalThis as any;
+let blob: MemoryFolderBucket;
+let kv: MemoryKv;
+let accessed: string[];
+const indexKey = /^(file:|idx:(?:path:|children:|trash:|favorites:)|idx:user:.+:(?:files|root)$)/;
+let savedGlobals: Map<string, unknown>;
+
+class AuditedKv extends MemoryKv {
+  override get<T>(key: string) { accessed.push(key); return super.get<T>(key); }
+  override set(key: string, value: unknown, options?: { ttl: number }) {
+    accessed.push(key);
+    return super.set(key, value, options);
+  }
+  override del(key: string) { accessed.push(key); return super.del(key); }
+}
+
+function file(id: string, path = `box/${id}.txt`, extra: Partial<FileRecord> = {}): FileRecord {
+  return {
+    id, path, schemaVersion: SCHEMA_VERSION, name: path.split("/").at(-1)!, contentType: "text/plain",
+    type: "text", size: 1, count: 0, parentId: "root", bucketName: scope.name, userId: scope.userId,
+    createdAt: 1, updatedAt: 2, ...extra,
+  };
+}
+
+function install(values: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(values)) {
+    if (!savedGlobals.has(key)) savedGlobals.set(key, globals[key]);
+    globals[key] = value;
+  }
+}
+
+beforeEach(() => {
+  savedGlobals = new Map();
+  blob = new MemoryFolderBucket();
+  accessed = [];
+  kv = new AuditedKv();
+  setKvOverride(kv);
+  install({ __env__: { BLOB: blob } });
+});
+
+afterEach(() => {
+  assert.deepEqual(accessed.filter(key => indexKey.test(key)), []);
+  setKvOverride(null);
+  clearDriverCache();
+  for (const [key, value] of savedGlobals) globals[key] = value;
+});
+
+test("R2 CRUD, path/children lookups, favorites, trash, restore and purge are KV-independent", async () => {
+  const parent = await fileRepository.create(file("folder", "box/folder", { type: "folder" }));
+  const record = await fileRepository.create(file("first", "box/folder/first.txt", { parentId: parent.id }));
+  await favoriteRepository.add(scope.userId, record.id);
+  assert.deepEqual(await fileRepository.listRecursiveIds("box", [parent.id]), [parent.id, record.id]);
+  assert.deepEqual(await fileRepository.listChildren("box", parent.id), [record]);
+  const renamed = await fileRepository.update({ ...record, path: "box/renamed.txt", parentId: "root" });
+  assert.equal(await fileRepository.getByPath("box", record.path), null);
+  assert.deepEqual(await fileRepository.getByPath("box", renamed.path), renamed);
+  const next = { ...renamed, deletedAt: Date.now() };
+  assert.deepEqual((await fileRepository.markTrashed([{ before: renamed, next }])).failed, []);
+  assert.equal(await fileRepository.getByPath("box", renamed.path), null);
+  assert.equal((await fileRepository.listTrash(scope.userId))[0]?.id, renamed.id);
+  await fileRepository.update({ ...next, deletedAt: null });
+  assert.equal((await fileRepository.listTrash(scope.userId)).length, 0);
+  assert.ok(await favoriteRepository.has(scope.userId, record.id));
+  await fileRepository.purge(renamed);
+  assert.equal(await fileRepository.get(renamed.id), null);
+  assert.deepEqual(await favoriteRepository.list(scope.userId), []);
+});
+
+test("ETag conflicts reread and preserve unrelated concurrent records and favorites", async () => {
+  await fileRepository.create(file("base"));
+  blob.failNext(() => false);
+  const put = blob.put.bind(blob);
+  let interrupted = false;
+  blob.put = async (key, value, options) => {
+    if (key === FILE_INDEX_KEY && !interrupted) {
+      interrupted = true;
+      const snapshot = await readJson<FileIndex>(blob, key);
+      snapshot!.value.records.push(file("parallel"));
+      snapshot!.value.favorites.owner = ["parallel"];
+      assert.ok(await putJson({ ...blob, put } as typeof blob, key, snapshot!.value, snapshot!.etag));
+    }
+    return put(key, value, options);
+  };
+  await fileRepository.create(file("late"));
+  assert.deepEqual((await fileRepository.listByUser("owner")).map(row => row.id), ["base", "parallel", "late"]);
+  assert.deepEqual(await favoriteRepository.list("owner"), ["parallel"]);
+});
+
+test("cache reuses an R2 fetch, protects returned records and invalidates after local commits and TTL", async () => {
+  const get = blob.get.bind(blob);
+  let reads = 0;
+  blob.get = async key => { if (key === FILE_INDEX_KEY) reads++; return get(key); };
+  await fileRepository.create(file("cache"));
+  reads = 0;
+  const cached = await fileRepository.get("cache");
+  cached!.name = "caller change";
+  assert.equal((await fileRepository.get("cache"))?.name, "cache.txt");
+  await fileRepository.listChildren("box", "root");
+  assert.equal(reads, 1);
+  await fileRepository.create(file("new"));
+  assert.ok(await fileRepository.get("new"));
+  assert.equal(reads, 3);
+
+  const snap = await readJson<FileIndex>(blob, FILE_INDEX_KEY);
+  snap!.value.records.push(file("remote"));
+  await putJson(blob, FILE_INDEX_KEY, snap!.value, snap!.etag);
+  assert.equal(await fileRepository.get("remote"), null);
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 5_001;
+    assert.ok(await fileRepository.get("remote"));
+  } finally {
+    Date.now = now;
+  }
+});
+
+test("search is capped and system state is hidden from list, search, trash, favorites and the sync picker", async () => {
+  await bucketRepository.create({ id: "b", ...scope, size: 0, count: 0, createdAt: 1, updatedAt: 1 });
+  await kv.set(keys.owner(), scope.userId);
+  const rows = Array.from({ length: 110 }, (_, index) => file(`sample-${index}`));
+  rows.unshift(file("hidden", "box/.folder/sample.txt"));
+  rows.unshift(file("deleted-state", ".folder/sample.txt", { deletedAt: 10 }));
+  rows.unshift(file("hidden-folder", "box/.folder", { type: "folder" }));
+  await putJson(blob, FILE_INDEX_KEY,
+    { version: 1, updatedAt: 1, records: rows, favorites: { owner: ["hidden"] } }, "*");
+  assert.equal((await searchFiles("box", " sample ", 999, "owner")).length, 100);
+  assert.equal((await searchFiles("box", "sample", 2, "owner")).length, 2);
+  assert.equal((await searchFiles("box", "sample", 0, "owner")).length, 50);
+  assert.equal((await fileRepository.listChildren("box", "root")).length, 110);
+  assert.deepEqual(await fileRepository.listTrash(scope.userId), []);
+  assert.deepEqual(await fileRepository.getMany(await favoriteRepository.list(scope.userId)), []);
+  assert.deepEqual((await listSyncSourceFolders("primary", "")).folders, []);
+});
+
+test("rebuild pages bodies and keeps surviving metadata, folders, favorite IDs and trash state", async () => {
+  const stamp = Date.UTC(2026, 0, 1);
+  const trashKey = trashObjectKey("box/trash.txt", stamp);
+  await fileRepository.create(file("trash", "box/trash.txt", { deletedAt: stamp, trashKey, trashReason: "retention" }));
+  await fileRepository.create(file("keep", "box/keep.txt", { dimensions: "12x10", metadata: { note: "keep me" } }));
+  await fileRepository.create(file("empty", "box/empty", { type: "folder" }));
+  await favoriteRepository.add("owner", "keep");
+  await blob.put("box/keep.txt", "1234");
+  await blob.put("box/new/sub/é.txt", "é");
+  await blob.put("box/.folder/secret", "never");
+  await blob.put(".folder/sync/untouched.json", "{}");
+  await blob.put(trashKey, "old");
+  const list = blob.list.bind(blob);
+  blob.list = options => list({ ...options, limit: 1 });
+  const scans: number[] = [];
+  const result = await reconcileFileIndex(blob, scope, "rebuild", count => scans.push(count));
+  assert.equal(result.scanned, 3);
+  assert.equal(result.added, 3);
+  assert.equal(result.updated, 2);
+  assert.ok(scans.length >= 5);
+  const keep = await fileRepository.get("keep");
+  assert.equal(keep?.size, 4);
+  assert.equal(keep?.createdAt, 1);
+  assert.equal(keep?.updatedAt, 2);
+  assert.equal(keep?.dimensions, "12x10");
+  assert.deepEqual(keep?.metadata, { note: "keep me" });
+  const rebuilt = await fileRepository.getByPath("box", "box/new/sub/é.txt");
+  assert.equal(rebuilt?.size, 2);
+  assert.equal((await fileRepository.get(rebuilt!.parentId))?.path, "box/new/sub");
+  assert.ok(await fileRepository.get("empty"));
+  assert.equal((await fileRepository.listTrash("owner"))[0]?.trashReason, "retention");
+  assert.ok(await favoriteRepository.has("owner", "keep"));
+  assert.equal(await (await blob.get(".folder/sync/untouched.json"))?.text?.(), "{}");
+  const status = await fileIndexStatus(blob);
+  assert.equal(status.count, 6);
+  assert.equal(status.bytes, (await blob.head(FILE_INDEX_KEY))?.size);
+  assert.ok(status.updatedAt);
+});
+
+test("incremental update adds, repairs drift and flags vanished bodies, then rebuild can remove them", async () => {
+  await fileRepository.create(file("vanished"));
+  await favoriteRepository.add("owner", "vanished");
+  await fileRepository.create(file("drift"));
+  await blob.put("box/drift.txt", "123456");
+  await blob.put("box/new.txt", "new");
+  const updated = await reconcileFileIndex(blob, scope, "update");
+  assert.deepEqual([updated.added, updated.updated, updated.removed, updated.missing], [1, 2, 0, 1]);
+  assert.equal((await fileRepository.get("vanished"))?.bodyMissing, true);
+  const drift = await fileRepository.get("drift");
+  assert.equal(drift?.size, 6);
+  assert.equal(drift?.etag, (await blob.head("box/drift.txt"))?.httpEtag);
+  const rebuilt = await reconcileFileIndex(blob, scope, "rebuild");
+  assert.equal(rebuilt.removed, 1);
+  assert.equal(await fileRepository.get("vanished"), null);
+  assert.deepEqual(await favoriteRepository.list("owner"), []);
+  assert.ok(await blob.head("box/drift.txt"));
+});
+
+for (const mode of ["rebuild", "update"] as const) {
+  test(`${mode} retries after a concurrent upload and does not replace its index-only metadata`, async () => {
+    await fileRepository.create(file("base"));
+    await blob.put("box/base.txt", "base");
+    const put = blob.put.bind(blob);
+    let raced = false;
+    blob.put = async (key, value, options?: FolderPutOptions) => {
+      if (key === FILE_INDEX_KEY && options?.onlyIf && !raced) {
+        raced = true;
+        await blob.put("box/upload.txt", "uploaded");
+        await fileRepository.create(file("upload", "box/upload.txt", { size: 8, dimensions: "10x20" }));
+        await favoriteRepository.add("owner", "upload");
+      }
+      return put(key, value, options);
+    };
+    const attempts: number[] = [];
+    await reconcileFileIndex(blob, scope, mode, (_count, attempt) => attempts.push(attempt));
+    assert.ok(attempts.includes(2));
+    assert.equal((await fileRepository.getByPath("box", "box/upload.txt"))?.id, "upload");
+    assert.equal((await fileRepository.get("upload"))?.dimensions, "10x20");
+    assert.deepEqual(await favoriteRepository.list("owner"), ["upload"]);
+    assert.equal((await readFileIndex(blob)).document?.records.filter(row => row.path === "box/upload.txt").length, 1);
+  });
+}
+
+test("a body-first writer can commit after maintenance recovered the same path", async () => {
+  await blob.put("box/new.txt", "new");
+  await reconcileFileIndex(blob, scope, "update");
+  const inferred = await fileRepository.getByPath("box", "box/new.txt");
+  await favoriteRepository.add("owner", inferred!.id);
+  await fileRepository.create(file("upload", "box/new.txt", { dimensions: "1x2" }));
+  assert.equal(await fileRepository.get(inferred!.id), null);
+  assert.equal((await fileRepository.getByPath("box", "box/new.txt"))?.id, "upload");
+  assert.deepEqual(await favoriteRepository.list("owner"), ["upload"]);
+});
+
+test("migration selects legacy index keys and verifies record counts and samples", () => {
+  const live = file("live", "box/live.txt", { dimensions: "1x2" });
+  const trash = file("trash", "box/trash.txt", { deletedAt: 10, trashKey: "trash/old" });
+  const entries = [
+    ["file:live", { ...live, visibility: "private" }],
+    ["file:trash", trash],
+    ["idx:user:owner:files", ["live", "trash"]],
+    ["idx:user:owner:root", ["live"]],
+    ["idx:path:box:box/live.txt", "live"],
+    ["idx:children:box:root", ["live"]],
+    ["idx:trash:owner", ["trash"]],
+    ["idx:favorites:owner", ["live"]],
+  ];
+  assert.ok(entries.every(([key]) => isLegacyIndexKey(key)));
+  assert.equal(isLegacyIndexKey("idx:user:owner:bucket"), false);
+  assert.equal(isLegacyIndexKey("settings:sync-defaults"), false);
+  const { index, skipped } = mapLegacyIndex(entries, 50);
+  assert.deepEqual(skipped, []);
+  assert.equal(index.records.length, 2);
+  assert.deepEqual(index.records.find(row => row.id === "live"), live);
+  assert.deepEqual(index.records.find(row => row.id === "trash"), trash);
+  assert.deepEqual(index.favorites.owner, ["live"]);
+  assert.deepEqual(verifyIndex(index, structuredClone(index)), { verifiedRecords: 2, verifiedSampleIds: ["trash", "live"] });
+  assert.throws(() => verifyIndex(index, { ...index, records: [live] }), /count/);
+});

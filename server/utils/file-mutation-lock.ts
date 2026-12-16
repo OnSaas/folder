@@ -1,4 +1,4 @@
-// The primary namespace shares read-modify-write KV indexes across folders.
+// Serialize local body and index changes within the primary namespace.
 const pending = new Map<string, Promise<void>>();
 
 export async function withFileMutationLock<T>(bucket: string, operation: () => Promise<T>): Promise<T> {

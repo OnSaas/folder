@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { FileRecord } from "../storage/types";
 import { getBlobBinding } from "../sync/runtime";
-import { getJson, getList } from "../storage/kv";
-import { keys } from "../storage/keys";
+import { readFileIndex } from "../storage/file-index";
+import type { FolderBucket } from "../sync/r2-bucket";
 import { recordFileEvent } from "./file-events";
 import { delayOutbox, deleteOutbox, insertOutbox, listDueOutbox, markOutboxCommitted } from "../sync/r2-journal";
 
@@ -51,20 +51,10 @@ export async function stageFileMutation(record: FileRecord, before?: FileRecord 
   };
 }
 
-async function mutationVisible({ record, oldPath }: Entry) {
-  const stored = await getJson<FileRecord>(keys.file(record.id));
-  if (!stored || stored.path !== record.path || stored.updatedAt !== record.updatedAt ||
-      stored.deletedAt !== record.deletedAt) return false;
-  const [pathId, children] = await Promise.all([
-    getJson<string>(keys.path(record.bucketName, record.path)),
-    getList(keys.children(record.bucketName, record.parentId)),
-  ]);
-  if (oldPath && await getJson<string>(keys.path(record.bucketName, oldPath)) === record.id) return false;
-  if (record.deletedAt) {
-    return pathId !== record.id && !children.includes(record.id) &&
-      (await getList(keys.trash(record.userId))).includes(record.id);
-  }
-  return pathId === record.id && children.includes(record.id);
+async function mutationVisible(bucket: FolderBucket, { record }: Entry) {
+  const stored = (await readFileIndex(bucket, true)).byId.get(record.id);
+  return stored?.path === record.path && stored.updatedAt === record.updatedAt &&
+    stored.deletedAt === record.deletedAt;
 }
 
 export async function recoverFileEventOutbox() {
@@ -74,7 +64,7 @@ export async function recoverFileEventOutbox() {
   for (const row of rows) {
     const entry = JSON.parse(row.payload) as Entry;
     try {
-      if (row.committed || await mutationVisible(entry)) {
+      if (row.committed || await mutationVisible(bucket, entry)) {
         await recordFileEvent(entry.event);
         await deleteOutbox(bucket, row.id);
         continue;
