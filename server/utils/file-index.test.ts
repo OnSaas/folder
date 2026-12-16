@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { mapLegacyIndex, isLegacyIndexKey, verifyIndex } from "../../scripts/migrate-kv-index-to-r2.mjs";
+import { readFileSync } from "node:fs";
+import {
+  DEFAULT_KV_TITLE, DEFAULT_R2_BUCKET, isLegacyIndexKey, mapLegacyIndex, migrationConfig, selectNamespace, verifyIndex,
+} from "../../scripts/migrate-kv-index-to-r2.mjs";
 import { fileRepository } from "../repositories/file";
 import { favoriteRepository } from "../repositories/favorite";
 import { setKvOverride } from "../storage/kv";
@@ -11,16 +14,11 @@ import { putJson, readJson, type FolderPutOptions } from "../sync/r2-bucket";
 import { trashObjectKey } from "../storage/drivers/types";
 import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
 import { fileIndexStatus, reconcileFileIndex } from "./index-maintenance";
-import { createFolder, getUserFiles, purgeTrashed, searchFiles } from "./db";
+import { searchFiles } from "./db";
 import { bucketRepository } from "../repositories/bucket";
 import { keys } from "../storage/keys";
 import { listSyncSourceFolders } from "../sync/source-folders";
-import { clearDriverCache, setDriverOverride } from "../storage/drivers";
-import { MemoryDriver } from "../storage/drivers/memory";
-import { handleDav } from "./webdav";
-import { sha256Hex } from "./password";
-import { userRepository } from "../repositories/user";
-import { listPendingFileEvents } from "./file-events";
+import { clearDriverCache } from "../storage/drivers";
 
 const scope = { name: "box", userId: "owner" };
 const globals = globalThis as any;
@@ -272,7 +270,47 @@ test("migration selects legacy index keys and verifies record counts and samples
   assert.equal(index.records.length, 2);
   assert.deepEqual(index.records.find(row => row.id === "live"), live);
   assert.deepEqual(index.records.find(row => row.id === "trash"), trash);
-  assert.deepEqual(index.favorites.owner, ["live"]);
+  assert.deepEqual((index.favorites as { owner?: string[] }).owner, ["live"]);
   assert.deepEqual(verifyIndex(index, structuredClone(index)), { verifiedRecords: 2, verifiedSampleIds: ["trash", "live"] });
   assert.throws(() => verifyIndex(index, { ...index, records: [live] }), /count/);
+});
+
+test("migration config defaults to the folder-kv title and the folder R2 bucket", () => {
+  const config = migrationConfig({
+    CF_ACCOUNT_ID: "acct",
+    CF_API_TOKEN: "token",
+  } as NodeJS.ProcessEnv);
+  assert.equal(config.accountId, "acct");
+  assert.equal(config.token, "token");
+  assert.equal(config.namespaceId, "");
+  assert.equal(config.namespaceTitle, DEFAULT_KV_TITLE);
+  assert.equal(config.bucket, DEFAULT_R2_BUCKET);
+  assert.equal(config.bucketFrom, "default");
+  const choice = { id: config.namespaceId, title: config.namespaceTitle };
+  assert.deepEqual(selectNamespace([{ id: "ns", title: "folder-kv" }], choice), {
+    id: "ns", title: "folder-kv", source: "title",
+  });
+  assert.equal(selectNamespace([], { id: "explicit", title: "folder-kv" }).source, "id");
+  assert.throws(() => selectNamespace([], { id: "", title: "folder-kv" }), /folder-kv/);
+  assert.throws(() => selectNamespace(
+    [{ id: "a", title: "folder-kv" }, { id: "b", title: "folder-kv" }],
+    choice,
+  ), /Multiple/);
+  const named = migrationConfig({
+    CLOUDFLARE_ACCOUNT_ID: "acct",
+    CLOUDFLARE_API_TOKEN: "token",
+    CLOUDFLARE_KV_NAMESPACE_ID: "explicit",
+    CLOUDFLARE_R2_BUCKET_NAME: "prod-bucket",
+  } as NodeJS.ProcessEnv);
+  assert.equal(named.namespaceId, "explicit");
+  assert.equal(named.bucket, "prod-bucket");
+  assert.equal(named.bucketFrom, "CLOUDFLARE_R2_BUCKET_NAME");
+});
+
+test("migration KV reader only issues GET requests", () => {
+  const source = readFileSync(new URL("../../scripts/migrate-kv-index-to-r2.mjs", import.meta.url), "utf8");
+  const reader = source.slice(source.indexOf("async function readKvIndex"), source.indexOf("function r2ApiUrl"));
+  assert.match(reader, /method: "GET"/);
+  assert.doesNotMatch(reader, /method:\s*"(PUT|POST|DELETE|PATCH)"/);
+  assert.doesNotMatch(source, /storage\/kv\/namespaces\/\$\{[^}]+\}\/(bulk|values\/[^`]*",\s*\{[^}]*method:\s*"PUT")/);
 });

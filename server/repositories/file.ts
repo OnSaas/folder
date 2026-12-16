@@ -57,7 +57,7 @@ export const fileRepository = {
     if (!bucket) return legacyFileRepository.markTrashed(entries);
     if (!entries.length) return { committed: [], failed: [] };
     const failed: { file: FileRecord; error: unknown }[] = [];
-    const staged = [];
+    const staged: { before: FileRecord; next: FileRecord; publish?: () => Promise<void> }[] = [];
     for (const entry of entries) {
       try {
         staged.push({ ...entry, publish: await stageFileMutation(entry.next, entry.before) });
@@ -132,9 +132,8 @@ export const fileRepository = {
     await changeFileIndex(bucket, index => {
       index.records = index.records.filter(file => !ids.has(file.id));
       for (const user of new Set(victims.map(file => file.userId))) {
-        if (Object.hasOwn(index.favorites, user)) {
-          index.favorites[user] = index.favorites[user].filter(id => !ids.has(id));
-        }
+        const favorites = index.favorites[user];
+        if (favorites) index.favorites[user] = favorites.filter(id => !ids.has(id));
       }
     });
   },

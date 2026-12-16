@@ -159,7 +159,7 @@ export async function reconcileFileIndex(
       const trashPrefix = `.trash/${scope.name}/`;
       const trashed = key.startsWith(trashPrefix);
       const [stamp, ...rest] = trashed ? key.slice(trashPrefix.length).split("/") : [];
-      const deletedAt = trashed ? Date.parse(stamp) : null;
+      const deletedAt = trashed ? Date.parse(stamp ?? "") : null;
       const path = trashed ? rest.join("/") : key;
       if (!path.startsWith(`${scope.name}/`) || isStateEntry(path, scope.name) ||
           (trashed && (!deletedAt || new Date(deletedAt).toISOString() !== stamp))) continue;
@@ -168,11 +168,11 @@ export async function reconcileFileIndex(
       const parent = path.slice(0, path.lastIndexOf("/"));
       const parentId = trashed ? folders.get(parent)?.id ?? "root" : folderFor(parent, at);
       if (!parentId) continue;
-      const contentType = body.httpMetadata?.contentType || getContentType(path);
+      const contentType = body.httpMetadata?.contentType || getContentType(path) || "application/octet-stream";
       records.push({
-        schemaVersion: SCHEMA_VERSION, id: ulid(), name: path.split("/").at(-1)!,
+        schemaVersion: SCHEMA_VERSION, id: ulid(), name: path.split("/").at(-1) || path,
         path: indexPath(path), size: body.size ?? 0, etag: quotedEtag(body) || undefined,
-        type: getFileType(contentType), contentType, count: 0, parentId, bucketName: scope.name, recoveredFromBody: true,
+        type: getFileType(contentType) || "other", contentType, count: 0, parentId, bucketName: scope.name, recoveredFromBody: true,
         userId: scope.userId, createdAt: at, updatedAt: at, deletedAt, trashKey: trashed ? indexPath(key) : null,
       });
       if (!trashed) liveFiles.add(path);

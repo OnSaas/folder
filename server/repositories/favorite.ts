@@ -8,7 +8,8 @@ export const favoriteRepository = {
     const bucket = getBlobBinding();
     if (!bucket) return getList(keys.favorites(userId));
     const favorites = (await readFileIndex(bucket)).document?.favorites ?? {};
-    return Object.hasOwn(favorites, userId) ? [...favorites[userId]] : [];
+    const ids = favorites[userId];
+    return ids ? [...ids] : [];
   },
 
   async has(userId: string, fileId: string): Promise<boolean> {
@@ -19,7 +20,7 @@ export const favoriteRepository = {
     const bucket = getBlobBinding();
     if (!bucket) return addToList(keys.favorites(userId), fileId);
     await changeFileIndex(bucket, index => {
-      const ids = Object.hasOwn(index.favorites, userId) ? index.favorites[userId] : [];
+      const ids = index.favorites[userId] ?? [];
       index.favorites = { ...index.favorites, [userId]: [...new Set([...ids, fileId])] };
     });
   },
@@ -28,9 +29,8 @@ export const favoriteRepository = {
     const bucket = getBlobBinding();
     if (!bucket) return removeFromList(keys.favorites(userId), fileId);
     await changeFileIndex(bucket, index => {
-      if (Object.hasOwn(index.favorites, userId)) {
-        index.favorites[userId] = index.favorites[userId].filter(id => id !== fileId);
-      }
+      const ids = index.favorites[userId];
+      if (ids) index.favorites[userId] = ids.filter(id => id !== fileId);
     });
   },
 };
