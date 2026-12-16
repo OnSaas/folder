@@ -123,7 +123,7 @@ async function resolveLiveFolder(scope: Scope, folder: FileRecord): Promise<stri
     const pid = rawPid == null ? "" : String(rawPid);
     const cleanPid = cleanPath(pid);
     const rootParent = pid === "root" || cleanPid === "root" ||
-      ((!pid || cleanPid === scope.name) && !display.includes("/"));
+      ((!cleanPid || cleanPid === scope.name) && !display.includes("/"));
     let parentKey: string;
     if (rootParent) {
       parentKey = "root";
@@ -236,7 +236,7 @@ function summarize(file: FileRecord): RetentionItem {
 
 async function plan(scope: Scope, folder: FileRecord, display: string, keep: number) {
   const files = (await fileRepository.listChildren(scope.name, folder.id)).filter(file => {
-    if (file.deletedAt || file.type === "folder" || typeof file.path !== "string" || !file.path) return false;
+    if (file.deletedAt || isFolderRecord(file) || typeof file.path !== "string" || !file.path) return false;
     if (file.parentId && file.parentId !== folder.id) return false;
     if (file.bucketName && file.bucketName !== scope.name) return false;
     if (file.userId && file.userId !== scope.userId) return false;
@@ -284,7 +284,7 @@ async function runRetention(scope: Scope, target: RuleTarget, source: string): P
       const owners = await livePathOwners(scope, file.path);
       if (owners.some(owner => owner.id !== file.id)) return false;
       const current = owners.find(owner => owner.id === file.id) ?? await fileRepository.get(file.id);
-      if (!current || current.id !== file.id || current.deletedAt || !isPrimaryRecord(current) ||
+      if (!current || current.id !== file.id || current.deletedAt || isFolderRecord(current) || !isPrimaryRecord(current) ||
           current.updatedAt !== file.updatedAt || current.path !== file.path) return false;
       if (current.parentId && current.parentId !== folder.id) return false;
       return Boolean(await resolveLiveFolder(scope, folder)) && Boolean(await getDriver().head(file.path));

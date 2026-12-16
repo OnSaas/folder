@@ -273,6 +273,51 @@ describe("folder retention", () => {
     assert.deepEqual(await trashNames(), []);
   });
 
+  it("uses the stored Anywhere- ID when a legacy folder names the root with a slash", async () => {
+    const folderId = "legacy-anywhere";
+    const path = "Anywhere-";
+    target = { folderId, path };
+    const legacyFolder = { id: folderId, name: path, path: `/${path}`, contentType: "folder", parentId: "/" };
+    await kv.set(keys.file(folderId), legacyFolder);
+    await kv.set(keys.userFiles(scope.userId), [folderId]);
+    await kv.set(keys.children(scope.name, "root"), [folderId]);
+    await kv.set("settings:retention-rules", {
+      [JSON.stringify([scope.userId, scope.name])]: [{ folderId, keep: 1, enabled: true }],
+    });
+    const nestedPath = "files/Anywhere-/Backup";
+    await kv.set(keys.file("backup"), {
+      id: "backup", name: "Backup", path: nestedPath, contentType: "folder",
+      parentId: folderId, bucketName: scope.name, userId: scope.userId, updatedAt: 1,
+    });
+    await kv.set(keys.children(scope.name, folderId), ["backup"]);
+    await file("old.txt", 2, folderId, "files/Anywhere-");
+    const latest = await file("new.txt", 3, folderId, "files/Anywhere-");
+    const nested = await file("nested.txt", 1, "backup", nestedPath);
+
+    kv.writes = [];
+    assert.deepEqual(await listRetentionRules(scope), [{ folderId, path, keep: 1, enabled: true, available: true }]);
+    assert.deepEqual((await previewRetention(scope, target)).items.map(item => item.id), ["old.txt"]);
+    assert.deepEqual(kv.writes, []);
+    assert.deepEqual((await executeRetention(scope, target)).items.map(item => item.id), ["old.txt"]);
+    await restoreFiles(scope.name, ["old.txt"]);
+    assert.ok(await driver.head("files/Anywhere-/old.txt"));
+    assert.ok(await driver.head(latest.path));
+    assert.ok(await driver.head(nested.path));
+    assert.equal((await fileRepository.get("backup"))?.deletedAt, undefined);
+
+    for (const fields of [{ deletedAt: 100 }, { storageId: "mount" }, { userId: "other-owner" }]) {
+      await kv.set(keys.file(folderId), { ...legacyFolder, ...fields });
+      assert.equal((await listRetentionRules(scope))[0].available, false);
+      await assert.rejects(executeRetention(scope, target), { key: "unavailable" });
+    }
+
+    await kv.del(keys.file(folderId));
+    const replacement = await ensurePath(scope.name, "files/Anywhere-", scope.userId);
+    assert.notEqual(replacement.id, folderId);
+    assert.equal((await listRetentionRules(scope))[0].available, false);
+    await assert.rejects(executeRetention(scope, target), { key: "unavailable" });
+  });
+
   it("uses a same-path legacy folder even when a duplicate sibling owns the path index", async () => {
     const folder = await ensurePath(scope.name, "files/FlClash", scope.userId);
     target = { folderId: folder.id, path: "FlClash" };
