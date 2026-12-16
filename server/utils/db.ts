@@ -9,8 +9,7 @@ import { tError } from "./i18n";
 import { trashObjectKey } from "../storage/drivers";
 import { toDisplayPath } from "./namespace";
 import { planRestore } from "./restore-plan";
-
-const perPage = 12;
+import { paginateList } from "./pagination";
 
 function fail(status: number, key: string): never {
   throw createError({ status, message: tError(useEvent(), key) });
@@ -86,10 +85,7 @@ function paginate<T>(list: T[], queryString: QueryString) {
   if (page <= 0) {
     fail(404, "errors.invalidRequest");
   }
-  const start = (page - 1) * perPage;
-  const data = list.slice(start, start + perPage);
-  const nextPage = data.length === perPage ? page + 1 : null;
-  return { data, nextPage };
+  return paginateList(list, page);
 }
 
 export async function createUser(data: CreateUserType) {
