@@ -2,12 +2,21 @@ export const SCHEMA_VERSION = 1 as const;
 
 export type LocaleCode = "en" | "zh-CN";
 
+export type DavCredential = {
+  id: string;
+  note: string;
+  createdAt: number;
+  enabled: boolean;
+  hash: string;
+};
+
 export type UserRecord = {
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
   name: string;
   locale?: LocaleCode | null;
   davUsername?: string | null;
+  davCredentials?: DavCredential[];
   davPassword?: string | null;
   davPasswordHash?: string | null;
   createdAt: number;

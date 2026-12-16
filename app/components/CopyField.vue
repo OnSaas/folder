@@ -5,6 +5,7 @@ const props = defineProps<{
   label: string;
   value: string;
   hint?: string;
+  wrap?: boolean;
 }>();
 
 const { t } = useI18n();
@@ -52,7 +53,7 @@ onBeforeUnmount(() => {
     <div
       class="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-default bg-muted px-3"
     >
-      <span class="font-mono text-sm truncate select-all min-w-0 flex-1">{{ value }}</span>
+      <span class="font-mono text-sm select-all min-w-0 flex-1" :class="wrap ? 'break-all py-2' : 'truncate'">{{ value }}</span>
       <UButton
         :icon="copied ? 'lucide:check' : 'lucide:copy'"
         color="neutral"

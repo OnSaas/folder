@@ -143,7 +143,7 @@ After V2: no D1 binding, no Drizzle.
 
 ## WebDAV
 
-Mount: `/dav` and `/webdav` (same protocol, Basic auth). Username = custom DAV username, else email. Password is plaintext `user.davPassword` (legacy SHA-256 `user.davPasswordHash`), set in Settings.
+Mount: `/dav` and `/webdav` (same protocol, Basic auth). The DAV username defaults to the system user ID. Legacy DAV usernames remain valid. Settings manages a list of credentials stored as hashes, and either mount accepts any enabled password. The previous password migrates to the Default entry and legacy password fields are removed from the user record.
 
 OPTIONS unauthenticated (`DAV: 1, 2`). PROPFIND 207, GET/HEAD, PUT, MKCOL, DELETE, COPY/MOVE, LOCK/UNLOCK (dummy), PROPPATCH 207. Bytes stay on R2; metadata via FileRepository.
 

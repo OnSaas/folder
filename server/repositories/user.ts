@@ -1,7 +1,41 @@
 import { hashPassword } from "../utils/password";
-import { SCHEMA_VERSION, type UserRecord, type LocaleCode } from "../storage/types";
+import { SCHEMA_VERSION, type DavCredential, type UserRecord, type LocaleCode } from "../storage/types";
 import { keys } from "../storage/keys";
 import { delKey, getJson, setJson } from "../storage/kv";
+
+// Keep read-modify-write operations for the same user ordered within an isolate.
+const pendingUpdates = new Map<string, Promise<unknown>>();
+
+async function withUserUpdate<T>(id: string, update: () => Promise<T>): Promise<T> {
+  const operation = (pendingUpdates.get(id) ?? Promise.resolve()).catch(() => {}).then(update);
+  pendingUpdates.set(id, operation);
+  try {
+    return await operation;
+  } finally {
+    if (pendingUpdates.get(id) === operation) pendingUpdates.delete(id);
+  }
+}
+
+function hasLegacyDavFields(user: UserRecord) {
+  return "davPassword" in user || "davPasswordHash" in user;
+}
+
+async function normalizeDav(user: UserRecord): Promise<UserRecord> {
+  if (!hasLegacyDavFields(user)) return user;
+  const { davPassword, davPasswordHash, ...record } = user;
+  if (record.davCredentials) return record;
+  const hash = davPassword ? await hashPassword(davPassword) : davPasswordHash;
+  return {
+    ...record,
+    davCredentials: hash ? [{
+      id: "default",
+      note: "",
+      createdAt: user.updatedAt,
+      enabled: true,
+      hash,
+    }] : [],
+  };
+}
 
 export const userRepository = {
   async get(id: string): Promise<UserRecord | null> {
@@ -9,13 +43,15 @@ export const userRepository = {
   },
 
   async getByDavUsername(username: string): Promise<UserRecord | null> {
+    const direct = await userRepository.get(username);
+    if (direct) return direct;
     const id = await getJson<string>(keys.davUser(username));
-    if (!id) return null;
-    return userRepository.get(id);
+    const indexed = id ? await userRepository.get(id) : null;
+    return indexed?.davUsername?.toLowerCase() === username.toLowerCase() ? indexed : null;
   },
 
   async create(
-    data: Omit<UserRecord, "schemaVersion" | "updatedAt"> & { updatedAt?: number }
+    data: Omit<UserRecord, "schemaVersion" | "updatedAt" | "davPassword" | "davPasswordHash"> & { updatedAt?: number }
   ): Promise<UserRecord> {
     const now = Date.now();
     const record: UserRecord = {
@@ -24,8 +60,7 @@ export const userRepository = {
       name: data.name,
       locale: data.locale ?? null,
       davUsername: data.davUsername ?? null,
-      davPassword: data.davPassword ?? null,
-      davPasswordHash: data.davPasswordHash ?? null,
+      ...(data.davCredentials && { davCredentials: data.davCredentials }),
       createdAt: data.createdAt,
       updatedAt: data.updatedAt ?? now,
     };
@@ -43,31 +78,42 @@ export const userRepository = {
     if (before?.davUsername && before.davUsername !== next.davUsername) {
       await delKey(keys.davUser(before.davUsername));
     }
-    if (next.davUsername) {
+    if (next.davUsername && next.davUsername !== before?.davUsername) {
       await setJson(keys.davUser(next.davUsername), next.id);
     }
     return next;
   },
 
   async setLocale(id: string, locale: LocaleCode): Promise<UserRecord | null> {
-    const user = await userRepository.get(id);
-    if (!user) return null;
-    return userRepository.update({ ...user, locale }, user);
+    return withUserUpdate(id, async () => {
+      const user = await userRepository.get(id);
+      if (!user || user.locale === locale) return user;
+      return userRepository.update(await normalizeDav({ ...user, locale }), user);
+    });
   },
 
-  async setDavCredentials(
+  async migrateDav(user: UserRecord): Promise<UserRecord | null> {
+    if (!hasLegacyDavFields(user)) return user;
+    return withUserUpdate(user.id, async () => {
+      const current = await userRepository.get(user.id);
+      if (!current || !hasLegacyDavFields(current)) return current;
+      return userRepository.update(await normalizeDav(current), current);
+    });
+  },
+
+  async changeDavCredentials(
     id: string,
-    username: string,
-    password?: string | null
+    change: (credentials: DavCredential[]) => DavCredential[]
   ): Promise<UserRecord | null> {
-    const user = await userRepository.get(id);
-    if (!user) return null;
-    const next: UserRecord = { ...user, davUsername: username };
-    if (password) {
-      next.davPasswordHash = await hashPassword(password);
-      next.davPassword = null;
-    }
-    return userRepository.update(next, user);
+    return withUserUpdate(id, async () => {
+      const user = await userRepository.get(id);
+      if (!user) return null;
+      const normalized = await normalizeDav(user);
+      const credentials = normalized.davCredentials ?? [];
+      const next = change(credentials);
+      if (next === credentials && normalized === user) return user;
+      return userRepository.update({ ...normalized, davCredentials: next }, user);
+    });
   },
 
   async delete(id: string): Promise<void> {

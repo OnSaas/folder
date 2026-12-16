@@ -1,3 +1,4 @@
+import { sha256Hex, timingSafeEqual } from "./password";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -5,8 +6,6 @@ import {
   hrefFor,
   parseBasicAuth,
   propfindXml,
-  sha256Hex,
-  timingSafeEqual,
   xmlEscape,
 } from "../utils/webdav";
 
