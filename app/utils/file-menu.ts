@@ -76,17 +76,21 @@ export function fileMenuGroups(
         target: "_blank",
         disabled: folder,
       },
-      {
-        label: t("file.openWith"),
-        icon: "lucide:external-link",
-        children: [
-          {
-            label: t("file.editor"),
-            icon: "i-lucide-monitor",
-            disabled: true,
-          },
-        ],
-      },
+      ...(folder
+        ? []
+        : [
+            {
+              label: t("file.openWith"),
+              icon: "lucide:external-link",
+              children: [
+                {
+                  label: t("file.editor"),
+                  icon: "i-lucide-monitor",
+                  disabled: true,
+                },
+              ],
+            },
+          ]),
       {
         label: file.isFavorite ? t("file.removeFavorite") : t("file.addFavorite"),
         icon: "lucide:star",

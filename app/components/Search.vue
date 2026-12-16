@@ -65,7 +65,7 @@ const groups = computed(() => [
       :aria-label="$t('header.search')"
     >
       <template #trailing>
-        <UKbd class="ml-auto hidden sm:inline-flex">⌘K</UKbd>
+        <UKbd class="ml-auto hidden sm:inline-flex">Ctrl K</UKbd>
       </template>
     </UButton>
     <template #content>
