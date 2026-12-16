@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MAX_RETENTION_COUNT, validRetentionCount, type RetentionResult } from "~~/shared/utils/retention";
+import { MAX_RETENTION_COUNT, validRetentionCount, type RetentionResult, type RetentionRule } from "~~/shared/utils/retention";
 
 const props = defineProps<{ folder: { folderId: string; path: string } }>();
 const { t } = useI18n();
@@ -13,6 +13,11 @@ const note = ref("");
 const result = ref<RetentionResult>();
 const executed = ref(false);
 const rule = computed(() => rules.value.find(entry => entry.folderId === props.folder.folderId));
+function unavailableMessage(entry: RetentionRule) {
+  if (entry.unavailableReason === "trashed") return t("retention.folderInTrash");
+  if (entry.unavailableReason === "missing") return t("retention.folderMissing");
+  return t("retention.unavailable");
+}
 const dirty = computed(() => !rule.value || keep.value !== rule.value.keep || enabled.value !== rule.value.enabled);
 const valid = computed(() => validRetentionCount(keep.value));
 
@@ -59,23 +64,33 @@ async function act(action: "save" | "preview" | "run" | "remove") {
 </script>
 
 <template>
-  <UModal :open="true" :title="t('retention.title')" :description="t('retention.scope')"
+  <UModal :open="true" :title="t('retention.title')"
     :ui="{ content: 'w-[calc(100%-2rem)] sm:max-w-lg', body: 'min-w-0', footer: 'flex-wrap' }"
     @update:open="!$event && (target = null)">
     <template #body>
       <div class="min-w-0 space-y-4">
-        <p class="rounded-md bg-elevated px-3 py-2 text-sm font-medium break-all">/{{ folder.path }}</p>
-        <p class="text-sm text-muted">{{ t('retention.order') }}</p>
+        <p class="flex min-w-0 items-center gap-2 text-sm font-medium">
+          <Icon name="lucide:folder" class="size-4 shrink-0 text-(--folder-accent)" />
+          <span class="min-w-0 break-all">/{{ folder.path }}</span>
+        </p>
         <template v-if="!loading">
           <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
             <UFormField :label="t('retention.keep')" :error="valid ? undefined : t('retention.invalidCount')">
+              <template #hint>
+                <InfoHint :label="t('retention.keep')">
+                  <p>{{ t("retention.scope") }}</p>
+                  <p>{{ t("retention.order") }}</p>
+                  <p>{{ t("retention.triggers") }}</p>
+                </InfoHint>
+              </template>
               <UInput v-model.number="keep" type="number" min="1" :max="MAX_RETENTION_COUNT" step="1" class="w-28" />
             </UFormField>
-            <USwitch v-model="enabled" :label="t('retention.enabled')" class="py-2" />
+            <div class="flex h-9 items-center gap-2">
+              <span class="text-sm">{{ t("retention.enabled") }}</span>
+              <USwitch v-model="enabled" :aria-label="t('retention.enabled')" />
+            </div>
           </div>
-          <p class="text-sm text-muted">{{ t('retention.triggers') }}</p>
-          <p v-if="rule && !rule.available" class="text-sm text-error">{{ t('retention.unavailable') }}</p>
-          <p v-else-if="rule && !rule.enabled" class="text-sm text-muted">{{ t('retention.disabled') }}</p>
+          <p v-if="rule && !rule.available" class="text-sm text-error">{{ unavailableMessage(rule) }}</p>
         </template>
         <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
         <p v-if="note" role="status" class="text-sm text-primary">{{ note }}</p>

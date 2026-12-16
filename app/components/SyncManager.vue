@@ -2,7 +2,8 @@
 import type { SyncJob, SyncRun } from "~~/server/storage/types";
 import { foldersWithinSource, nextSyncName, syncFolderLabel } from "~/utils/sync-form";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const menuPosition = useFileMenuPosition();
 const route = useRoute();
 const toast = useToast();
 const { data: jobs, refresh } = await useFetch("/api/sync/jobs");
@@ -81,11 +82,16 @@ const targets = computed(() => choices.value.filter(item =>
   item.value !== editing.value.sourceStorageId &&
   storages.value?.some(storage => storage.id === item.value && !storage.readOnly && storage.enabled)
 ));
-const storagePath = (id: string, path: string) => {
-  const name = choices.value.find(item => item.value === id)?.label || t("operations.missingStorage");
-  return `${name} · /${path}`;
+const storageName = (id: string) =>
+  choices.value.find(item => item.value === id)?.label || t("operations.missingStorage");
+const storagePath = (id: string, path: string) => `${storageName(id)} · /${path}`;
+const formatWhen = (value?: number) => value ? formatRelative(value, t, locale.value) : "—";
+const scheduleLabel = (job: JobRow) => {
+  if (job.schedule.kind === "interval") return t("settings.everyMinutesValue", { n: job.schedule.everyMinutes });
+  if (job.schedule.kind === "cron") return t("settings.syncCron");
+  return t("settings.syncManual");
 };
-const formatWhen = (value?: number) => value ? new Date(value).toLocaleString() : "—";
+const scheduleDetail = (job: JobRow) => job.schedule.kind === "cron" ? job.schedule.expr : scheduleLabel(job);
 
 async function openForm(job?: SyncJob) {
   editingJob.value = job;
@@ -273,6 +279,17 @@ function status(job: JobRow) {
   if (!job.enabled) return t("operations.disabled");
   return t(job.runStatus ? `operations.status.${job.runStatus}` : job.failedPaths?.length ? "operations.status.failed" : "operations.enabled");
 }
+function tone(job: JobRow): "ok" | "run" | "error" | "off" {
+  if (isRunning(job)) return "run";
+  if (job.pausedReason || job.failedPaths?.length || job.runStatus === "failed" || job.runStatus === "partial" || job.runStatus === "blocked") return "error";
+  return job.enabled ? "ok" : "off";
+}
+function runTone(status: string): "ok" | "run" | "error" | "off" {
+  if (status === "running" || status === "queued") return "run";
+  if (status === "success") return "ok";
+  if (status === "cancelled" || status === "paused") return "off";
+  return "error";
+}
 </script>
 
 <template>
@@ -282,37 +299,45 @@ function status(job: JobRow) {
       <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("common.new") }}</UButton>
     </div>
 
-    <p v-if="!(jobs || []).length" class="text-sm text-muted">{{ t("operations.noJobs") }}</p>
-    <ul v-else class="divide-y divide-default rounded-md border border-default">
-      <li v-for="job in jobs || []" :key="job.id"
-        class="grid min-h-16 grid-cols-[minmax(0,1fr)_5rem_auto] items-center gap-2 px-2 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto] sm:px-4">
-        <div class="min-w-0">
-          <div class="flex min-w-0 items-center gap-2">
-            <UTooltip :text="status(job)">
-              <span tabindex="0" role="img" :aria-label="status(job)" class="size-2 shrink-0 rounded-full"
-                :class="isRunning(job) ? 'bg-primary' : job.pausedReason || job.failedPaths?.length || job.runStatus === 'failed' || job.runStatus === 'partial' ? 'bg-error' : job.enabled ? 'bg-success' : 'bg-neutral-400'" />
-            </UTooltip>
-            <span class="truncate text-sm font-medium" :title="job.name">{{ job.name }}</span>
-          </div>
-          <p class="truncate text-xs text-muted"
-            :title="`${storagePath(job.sourceStorageId || 'primary', job.sourcePrefix)} → ${storagePath(job.targetStorageId, job.targetPrefix)}`">
-            {{ storagePath(job.sourceStorageId || "primary", job.sourcePrefix) }} → {{ storagePath(job.targetStorageId, job.targetPrefix) }}
-          </p>
-          <details v-if="job.sourceFolders?.length" class="text-xs text-muted">
-            <summary class="cursor-pointer">{{ t('operations.folderCount', job.sourceFolders.length) }}</summary>
-            <ul class="pl-3 [overflow-wrap:anywhere]">
-              <li v-for="folder in job.sourceFolders" :key="folder">/{{ folder }}</li>
-            </ul>
-          </details>
-          <p v-else class="truncate text-xs text-muted">{{ t('operations.allFiles') }}</p>
+    <EmptyState v-if="!(jobs || []).length" icon="lucide:refresh-cw" :text="t('operations.noJobs')" />
+    <ul v-else class="flex flex-col gap-2">
+      <li v-for="job in jobs || []" :key="job.id" class="min-w-0 rounded-md border border-default p-3">
+        <div class="flex min-w-0 items-center gap-2">
+          <StatusDot :label="status(job)" :tone="tone(job)" />
+          <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="job.name">{{ job.name }}</span>
+          <span class="shrink-0 text-xs text-muted tabular-nums">{{ formatWhen(job.lastRunAt) }}</span>
+          <UDropdownMenu
+            :items="actions(job)"
+            :content="{ ...menuPosition, align: 'end' }"
+            :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
+          >
+            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+          </UDropdownMenu>
         </div>
-        <div class="min-w-0 text-xs text-muted">
-          <p class="truncate">{{ t(modes[job.mode]) }}</p>
-          <p class="truncate" :title="formatWhen(job.lastRunAt)">{{ formatWhen(job.lastRunAt) }}</p>
+        <div class="mt-2 flex min-w-0 items-center gap-1.5 text-sm">
+          <Icon name="lucide:hard-drive" class="size-3.5 shrink-0 text-muted" />
+          <span class="min-w-0 truncate" :title="storagePath(job.sourceStorageId || 'primary', job.sourcePrefix)">{{ storageName(job.sourceStorageId || "primary") }}</span>
+          <Icon name="lucide:arrow-right" class="size-3.5 shrink-0 text-muted" />
+          <Icon name="lucide:hard-drive" class="size-3.5 shrink-0 text-muted" />
+          <span class="min-w-0 truncate" :title="storagePath(job.targetStorageId, job.targetPrefix)">{{ storageName(job.targetStorageId) }}</span>
         </div>
-        <UDropdownMenu :items="actions(job)">
-          <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-        </UDropdownMenu>
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+          <UBadge size="sm" color="neutral" variant="subtle">{{ t(modes[job.mode] || "operations.mode") }}</UBadge>
+          <UBadge size="sm" color="neutral" variant="subtle" :title="scheduleDetail(job)">{{ scheduleLabel(job) }}</UBadge>
+          <UBadge
+            v-if="job.sourceFolders?.length"
+            size="sm"
+            color="neutral"
+            variant="subtle"
+            :title="job.sourceFolders.map((folder) => `/${folder}`).join(', ')"
+          >{{ t("operations.folderCount", job.sourceFolders.length) }}</UBadge>
+        </div>
+        <div
+          v-if="isRunning(job)"
+          class="bar-indeterminate mt-2 h-1 rounded-full bg-muted"
+          role="progressbar"
+          :aria-label="status(job)"
+        />
       </li>
     </ul>
 
@@ -324,18 +349,23 @@ function status(job: JobRow) {
     </UModal>
     <UModal v-model:open="historyOpen" :title="t('settings.syncHistory')" :description="historyJob?.name">
       <template #body>
-        <p v-if="!runs.length" class="text-sm text-muted">{{ t("settings.syncNoRuns") }}</p>
+        <EmptyState v-if="!runs.length" icon="lucide:history" :text="t('settings.syncNoRuns')" />
         <ul v-else class="divide-y divide-default">
-          <li v-for="entry in runs" :key="entry.id" class="space-y-1 py-3 text-sm">
-            <div class="flex flex-wrap justify-between gap-x-2">
-              <span>{{ formatWhen(entry.startedAt) }} · {{ t(`operations.status.${entry.status}`) }}</span>
+          <li v-for="entry in runs" :key="entry.id" class="py-2 text-sm">
+            <div class="flex min-h-10 min-w-0 items-center gap-2">
+              <StatusDot :label="t(`operations.status.${entry.status}`)" :tone="runTone(entry.status)" />
+              <span class="min-w-0 flex-1 truncate">{{ formatWhen(entry.startedAt) }}</span>
+              <UBadge size="sm" color="neutral" variant="subtle" :title="t('settings.syncStats', entry.stats)">{{ entry.stats.copied }}</UBadge>
+              <UBadge v-if="entry.stats.failed" size="sm" color="error" variant="subtle">{{ entry.stats.failed }}</UBadge>
               <UButton v-if="historyJob && historyJob.enabled && ['failed', 'partial', 'paused', 'cancelled'].includes(entry.status) && entry.id === runs[0]?.id"
                 size="xs" variant="ghost" :loading="busy" :disabled="busy || isRunning(historyJob)" @click="run(historyJob, true)">{{ t("operations.retry") }}</UButton>
             </div>
-            <p class="text-muted">{{ t("settings.syncStats", entry.stats) }}</p>
-            <p v-for="(problem, index) in entry.errors" :key="index" class="break-words text-xs text-error">
-              {{ [problem.path, problem.message].filter(Boolean).join(" · ") }}
-            </p>
+            <details v-if="entry.errors.length" class="mt-1 pl-4">
+              <summary class="cursor-pointer text-xs text-error">{{ t("operations.errorCount", { count: entry.errors.length }) }}</summary>
+              <p v-for="(problem, index) in entry.errors" :key="index" class="break-words text-xs text-error">
+                {{ [problem.path, problem.message].filter(Boolean).join(" · ") }}
+              </p>
+            </details>
           </li>
         </ul>
       </template>

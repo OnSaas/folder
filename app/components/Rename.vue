@@ -23,7 +23,7 @@ const onSubmit = () => {
 </script>
 <template>
   <UModal
-    :title="$t('rename.title', { name: file.name, type: file.type })"
+    :title="$t('rename.title', { name: file.name, type: $t(`kinds.${fileKindKey(file.type)}`) })"
   >
     <template #body>
       <UAlert
@@ -35,7 +35,7 @@ const onSubmit = () => {
         icon="lucide:message-circle-warning"
         class="mb-4"
       />
-      <UFormField :label="$t('rename.newName', { type: file.type })" :error="localError" class="w-full">
+      <UFormField :label="$t('rename.newName', { type: $t(`kinds.${fileKindKey(file.type)}`) })" :error="localError" class="w-full">
         <UInput v-model="name" class="w-full" @input="touched = true" />
       </UFormField>
     </template>

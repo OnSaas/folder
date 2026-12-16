@@ -40,34 +40,60 @@ async function act(rule: RetentionRule, action: "toggle" | "preview" | "run" | "
     busy.value = false;
   }
 }
+
+function rowActions(rule: RetentionRule) {
+  return [
+    { label: t("retention.preview"), disabled: busy.value || !rule.available, onSelect: () => { void act(rule, "preview"); } },
+    { label: t("retention.run"), disabled: busy.value || !rule.available || !rule.enabled, onSelect: () => { void act(rule, "run"); } },
+    { label: t("retention.edit"), disabled: busy.value || !rule.available, onSelect: () => { target.value = { folderId: rule.folderId, path: rule.path }; } },
+    { label: t("retention.remove"), disabled: busy.value, onSelect: () => { void act(rule, "remove"); } },
+  ];
+}
+
+function ruleLabel(rule: RetentionRule) {
+  if (!rule.available) return unavailableMessage(rule);
+  return t(rule.enabled ? "retention.enabled" : "operations.disabled");
+}
+
+const menuPosition = useFileMenuPosition();
 </script>
 
 <template>
   <section class="min-w-0 space-y-4">
-    <h2 class="text-base font-medium">{{ t('retention.title') }}</h2>
-    <p class="text-sm text-muted">{{ t('retention.scope') }}</p>
-    <p class="text-sm text-muted">{{ t('retention.locations') }}</p>
+    <SectionTitle icon="lucide:history" :title="t('retention.title')">
+      <InfoHint :label="t('retention.title')">
+        <p>{{ t("retention.scope") }}</p>
+        <p>{{ t("retention.locations") }}</p>
+      </InfoHint>
+    </SectionTitle>
     <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
-    <p v-if="loaded && !rules.length" class="rounded-lg border border-default p-4 text-sm text-muted">{{ t('retention.empty') }}</p>
-    <ul v-if="loaded && rules.length" class="divide-y divide-default rounded-lg border border-default">
-      <li v-for="rule in rules" :key="rule.folderId" class="min-w-0 space-y-3 p-4">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="min-w-0">
-            <p class="text-sm font-medium break-all">{{ rule.path ? '/' + rule.path : unavailableMessage(rule) }}</p>
-            <p class="mt-1 text-sm text-muted">{{ t('retention.keepSummary', { count: rule.keep }) }}</p>
-          </div>
-          <USwitch :model-value="rule.enabled" :label="t('retention.enabled')" :disabled="busy || !rule.available" @update:model-value="act(rule, 'toggle')" />
-        </div>
-        <p v-if="!rule.available && rule.path" class="text-sm text-muted">{{ unavailableMessage(rule) }}</p>
-        <p v-if="rule.available && !rule.enabled" class="text-sm text-muted">{{ t('retention.disabled') }}</p>
-        <div class="flex flex-wrap gap-2">
-          <UButton size="sm" color="neutral" variant="outline" :disabled="busy || !rule.available" @click="act(rule, 'preview')">{{ t('retention.preview') }}</UButton>
-          <UButton size="sm" color="neutral" variant="outline" :disabled="busy || !rule.available || !rule.enabled" @click="act(rule, 'run')">{{ t('retention.run') }}</UButton>
-          <UButton size="sm" color="neutral" variant="ghost" :disabled="busy || !rule.available" @click="target = { folderId: rule.folderId, path: rule.path }">{{ t('retention.edit') }}</UButton>
-          <UButton size="sm" color="error" variant="ghost" :disabled="busy" @click="act(rule, 'remove')">{{ t('retention.remove') }}</UButton>
-        </div>
-        <RetentionResults v-if="feedback?.id === rule.folderId" :result="feedback.result" :executed="feedback.executed" />
+    <EmptyState v-if="loaded && !rules.length" icon="lucide:history" :text="t('retention.empty')" />
+    <ul v-if="loaded && rules.length" class="divide-y divide-default rounded-md border border-default">
+      <li v-for="rule in rules" :key="rule.folderId" class="flex h-14 min-w-0 items-center gap-2 px-3">
+        <Icon name="lucide:folder" class="size-4 shrink-0 text-(--folder-accent)" />
+        <StatusDot
+          :label="ruleLabel(rule)"
+          :tone="!rule.available ? 'error' : rule.enabled ? 'ok' : 'off'"
+        />
+        <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="rule.path ? '/' + rule.path : ruleLabel(rule)">
+          {{ rule.path ? "/" + rule.path : ruleLabel(rule) }}
+        </span>
+        <UBadge size="sm" color="neutral" variant="subtle" :title="t('retention.keepSummary', { count: rule.keep })">{{ rule.keep }}</UBadge>
+        <USwitch
+          :model-value="rule.enabled"
+          :aria-label="t('retention.enabled')"
+          :disabled="busy || !rule.available"
+          @update:model-value="act(rule, 'toggle')"
+        />
+        <UDropdownMenu
+          :items="rowActions(rule)"
+          :content="{ ...menuPosition, align: 'end' }"
+          :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
+        >
+          <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+        </UDropdownMenu>
       </li>
     </ul>
+    <RetentionResults v-if="feedback" :result="feedback.result" :executed="feedback.executed" />
   </section>
 </template>

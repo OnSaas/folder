@@ -31,6 +31,39 @@ const heading = computed(() => {
   return t("navigation.home");
 });
 const isList = computed(() => view.value === "list" || view.value === "table");
+const trashBytes = computed(() =>
+  files.value.reduce((sum, file) => sum + (Number(file.size) || 0), 0)
+);
+const emptyCopy = computed(() => {
+  if (props.endpoint === "trash") return { icon: "lucide:trash-2", text: t("empty.trash") };
+  if (props.endpoint === "recent") return { icon: "lucide:clock", text: t("empty.recent") };
+  if (props.endpoint === "favorites") return { icon: "lucide:star", text: t("empty.favorites") };
+  return { icon: "lucide:folder", text: t("empty.noFiles") };
+});
+
+function dayBucket(file: IFile): "today" | "yesterday" | "earlier" {
+  const time = Date.parse(file.updatedAt || file.createdAt);
+  if (!Number.isFinite(time)) return "earlier";
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const today = start.getTime();
+  if (time >= today) return "today";
+  if (time >= today - 86_400_000) return "yesterday";
+  return "earlier";
+}
+
+const groups = computed(() => {
+  const indexed = files.value.map((file, index) => ({ file, index }));
+  if (props.endpoint !== "recent") return [{ key: "all", label: "", files: indexed }];
+  const order = ["today", "yesterday", "earlier"] as const;
+  return order
+    .map((key) => ({
+      key,
+      label: t(`groups.${key}`),
+      files: indexed.filter((entry) => dayBucket(entry.file) === key),
+    }))
+    .filter((group) => group.files.length);
+});
 
 const parentLink = computed(() => {
   if (props.endpoint || !inFolder.value || !folder.value) return null;
@@ -127,13 +160,25 @@ watch(filesTick, () => refresh());
           </div>
         </div>
         <UButton
+          v-if="endpoint === 'trash' && selected.length"
+          color="error"
+          variant="solid"
+          icon="lucide:trash-2"
+          class="h-9 justify-center sm:h-8"
+          :disabled="purging"
+          :loading="purging"
+          @click="purgeFiles(selected)"
+        >
+          {{ t("file.deleteForever") }}
+        </UButton>
+        <UButton
           v-if="endpoint === 'trash'"
           color="error"
           variant="outline"
-          icon="lucide:trash-2"
+          icon="lucide:trash"
           class="h-9 justify-center sm:h-8"
           :disabled="!files.length || purging"
-          :loading="purging"
+          :loading="purging && !selected.length"
           @click="emptyTrash"
         >
           {{ t("file.emptyTrash") }}
@@ -145,6 +190,19 @@ watch(filesTick, () => refresh());
       </div>
     </template>
     <div
+      v-if="endpoint === 'trash' && files.length"
+      class="flex h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-default px-3 text-sm"
+    >
+      <span class="inline-flex items-center gap-1.5">
+        <Icon name="lucide:files" class="size-4 text-muted" />
+        <span class="font-medium tabular-nums">{{ files.length }}</span>
+      </span>
+      <span class="inline-flex items-center gap-1.5 text-muted">
+        <Icon name="lucide:hard-drive" class="size-4" />
+        <span class="tabular-nums">{{ formatBytes(trashBytes) }}</span>
+      </span>
+    </div>
+    <div
       v-if="isList && files.length"
       class="hidden rounded-t-lg border border-b-0 border-default bg-muted sm:block"
     >
@@ -152,7 +210,10 @@ watch(filesTick, () => refresh());
         <span class="min-w-0 flex-1 pl-11">{{ t("sort.name") }}</span>
         <span class="w-24 shrink-0">{{ t("file.size") }}</span>
         <span class="w-36 shrink-0">{{ t("sort.modified") }}</span>
-        <span class="w-24 shrink-0">{{ t("file.type") }}</span>
+        <span class="flex w-8 shrink-0 justify-center" :title="t('file.type')">
+          <Icon name="lucide:shapes" class="size-3.5" />
+          <span class="sr-only">{{ t("file.type") }}</span>
+        </span>
         <span class="w-8 shrink-0" aria-hidden="true" />
       </div>
     </div>
@@ -162,30 +223,33 @@ watch(filesTick, () => refresh());
       v-slot="{ dir }"
       :loading="loading && files.length === 0"
     >
-      <DropTarget
-        v-for="(file, index) in files"
-        :key="file.id"
-        :target-id="file.type === 'folder' ? file.id : ''"
-        @dropped="onDropInto"
-      >
-        <File
-          :dir="dir"
-          :file="file"
-          :retention-rule="retentionByFolder.get(file.id) ?? null"
-          :selected="selected.includes(file.id)"
-          @select="(_id, event) => onSelect(file, index, event)"
-          @open="onOpen(file, index)"
-          @delete="refresh"
-        />
-      </DropTarget>
+      <template v-for="group in groups" :key="group.key">
+        <h3
+          v-if="group.label"
+          class="col-span-full flex h-8 items-center gap-1.5 px-1 text-xs font-medium text-muted"
+        >
+          <Icon name="lucide:clock" class="size-3.5" />
+          {{ group.label }}
+        </h3>
+        <DropTarget
+          v-for="entry in group.files"
+          :key="entry.file.id"
+          :target-id="entry.file.type === 'folder' ? entry.file.id : ''"
+          @dropped="onDropInto"
+        >
+          <File
+            :dir="dir"
+            :file="entry.file"
+            :retention-rule="retentionByFolder.get(entry.file.id) ?? null"
+            :selected="selected.includes(entry.file.id)"
+            @select="(_id, event) => onSelect(entry.file, entry.index, event)"
+            @open="onOpen(entry.file, entry.index)"
+            @delete="refresh"
+          />
+        </DropTarget>
+      </template>
     </AppView>
-    <div
-      v-if="!loading && files.length === 0"
-      class="flex min-h-40 flex-col items-center justify-center gap-2 rounded-lg border border-default bg-elevated p-8 text-muted"
-    >
-      <Icon name="lucide:hard-drive" class="size-8" />
-      <div class="text-sm">{{ $t("empty.noFiles") }}</div>
-    </div>
+    <EmptyState v-if="!loading && files.length === 0" :icon="emptyCopy.icon" :text="emptyCopy.text" />
     <UButton
       v-if="!isEnd && !loading"
       color="neutral"

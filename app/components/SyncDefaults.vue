@@ -11,6 +11,7 @@ type Policy = {
 };
 
 const { t } = useI18n();
+const menuPosition = useFileMenuPosition();
 const toast = useToast();
 const { data, refresh } = await useFetch<Policy>("/api/user/sync-defaults");
 const formOpen = ref(false);
@@ -35,7 +36,7 @@ const deleteLabel = (value?: string) =>
 const scheduleLabel = (policy?: Policy | null) => {
   if (!policy || policy.scheduleKind === "manual") return t("settings.syncManual");
   if (policy.scheduleKind === "interval") return t("settings.everyMinutesValue", { n: policy.everyMinutes });
-  return policy.cronExpr;
+  return t("settings.syncCron");
 };
 const summary = computed(() => {
   const policy = data.value;
@@ -65,31 +66,24 @@ async function save() {
 
 <template>
   <div class="space-y-4">
-    <div class="flex items-center gap-1">
-      <h2 class="text-base font-medium">{{ t("settings.sectionSync") }}</h2>
-      <UPopover>
-        <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('settings.syncDefaultsInfo')" />
-        <template #content>
-          <p class="max-w-72 p-3 text-sm">{{ t("settings.syncDefaultsHelp") }}</p>
-        </template>
-      </UPopover>
-    </div>
+    <SectionTitle icon="lucide:sliders-horizontal" :title="t('settings.sectionSync')">
+      <InfoHint :label="t('settings.syncDefaultsInfo')">{{ t("settings.syncDefaultsHelp") }}</InfoHint>
+    </SectionTitle>
 
     <ul class="divide-y divide-default rounded-md border border-default">
-      <li class="grid h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-2 sm:px-4">
+      <li class="grid h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3">
         <div class="min-w-0">
           <div class="flex min-w-0 items-center gap-2">
-            <span
-              tabindex="0"
-              role="img"
-              :aria-label="summary"
-              class="size-2 shrink-0 rounded-full bg-success"
-            />
+            <Icon name="lucide:sliders-horizontal" class="size-4 shrink-0 text-muted" />
             <span class="truncate text-sm font-medium">{{ t("settings.defaultPolicy") }}</span>
           </div>
-          <p class="truncate text-xs text-muted" :title="summary">{{ summary }}</p>
+          <p class="truncate text-xs text-muted" :title="data?.scheduleKind === 'cron' ? data.cronExpr : summary">{{ summary }}</p>
         </div>
-        <UDropdownMenu :items="[{ label: t('operations.edit'), onSelect: openForm }]">
+        <UDropdownMenu
+          :items="[{ label: t('operations.edit'), onSelect: openForm }]"
+          :content="{ ...menuPosition, align: 'end' }"
+          :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
+        >
           <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
         </UDropdownMenu>
       </li>

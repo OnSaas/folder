@@ -98,6 +98,25 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.bar-indeterminate {
+  position: relative;
+  overflow: hidden;
+}
+
+.bar-indeterminate::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: var(--folder-accent);
+  animation: bar-slide 1.1s ease-in-out infinite;
+}
+
+@keyframes bar-slide {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(280%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -106,5 +125,12 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .bar-indeterminate::after {
+    width: 100%;
+    transform: none;
+    opacity: 0.45;
+    animation: none;
   }
 }

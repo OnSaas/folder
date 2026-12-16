@@ -77,14 +77,14 @@ onBeforeUnmount(() => request?.abort());
 </script>
 
 <template>
-  <div class="min-w-0 space-y-2 rounded-md border border-default p-3">
-    <p v-if="!mode" class="text-xs text-muted">{{ t('operations.scopeHint') }}</p>
+  <div class="min-w-0 space-y-2">
     <div class="flex min-w-0 items-center gap-2">
       <UButton v-if="path !== base" icon="lucide:arrow-up" color="neutral" variant="ghost" size="xs" type="button"
         :aria-label="t('operations.folderUp')" @click="load(parent)" />
       <span class="min-w-0 truncate text-sm font-medium" :title="currentLabel">
         {{ currentLabel }}
       </span>
+      <InfoHint v-if="!mode" :label="t('operations.syncScope')">{{ t("operations.scopeHint") }}</InfoHint>
     </div>
 
     <div class="max-h-36 overflow-y-auto rounded-md border border-default" :aria-busy="loading">
@@ -125,9 +125,8 @@ onBeforeUnmount(() => request?.abort());
     <form v-if="newFolder" class="grid gap-2" @submit.prevent="addChild">
       <UFormField :label="t('operations.newTargetFolderName')"
         :error="childName && !childPrefix ? t('operations.invalidTargetFolderName') : undefined">
-        <UInput v-model="childName" class="w-full" maxlength="1024" />
+        <UInput v-model="childName" class="w-full" maxlength="1024" :title="t('operations.newTargetFolderHint')" />
       </UFormField>
-      <p class="text-xs text-muted">{{ t('operations.newTargetFolderHint') }}</p>
       <UButton type="submit" size="sm" class="justify-self-start" :disabled="!childPrefix">
         {{ t('operations.useFolder') }}
       </UButton>

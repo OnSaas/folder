@@ -48,21 +48,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-1 min-w-0">
-    <p class="text-sm font-medium">{{ label }}</p>
-    <div
-      class="flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-default bg-muted px-3"
-    >
-      <span class="font-mono text-sm select-all min-w-0 flex-1" :class="wrap ? 'break-all py-2' : 'truncate'">{{ value }}</span>
-      <UButton
-        :icon="copied ? 'lucide:check' : 'lucide:copy'"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        :aria-label="t('settings.copy')"
-        @click="onCopy"
-      />
-    </div>
-    <p v-if="hint" class="text-xs opacity-70">{{ hint }}</p>
+  <div class="flex h-14 min-w-0 items-center gap-2 rounded-md border border-default px-3">
+    <Icon name="lucide:link" class="size-4 shrink-0 text-muted" />
+    <span class="w-16 shrink-0 truncate text-xs text-muted">{{ label }}</span>
+    <span class="min-w-0 flex-1 select-all font-mono text-sm" :class="wrap ? 'break-all' : 'truncate'" :title="value">{{ value }}</span>
+    <UButton
+      :icon="copied ? 'lucide:check' : 'lucide:copy'"
+      color="neutral"
+      variant="ghost"
+      size="xs"
+      :aria-label="t('settings.copy')"
+      @click="onCopy"
+    />
+    <InfoHint v-if="hint" :label="label">{{ hint }}</InfoHint>
   </div>
 </template>

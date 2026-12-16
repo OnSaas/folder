@@ -3,9 +3,6 @@ import type { RetentionResult } from "~~/shared/utils/retention";
 
 defineProps<{ result: RetentionResult; executed?: boolean }>();
 const { t, locale } = useI18n();
-const formatter = computed(() => new Intl.DateTimeFormat(locale.value, {
-  dateStyle: "medium", timeStyle: "short",
-}));
 </script>
 
 <template>
@@ -16,9 +13,9 @@ const formatter = computed(() => new Intl.DateTimeFormat(locale.value, {
     <p v-if="result.failed" class="text-sm text-error">{{ t('retention.failed', { count: result.failed }) }}</p>
     <ul v-if="result.items.length" class="max-h-52 divide-y divide-default overflow-y-auto">
       <li v-for="file in result.items" :key="file.id" class="py-2">
-        <p class="text-sm break-all">{{ file.name }}</p>
+        <p class="truncate text-sm" :title="file.name">{{ file.name }}</p>
         <p class="text-xs text-muted">
-          {{ formatter.format(file.updatedAt) }} · {{ t('retention.bytes', { size: file.size }) }}
+          {{ formatRelative(file.updatedAt, t, locale) }} · {{ formatBytes(file.size) }}
         </p>
       </li>
     </ul>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 const { t } = useI18n();
 const toast = useToast();
+const config = useRuntimeConfig();
+const quota = computed(() => Number(config.public.storageLimitGb || 0) * 1_000_000_000);
 const { data: storages, refresh } = await useFetch("/api/storages");
 const defaults = () => ({
   name: "",
@@ -32,9 +34,30 @@ const deleting = ref("");
 const deleteOpen = ref(false);
 const { data: bucket } = await useFetch("/api/bucket");
 type Row = NonNullable<typeof storages.value>[number];
-function usage(item: Row) {
+function usedBytes(item: Row) {
   const bytes = item.id === "primary" ? bucket.value?.size : item.usedBytes;
+  return typeof bytes === "number" ? bytes : null;
+}
+function usage(item: Row) {
+  const bytes = usedBytes(item);
   return bytes == null ? "—" : formatBytes(bytes);
+}
+function ratio(item: Row) {
+  if (item.id !== "primary") return null;
+  const used = usedBytes(item);
+  if (used == null || !quota.value) return null;
+  return Math.min(100, (used / quota.value) * 100);
+}
+const typeIcons: Record<string, string> = {
+  s3: "lucide:database",
+  r2: "lucide:cloud",
+  webdav: "lucide:plug",
+  openlist: "lucide:list-tree",
+  onedrive: "lucide:cloud",
+  gdrive: "lucide:cloud",
+};
+function typeIcon(type: string) {
+  return typeIcons[type] || "lucide:hard-drive";
 }
 
 function openForm(item?: Row) {
@@ -65,6 +88,10 @@ const types = [
   { label: t("settings.typeOnedrive"), value: "onedrive" },
   { label: t("settings.typeGdrive"), value: "gdrive" },
 ];
+function typeLabel(item: Row) {
+  if (item.type === "r2") return t("settings.typeR2");
+  return types.find((type) => type.value === item.type)?.label || t("settings.storage");
+}
 
 function applyTemplate(name: string) {
   const preset = templates[name];
@@ -193,37 +220,41 @@ const menuPosition = useFileMenuPosition();
 <template>
   <div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-1">
-        <h2 class="text-base font-medium">{{ t("settings.storages") }}</h2>
-        <UPopover>
-          <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('operations.storageInfo')" />
-          <template #content>
-            <p class="max-w-72 p-3 text-sm">{{ t("operations.storageHelp") }}</p>
-          </template>
-        </UPopover>
-      </div>
+      <SectionTitle icon="lucide:hard-drive" :title="t('settings.storages')">
+        <InfoHint :label="t('operations.storageInfo')">{{ t("operations.storageHelp") }}</InfoHint>
+      </SectionTitle>
       <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("settings.addStorage") }}</UButton>
     </div>
 
-    <ul class="divide-y divide-default rounded-md border border-default">
-      <li v-for="item in storages || []" :key="item.id"
-        class="grid h-14 grid-cols-[minmax(0,1fr)_5rem_4rem_auto] items-center gap-1 px-2 sm:gap-3 sm:px-4">
-        <div class="flex min-w-0 items-center gap-2">
-          <UTooltip :text="status(item)">
-            <span tabindex="0" role="img" :aria-label="status(item)" class="size-2 shrink-0 rounded-full"
-              :class="!item.enabled ? 'bg-neutral-400' : item.status === 'ok' ? 'bg-success' : item.status === 'error' ? 'bg-error' : 'bg-neutral-400'" />
+    <ul class="flex flex-col gap-2">
+      <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-md border border-default px-3 py-3">
+        <div class="flex h-8 min-w-0 items-center gap-2">
+          <UTooltip :text="typeLabel(item)">
+            <Icon :name="typeIcon(item.type)" class="size-4 shrink-0 text-muted" />
           </UTooltip>
-          <span class="truncate text-sm font-medium" :title="displayName(item.name)">{{ displayName(item.name) }}</span>
+          <StatusDot
+            :label="status(item)"
+            :tone="!item.enabled ? 'off' : item.status === 'ok' ? 'ok' : item.status === 'error' ? 'error' : 'off'"
+          />
+          <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="displayName(item.name)">{{ displayName(item.name) }}</span>
+          <UDropdownMenu
+            :items="actions(item)"
+            :content="{ ...menuPosition, align: 'end' }"
+            :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
+          >
+            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+          </UDropdownMenu>
         </div>
-        <span class="truncate text-xs text-muted">{{ types.find(type => type.value === item.type)?.label || item.type.toUpperCase() }}</span>
-        <span class="truncate text-xs text-muted">{{ usage(item) }}</span>
-        <UDropdownMenu
-          :items="actions(item)"
-          :content="{ ...menuPosition, align: 'end' }"
-          :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
-        >
-          <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-        </UDropdownMenu>
+        <div class="mt-2 flex items-center gap-2">
+          <div class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" role="presentation">
+            <div
+              v-if="ratio(item) != null"
+              class="h-full rounded-full bg-(--folder-accent)"
+              :style="{ width: `${ratio(item)}%` }"
+            />
+          </div>
+          <span class="shrink-0 text-xs text-muted tabular-nums">{{ usage(item) }}</span>
+        </div>
       </li>
     </ul>
 
@@ -264,9 +295,11 @@ const menuPosition = useFileMenuPosition();
             <UFormField :label="t('settings.bucketName')"><UInput v-model="editing.bucket" class="w-full" /></UFormField>
             <UFormField :label="t('settings.accessKey')"><UInput v-model="editing.accessKeyId" autocomplete="off" class="w-full" /></UFormField>
             <UFormField :label="t('settings.secretKey')">
+              <template v-if="editingId" #hint>
+                <InfoHint :label="t('settings.keepSecret')">{{ t("settings.keepSecret") }}</InfoHint>
+              </template>
               <UInput v-model="editing.secretAccessKey" type="password" autocomplete="off" class="w-full" />
             </UFormField>
-            <p v-if="editingId" class="text-xs text-muted">{{ t("settings.keepSecret") }}</p>
           </template>
           <template v-else-if="editing.type === 'openlist'">
             <UFormField :label="t('settings.openlistEndpoint')">
@@ -282,9 +315,11 @@ const menuPosition = useFileMenuPosition();
               <UInput v-model="editing.token" type="password" autocomplete="off" class="w-full" />
             </UFormField>
             <UFormField :label="t('settings.rootPrefix')">
+              <template #hint>
+                <InfoHint :label="t('settings.openlistToken')">{{ t(editingId ? "settings.keepSecret" : "settings.openlistAuthHelp") }}</InfoHint>
+              </template>
               <UInput v-model="editing.rootPrefix" class="w-full" />
             </UFormField>
-            <p class="text-xs text-muted">{{ t(editingId ? "settings.keepSecret" : "settings.openlistAuthHelp") }}</p>
             <UButton
               type="button" color="neutral" variant="outline" class="justify-self-start"
               :loading="testingOpenList"
@@ -310,9 +345,11 @@ const menuPosition = useFileMenuPosition();
             </UFormField>
             <UFormField :label="t('settings.rootPrefix')"><UInput v-model="editing.rootPrefix" class="w-full" /></UFormField>
             <UFormField v-if="editing.type === 'gdrive'" :label="t('settings.rootFolderId')">
+              <template v-if="editingId" #hint>
+                <InfoHint :label="t('settings.keepSecret')">{{ t("settings.keepSecret") }}</InfoHint>
+              </template>
               <UInput v-model="editing.rootFolderId" class="w-full" />
             </UFormField>
-            <p v-if="editingId" class="text-xs text-muted">{{ t("settings.keepSecret") }}</p>
           </template>
           <div class="flex justify-end gap-2">
             <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" @click="step = 1">{{ t("operations.back") }}</UButton>

@@ -100,7 +100,7 @@ const onSubmit = async () => {
             :label="$t('sort.name')"
             v-model="form.name"
             @input="touched = true"
-            :placeholder="$t('create.placeholder', { type: form.type })"
+            :placeholder="$t('create.placeholder', { type: form.type === 'folder' ? $t('kinds.folder') : $t('kinds.other') })"
             size="xl"
             class="w-full"
           />

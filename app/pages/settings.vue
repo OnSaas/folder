@@ -17,6 +17,7 @@ type DavSettingsView = {
 };
 
 const { t, locale } = useI18n();
+const menuPosition = useFileMenuPosition();
 const { ask } = useConfirm();
 const route = useRoute();
 
@@ -116,12 +117,6 @@ const username = computed(() => dav.value?.username ?? "");
 const editingCredential = computed(() =>
   dav.value?.credentials.find((item) => item.id === editingId.value) ?? null
 );
-const dateFormatter = computed(() => new Intl.DateTimeFormat(locale.value, {
-  dateStyle: "medium",
-  timeStyle: "short",
-}));
-const formatDate = (timestamp: number) => dateFormatter.value.format(timestamp);
-
 const createPassword = async (generate: boolean) => {
   if (saving.value || !note.value.trim()) return;
   if (!generate && !customPassword.value) return;
@@ -302,13 +297,14 @@ const saveUsername = async () => {
             type="button"
             :aria-current="active === section.key ? 'page' : undefined"
             :class="[
-              'min-h-11 shrink-0 rounded-md px-3 text-sm whitespace-nowrap',
+              'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap',
               active === section.key
                 ? 'bg-primary/10 font-medium text-primary'
                 : 'hover:bg-elevated',
             ]"
             @click="select(section.key)"
           >
+            <Icon :name="section.icon" class="size-4 opacity-70" />
             {{ section.label }}
           </button>
         </div>
@@ -318,35 +314,31 @@ const saveUsername = async () => {
         <RetentionSettings v-if="active === 'retention'" />
         <AutocleanSettings v-if="active === 'autoclean'" />
         <section v-show="active === 'general'" class="flex flex-col gap-4">
-          <h2 class="text-base font-medium">{{ t("settings.sectionGeneral") }}</h2>
+          <SectionTitle icon="lucide:settings-2" :title="t('settings.sectionGeneral')" />
           <ul class="divide-y divide-default rounded-md border border-default">
-            <li class="flex h-14 items-center justify-between gap-3 px-4">
-              <span class="text-sm">{{ t("settings.language") }}</span>
+            <li class="flex h-14 items-center gap-3 px-3">
+              <Icon name="lucide:languages" class="size-4 shrink-0 text-muted" />
+              <span class="min-w-0 flex-1 truncate text-sm">{{ t("settings.language") }}</span>
               <LanguageSwitcher />
             </li>
-            <li class="flex h-14 items-center justify-between gap-3 px-4">
-              <span class="text-sm">{{ t("theme.label") }}</span>
+            <li class="flex h-14 items-center gap-3 px-3">
+              <Icon name="lucide:sun-moon" class="size-4 shrink-0 text-muted" />
+              <span class="min-w-0 flex-1 truncate text-sm">{{ t("theme.label") }}</span>
               <ColorMode />
             </li>
           </ul>
         </section>
 
         <section v-show="active === 'dav'" class="flex min-w-0 flex-col gap-4">
-          <div class="flex items-center gap-1">
-            <h2 class="text-base font-medium">{{ t("settings.dav") }}</h2>
-            <UPopover>
-              <UButton icon="lucide:info" color="neutral" variant="ghost" :aria-label="t('settings.davExamples')" />
-              <template #content>
-                <div class="max-w-80 space-y-2 p-3 text-sm">
-                  <p>{{ t("settings.davHint") }}</p>
-                  <p class="break-all"><span class="font-medium">{{ t("settings.davExampleWindowsTitle") }}</span> {{ windowsHint }}</p>
-                  <p class="break-all"><span class="font-medium">{{ t("settings.davExampleMacTitle") }}</span> {{ macHint }}</p>
-                  <p class="font-medium">{{ t("settings.davExampleRcloneTitle") }}</p>
-                  <pre class="font-mono text-xs whitespace-pre-wrap break-all">{{ rcloneSnippet }}</pre>
-                </div>
-              </template>
-            </UPopover>
-          </div>
+          <SectionTitle icon="lucide:plug" :title="t('settings.dav')">
+            <InfoHint :label="t('settings.davExamples')">
+              <p>{{ t("settings.davHint") }}</p>
+              <p class="break-all"><span class="font-medium">{{ t("settings.davExampleWindowsTitle") }}</span> {{ windowsHint }}</p>
+              <p class="break-all"><span class="font-medium">{{ t("settings.davExampleMacTitle") }}</span> {{ macHint }}</p>
+              <p class="font-medium">{{ t("settings.davExampleRcloneTitle") }}</p>
+              <pre class="font-mono text-xs whitespace-pre-wrap break-all">{{ rcloneSnippet }}</pre>
+            </InfoHint>
+          </SectionTitle>
           <CopyField :label="t('settings.davPrimary')" :value="davUrl" />
           <CopyField :label="t('settings.davAlias')" :value="webdavUrl" />
           <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
@@ -354,63 +346,56 @@ const saveUsername = async () => {
             <form class="flex min-w-0 flex-col gap-2" @submit.prevent="saveUsername">
               <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
                 <UFormField :label="t('settings.davUsername')" class="min-w-0 flex-1">
+                  <template #hint>
+                    <InfoHint :label="t('settings.davUsername')">{{ t("settings.davUsernameHint") }}</InfoHint>
+                  </template>
                   <UInput v-model="usernameDraft" maxlength="128" autocomplete="off" spellcheck="false" class="w-full" />
                 </UFormField>
                 <div class="flex gap-2">
-                  <UButton type="button" variant="outline" :disabled="!usernameDraft.trim()" @click="copyText(usernameDraft.trim())">
-                    {{ t("settings.copy") }}
-                  </UButton>
+                  <UButton type="button" icon="lucide:copy" variant="outline" :aria-label="t('settings.copy')" :disabled="!usernameDraft.trim()" @click="copyText(usernameDraft.trim())" />
                   <UButton type="submit" color="primary" variant="solid" :disabled="saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
                     {{ t("settings.saveDav") }}
                   </UButton>
                 </div>
               </div>
-              <p class="text-xs text-muted">{{ t("settings.davUsernameHint") }}</p>
             </form>
 
             <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 class="text-sm font-medium">{{ t("settings.davPasswords") }}</h3>
+              <SectionTitle as="h3" icon="lucide:key-round" :title="t('settings.davPasswords')" />
               <UButton icon="lucide:plus" color="primary" variant="solid" @click="openCreate">
                 {{ t("settings.davAdd") }}
               </UButton>
             </div>
             <ul v-if="dav.credentials.length" class="divide-y divide-default rounded-md border border-default">
-              <li v-for="credential in dav.credentials" :key="credential.id" class="flex min-w-0 flex-col gap-3 p-3">
-                <div class="flex min-w-0 items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <p class="text-sm font-medium break-words">{{ credential.note || t("settings.davDefault") }}</p>
-                    <p class="text-xs text-muted">
-                      <time :datetime="new Date(credential.createdAt).toISOString()">{{ formatDate(credential.createdAt) }}</time>
-                    </p>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-1">
-                    <UBadge :color="credential.enabled ? 'success' : 'neutral'" variant="subtle">
-                      {{ t(credential.enabled ? "settings.davEnabled" : "settings.davDisabled") }}
-                    </UBadge>
-                    <UDropdownMenu :items="credentialActions(credential)">
-                      <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
-                    </UDropdownMenu>
-                  </div>
-                </div>
-                <div v-if="credential.password" class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-                  <p class="min-w-0 flex-1 rounded-md border border-default bg-muted px-3 py-2 font-mono text-sm break-all">
-                    {{ visible[credential.id] ? credential.password : "••••••••" }}
+              <li v-for="credential in dav.credentials" :key="credential.id" class="flex h-16 min-w-0 items-center gap-2 px-3">
+                <StatusDot
+                  :label="t(credential.enabled ? 'settings.davEnabled' : 'settings.davDisabled')"
+                  :tone="credential.enabled ? 'ok' : 'off'"
+                />
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium">{{ credential.note || t("settings.davDefault") }}</p>
+                  <p class="truncate text-xs text-muted">
+                    <time :datetime="new Date(credential.createdAt).toISOString()">{{ formatRelative(credential.createdAt, t, locale) }}</time>
                   </p>
-                  <div class="flex gap-2">
-                    <UButton type="button" size="sm" variant="outline" :aria-pressed="Boolean(visible[credential.id])" @click="toggleVisible(credential.id)">
-                      {{ t(visible[credential.id] ? "settings.davHide" : "settings.davShow") }}
-                    </UButton>
-                    <UButton type="button" size="sm" variant="outline" @click="copyText(credential.password)">
-                      {{ t("settings.copy") }}
-                    </UButton>
-                  </div>
                 </div>
-                <p v-else class="text-sm text-muted">
+                <template v-if="credential.password">
+                  <span class="hidden max-w-28 truncate font-mono text-xs sm:inline">{{ visible[credential.id] ? credential.password : "••••••••" }}</span>
+                  <UButton type="button" size="xs" color="neutral" variant="ghost" :icon="visible[credential.id] ? 'lucide:eye-off' : 'lucide:eye'" :aria-pressed="Boolean(visible[credential.id])" :aria-label="t(visible[credential.id] ? 'settings.davHide' : 'settings.davShow')" @click="toggleVisible(credential.id)" />
+                  <UButton type="button" size="xs" color="neutral" variant="ghost" icon="lucide:copy" :aria-label="t('settings.copy')" @click="copyText(credential.password)" />
+                </template>
+                <span v-else class="max-w-28 truncate text-xs text-muted" :title="t(credential.legacy ? 'settings.davLegacyHidden' : 'settings.davUnavailable')">
                   {{ t(credential.legacy ? "settings.davLegacyHidden" : "settings.davUnavailable") }}
-                </p>
+                </span>
+                <UDropdownMenu
+                  :items="credentialActions(credential)"
+                  :content="{ ...menuPosition, align: 'end' }"
+                  :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
+                >
+                  <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+                </UDropdownMenu>
               </li>
             </ul>
-            <p v-else class="text-sm text-muted">{{ t("settings.davEmpty") }}</p>
+            <EmptyState v-else icon="lucide:key-round" :text="t('settings.davEmpty')" />
             <p v-if="error && !passwordFormOpen" role="alert" class="text-sm text-error">{{ error }}</p>
 
             <UModal v-model:open="passwordFormOpen" :title="passwordFormMode === 'create' ? t('settings.davAdd') : t('settings.davEdit')">
@@ -440,6 +425,9 @@ const saveUsername = async () => {
                     <UInput v-model="editNote" :maxlength="120" required class="w-full" />
                   </UFormField>
                   <UFormField :label="t('settings.davPassword')" class="min-w-0">
+                    <template #hint>
+                      <InfoHint :label="t('settings.davPassword')">{{ t("settings.davKeepPassword") }}</InfoHint>
+                    </template>
                     <UInput
                       v-model="editPassword"
                       autocomplete="new-password"
@@ -448,7 +436,6 @@ const saveUsername = async () => {
                       :placeholder="editingCredential?.password ? '' : t('settings.davLegacyHidden')"
                     />
                   </UFormField>
-                  <p class="text-xs text-muted">{{ t("settings.davKeepPassword") }}</p>
                   <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
                   <div class="flex flex-wrap justify-end gap-2">
                     <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
