@@ -195,7 +195,7 @@ async function submitCopy() {
         'flex min-w-0 cursor-pointer items-center gap-2',
         dir === 'col'
           ? [
-              'h-full flex-col items-stretch rounded-lg border bg-elevated',
+              'h-full flex-col items-stretch overflow-hidden rounded-lg border bg-elevated',
               selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented',
             ]
           : ['min-h-11 px-2 sm:px-3', selected ? 'bg-primary/10' : 'hover:bg-muted'],
@@ -213,10 +213,10 @@ async function submitCopy() {
           type="button"
           data-file-name
           class="min-w-0 flex-1 text-left"
-          :title="item.name"
+          :title="displayName(item.name)"
           @click.stop="emit('select', item)"
         >
-          <span class="block truncate text-sm font-medium">{{ item.name }}</span>
+          <span class="block truncate text-sm font-medium">{{ displayName(item.name) }}</span>
           <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">
             <span v-if="item.type !== 'folder'">{{ formatBytes(item.size || 0) }}</span>
           </span>

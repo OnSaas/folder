@@ -1,3 +1,11 @@
+export const displayName = (name: string) => {
+  if (name.startsWith("_$") && name.endsWith("$")) {
+    const inner = name.slice(2, -1);
+    if (inner) return inner;
+  }
+  return name;
+};
+
 export const formatBytes = (bytes: number) => {
   const sizes = ["B", "KB", "MB", "GB", "TB"];
   if (bytes === 0) return "0 Bytes";
