@@ -14,7 +14,8 @@
     "selected": "{count} selected",
     "copy": "Copy",
     "loading": "Loading",
-    "close": "Close"
+    "close": "Close",
+    "undo": "Undo"
   },
   "navigation": {
     "home": "Home",
@@ -366,6 +367,7 @@
     "conflict": "Conflict policy",
     "schedule": "Schedule",
     "runSkipped": "Task could not start",
+    "runAlreadyRunning": "This task is already running",
     "retry": "Retry",
     "sourcePath": "Source path",
     "targetPath": "Target path",

@@ -73,7 +73,7 @@
 
 ### 同步数据库升级与回滚
 
-部署使用 `folder-sync` D1 数据库、`folder-sync` 队列和 `folder-sync-dlq` 死信队列。上线支持运行控制的版本前，先让正在运行的同步任务完成，再通过 Wrangler 应用 `0001_sync.sql` 与 `0002_sync_run_control.sql`。一次只运行一个执行器。部署脚本不会替你运行数据库迁移。
+部署使用 `folder-sync` D1 数据库、`folder-sync` 队列和 `folder-sync-dlq` 死信队列。上线前先让正在运行的同步任务完成，再通过 Wrangler 依次应用 `0001_sync.sql`、`0002_sync_run_control.sql`、`0003_file_events.sql` 与 `0004_sync_run_guard.sql`。`0004` 为运行记录增加乐观锁版本字段，旧 Worker 的状态回写不会覆盖新状态；计数通过原子增量更新。一次只运行一个执行器。部署脚本不会替你运行数据库迁移。
 
 本地验证迁移时可运行 `pnpm exec wrangler d1 migrations apply folder-sync --local`。回滚应用版本时保留 D1 绑定、数据库和新增列，旧版本可使用原有表结构和数据。如需在隔离副本验证移除新增列，使用 `migrations/0002_sync_run_control.rollback.sql.example`。初次从 KV 导入 D1 时会保留原 KV 配置，回退到 KV 只能看到导入前的配置，D1 中后续的修改与运行记录不会反写到 KV。
 

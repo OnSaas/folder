@@ -148,9 +148,19 @@ async function loadHistory(job: SyncJob) {
 }
 
 function run(job: SyncJob, retry = false) {
+  if (isRunning(job)) {
+    toast.add({ title: t("operations.runAlreadyRunning") });
+    return;
+  }
   return action(async () => {
-    const result = await $fetch(`/api/sync/jobs/${job.id}/run`, { method: "POST", body: { retry } });
-    toast.add({ title: t(result.skipped ? "operations.runSkipped" : "settings.syncRan") });
+    const result = await $fetch<{ skipped?: boolean; reason?: string }>(`/api/sync/jobs/${job.id}/run`, {
+      method: "POST",
+      body: { retry },
+    });
+    const skipped = result.skipped
+      ? result.reason === "running" ? "operations.runAlreadyRunning" : "operations.runSkipped"
+      : "settings.syncRan";
+    toast.add({ title: t(skipped) });
     if (historyOpen.value) await loadHistory(job);
   });
 }
@@ -181,7 +191,7 @@ function remove() {
   });
 }
 
-const isRunning = (job: JobRow) => job.runStatus === "running" || job.runStatus === "queued";
+const isRunning = (job: { runStatus?: string }) => job.runStatus === "running" || job.runStatus === "queued";
 
 function status(job: JobRow) {
   if (job.pausedReason) return t("operations.status.paused");
@@ -238,7 +248,7 @@ function status(job: JobRow) {
             <div class="flex flex-wrap justify-between gap-x-2">
               <span>{{ formatWhen(entry.startedAt) }} · {{ t(`operations.status.${entry.status}`) }}</span>
               <UButton v-if="historyJob && historyJob.enabled && ['failed', 'partial', 'paused', 'cancelled'].includes(entry.status) && entry.id === runs[0]?.id"
-                size="xs" variant="ghost" :loading="busy" @click="run(historyJob, true)">{{ t("operations.retry") }}</UButton>
+                size="xs" variant="ghost" :loading="busy" :disabled="busy || isRunning(historyJob)" @click="run(historyJob, true)">{{ t("operations.retry") }}</UButton>
             </div>
             <p class="text-muted">{{ t("settings.syncStats", entry.stats) }}</p>
             <p v-for="(problem, index) in entry.errors" :key="index" class="break-words text-xs text-error">

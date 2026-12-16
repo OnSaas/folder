@@ -591,8 +591,14 @@ export const restoreFiles = async (bucketName: string, ids: string[]) => {
   for (const file of ordered) {
     if (file.trashReason !== "retention" || file.parentId === "root") continue;
     const parent = byId.get(file.parentId) ?? await fileRepository.get(file.parentId);
-    if (parent?.bucketName === bucketName && parent.type === "folder") {
-      file.path = `${parent.path}/${file.name}`;
+    if (parent?.type === "folder" && (!parent.bucketName || parent.bucketName === bucketName)) {
+      const desired = `${parent.path}/${file.name}`;
+      const desiredDisplay = cleanPath(toDisplayPath(bucketName, desired));
+      if (cleanPath(toDisplayPath(bucketName, file.path)) !== desiredDisplay) {
+        file.path = file.path.startsWith(`${bucketName}/`)
+          ? `${bucketName}/${desiredDisplay}`
+          : desiredDisplay;
+      }
     }
   }
 

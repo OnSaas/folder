@@ -14,7 +14,8 @@
     "selected": "已选 {count} 项",
     "copy": "复制",
     "loading": "加载中",
-    "close": "关闭"
+    "close": "关闭",
+    "undo": "撤销"
   },
   "navigation": {
     "home": "首页",
@@ -366,6 +367,7 @@
     "conflict": "冲突策略",
     "schedule": "计划",
     "runSkipped": "任务未能启动",
+    "runAlreadyRunning": "任务正在运行",
     "retry": "重试",
     "sourcePath": "源路径",
     "targetPath": "目标路径",

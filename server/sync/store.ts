@@ -6,6 +6,18 @@ import type {
   TransferItem,
 } from "../storage/types";
 
+export type SyncStatsDelta = Partial<SyncRun["stats"]>;
+
+export class SyncRunVersionConflictError extends Error {
+  statusCode = 409;
+  status = 409;
+
+  constructor() {
+    super("Sync run state changed concurrently");
+    this.name = "SyncRunVersionConflictError";
+  }
+}
+
 export type SyncStore = {
   listJobs(): Promise<SyncJob[]>;
   getJob(id: string): Promise<SyncJob | null>;
@@ -18,9 +30,11 @@ export type SyncStore = {
   renewRunLease(runId: string, jobId: string, until: number): Promise<boolean>;
 
   getRun(id: string): Promise<SyncRun | null>;
+  getActiveRun(jobId: string): Promise<SyncRun | null>;
   listRecentRuns(limit: number, syncOnly?: boolean): Promise<SyncRun[]>;
   listRuns(jobId: string, limit?: number): Promise<SyncRun[]>;
   saveRun(run: SyncRun): Promise<SyncRun>;
+  incrementRunStats(id: string, delta: SyncStatsDelta): Promise<SyncRun["stats"] | null>;
   beginImmediateCompletion(id: string): Promise<boolean>;
   requestStop(id: string, operation: SyncStopRequest): Promise<boolean>;
   setCurrentPath(id: string, path: string | null): Promise<void>;
@@ -114,6 +128,13 @@ export class MemorySyncStore implements SyncStore {
     return run ? clone(run) : null;
   }
 
+  async getActiveRun(jobId: string) {
+    const active = [...this.runs.values()]
+      .filter((run) => run.jobId === jobId && ["queued", "running"].includes(run.status))
+      .sort((a, b) => b.startedAt - a.startedAt)[0];
+    return active ? clone(active) : null;
+  }
+
   async listRecentRuns(limit: number, syncOnly = false) {
     return [...this.runs.values()]
       .filter(run => !syncOnly || run.trigger !== "immediate")
@@ -130,10 +151,35 @@ export class MemorySyncStore implements SyncStore {
 
   async saveRun(run: SyncRun) {
     const previous = this.runs.get(run.id);
-    this.runs.set(run.id, clone({
-      ...run, stopRequested: previous?.stopRequested, currentPath: previous?.currentPath ?? run.currentPath,
-    }));
-    return clone(run);
+    const expected = run.version ?? 0;
+    if (previous && (previous.version ?? 0) !== expected) {
+      throw new SyncRunVersionConflictError();
+    }
+    const next = clone({
+      ...run,
+      version: expected + 1,
+      stats: previous ? clone(previous.stats) : clone(run.stats),
+      stopRequested: previous?.stopRequested,
+      currentPath: previous?.currentPath ?? run.currentPath,
+    });
+    this.runs.set(run.id, next);
+    run.version = next.version;
+    run.stats = clone(next.stats);
+    return run;
+  }
+
+  async incrementRunStats(id: string, delta: SyncStatsDelta) {
+    const run = this.runs.get(id);
+    if (!run) return null;
+    run.stats = {
+      scanned: run.stats.scanned + (delta.scanned ?? 0),
+      copied: run.stats.copied + (delta.copied ?? 0),
+      skipped: run.stats.skipped + (delta.skipped ?? 0),
+      deleted: run.stats.deleted + (delta.deleted ?? 0),
+      failed: run.stats.failed + (delta.failed ?? 0),
+      bytes: run.stats.bytes + (delta.bytes ?? 0),
+    };
+    return clone(run.stats);
   }
 
   async beginImmediateCompletion(id: string) {

@@ -161,7 +161,9 @@ export const fileRepository = {
   async listChildren(bucketName: string, parentId: string): Promise<FileRecord[]> {
     const ids = await getList(keys.children(bucketName, parentId));
     return (await fileRepository.getMany(ids)).filter(file =>
-      !file.deletedAt && file.bucketName === bucketName && file.parentId === parentId);
+      !file.deletedAt &&
+      (!file.bucketName || file.bucketName === bucketName) &&
+      (!file.parentId || file.parentId === parentId));
   },
 
   async listByUser(userId: string): Promise<FileRecord[]> {

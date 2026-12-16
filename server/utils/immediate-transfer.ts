@@ -1,7 +1,7 @@
 import { ulid } from "ulidx";
 import { syncRunRepository } from "../repositories/sync";
 import { getSyncStore } from "../sync/runtime";
-import type { SyncStore } from "../sync/store";
+import type { SyncStatsDelta, SyncStore } from "../sync/store";
 import { keys } from "../storage/keys";
 import { setJson } from "../storage/kv";
 import { SCHEMA_VERSION, type SyncRun, type TransferItem } from "../storage/types";
@@ -9,7 +9,10 @@ import type { TransferMode, TransferResult } from "./transfer";
 
 const LEGACY_TRANSFER_JOB = "immediate-transfers";
 
-export type ImmediateJournal = Pick<SyncStore, "saveRun" | "beginImmediateCompletion"> & {
+export type ImmediateJournal = Pick<
+  SyncStore,
+  "saveRun" | "incrementRunStats" | "beginImmediateCompletion"
+> & {
   saveItem(item: TransferItem): Promise<void>;
 };
 
@@ -23,6 +26,7 @@ export function immediateJournal(store = getSyncStore()): ImmediateJournal {
         }
         return saved;
       },
+      incrementRunStats: (id, delta) => store.incrementRunStats(id, delta),
       async saveItem(item) {
         if (item.status === "pending" && !item.size) await store.upsertItems([item]);
         else await store.updateItem(item);
@@ -32,6 +36,20 @@ export function immediateJournal(store = getSyncStore()): ImmediateJournal {
   }
   return {
     saveRun: run => syncRunRepository.save({ ...run, jobId: LEGACY_TRANSFER_JOB }),
+    async incrementRunStats(id, delta) {
+      const run = await syncRunRepository.get(id);
+      if (!run) return null;
+      run.stats = {
+        scanned: run.stats.scanned + (delta.scanned ?? 0),
+        copied: run.stats.copied + (delta.copied ?? 0),
+        skipped: run.stats.skipped + (delta.skipped ?? 0),
+        deleted: run.stats.deleted + (delta.deleted ?? 0),
+        failed: run.stats.failed + (delta.failed ?? 0),
+        bytes: run.stats.bytes + (delta.bytes ?? 0),
+      };
+      await syncRunRepository.save(run);
+      return run.stats;
+    },
     async saveItem(item) {
       await setJson(keys.immediateTransferItem(item.id), item, 7 * 24 * 60 * 60);
     },
@@ -65,13 +83,27 @@ export async function executeImmediateTransfer(
     createdAt: startedAt, updatedAt: startedAt,
   };
   let result: TransferResult;
+  const addStats = async (delta: SyncStatsDelta) => {
+    const stats = await journal.incrementRunStats(id, delta);
+    if (stats) {
+      run.stats = stats;
+      return;
+    }
+    run.stats = {
+      scanned: run.stats.scanned + (delta.scanned ?? 0),
+      copied: run.stats.copied + (delta.copied ?? 0),
+      skipped: run.stats.skipped + (delta.skipped ?? 0),
+      deleted: run.stats.deleted + (delta.deleted ?? 0),
+      failed: run.stats.failed + (delta.failed ?? 0),
+      bytes: run.stats.bytes + (delta.bytes ?? 0),
+    };
+  };
   try {
     await journal.saveRun(run);
     await journal.saveItem(item);
     const prepared = await copy(id, async (bytes, count = 1) => {
       item.size = bytes;
-      run.stats.bytes = bytes;
-      run.stats.copied = count;
+      await addStats({ bytes: bytes - run.stats.bytes, copied: count - run.stats.copied });
       await journal.saveRun(run);
       await journal.saveItem(item);
     });
@@ -79,7 +111,7 @@ export async function executeImmediateTransfer(
     if (await journal.beginImmediateCompletion(id)) {
       if (prepared.removeSource) {
         await prepared.removeSource();
-        run.stats.deleted = 1;
+        await addStats({ deleted: 1 });
       }
       run.status = result.warning ? "partial" : "success";
       if (result.warning) run.errors.push({ path: input.sourcePath, message: result.warning });
@@ -91,7 +123,7 @@ export async function executeImmediateTransfer(
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
     run.status = "failed";
-    run.stats.failed = 1;
+    await addStats({ failed: 1 }).catch(() => { run.stats.failed += 1; });
     run.errors.push({ path: input.sourcePath, message });
     item.status = "failed";
     item.error = message;
