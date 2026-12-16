@@ -1,3 +1,4 @@
+import { foldersWithinSource, nextSyncName, syncFolderLabel, targetChildPrefix } from "../../app/utils/sync-form";
 import { createHash } from "node:crypto";
 import { prepareSystemWrite, recoverVerifiedSystemWrites } from "../services/files";
 import { eligibleReplayRun, requestDeadLetterReplay, saveDeadLetter } from "../sync/dead-letters";
@@ -1678,5 +1679,43 @@ describe("sync folder selection", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+describe("sync create form", () => {
+  it("generates a localized name and skips names already in use", () => {
+    const label = (number: number) => `同步任务 ${number}`;
+    assert.equal(nextSyncName([], label), "同步任务 1");
+    assert.equal(nextSyncName(["同步任务 3", " 同步任务 4 "], label), "同步任务 5");
+  });
+
+  it("uses a readable root and preserves storage-relative fields across save and edit", async () => {
+    const sourcePrefix = "projects";
+    const sourceFolders = foldersWithinSource(["projects/photos", "other", "projects-old"], sourcePrefix);
+    const targetPrefix = targetChildPrefix("archives", " December ");
+    const input = {
+      name: "Custom name", sourceStorageId: "primary", sourcePrefix, sourceFolders,
+      targetStorageId: "external", targetPrefix,
+    };
+    const store = new MemorySyncStore();
+    const job = { ...parseJobBody(input), id: "form", createdAt: 1, updatedAt: 1, schemaVersion: SCHEMA_VERSION };
+    await store.saveJob(job);
+    const saved = await store.getJob(job.id);
+    assert.ok(saved);
+    const edited = parseJobBody({ name: saved.name }, saved);
+    assert.deepEqual(edited.sourceFolders, ["projects/photos"]);
+    assert.equal(edited.sourcePrefix, "projects");
+    assert.equal(edited.targetPrefix, "archives/December");
+    assert.equal(edited.name, "Custom name");
+    assert.equal(syncFolderLabel(edited.targetPrefix, "Storage root"), "/archives/December");
+    assert.equal(syncFolderLabel("/", "Storage root"), "Storage root");
+  });
+
+  it("accepts a new destination child without path traversal or ambiguous escaping", () => {
+    assert.equal(targetChildPrefix("", "归档"), "归档");
+    for (const name of ["", " ", ".", "..", ".trash", "part/name", "part\\name", "%2f", "C:"]) {
+      assert.equal(targetChildPrefix("", name), undefined, name);
+    }
+    assert.equal(targetChildPrefix(".trash/old", "archive"), undefined);
   });
 });

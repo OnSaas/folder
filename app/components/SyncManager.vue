@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SyncJob, SyncRun } from "~~/server/storage/types";
-import { isFolderDescendant } from "~~/shared/utils/sync-scope";
+import { foldersWithinSource, nextSyncName, syncFolderLabel } from "~/utils/sync-form";
 
 const { t } = useI18n();
 const route = useRoute();
@@ -10,9 +10,12 @@ type JobRow = NonNullable<typeof jobs.value>[number];
 const { data: storages } = await useFetch("/api/storages");
 const formOpen = ref(false);
 const folderScope = ref(false);
+const folderDialogOpen = ref(false);
+const folderKind = ref<"source" | "target">("source");
 const historyOpen = ref(false);
 const deleteOpen = ref(false);
-const editingId = ref("");
+const editingJob = shallowRef<SyncJob>();
+const editingId = computed(() => editingJob.value?.id ?? "");
 const historyJob = ref<SyncJob>();
 const deleting = ref<SyncJob>();
 const runs = ref<SyncRun[]>([]);
@@ -27,13 +30,46 @@ const defaults = () => ({
   mode: "incremental",
   deletePolicy: "keep",
   conflict: "newer",
+  includes: "*",
   excludes: ".DS_Store, *.tmp",
+  retries: 3,
+  deleteThreshold: 100,
+  eventTrigger: undefined as boolean | undefined,
+  weeklyFullVerify: false,
   scheduleKind: "manual",
   everyMinutes: 60,
   cronExpr: "0 3 * * *",
   tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
 });
 const editing = ref(defaults());
+const advancedChanged = computed(() => {
+  const form = editing.value;
+  const baseline = defaults();
+  return !!editingId.value && (
+    form.deletePolicy !== baseline.deletePolicy || form.conflict !== baseline.conflict ||
+    form.includes !== baseline.includes || form.excludes !== baseline.excludes ||
+    form.retries !== baseline.retries || form.deleteThreshold !== baseline.deleteThreshold ||
+    form.weeklyFullVerify || (form.eventTrigger !== undefined && form.eventTrigger !== (form.scheduleKind !== "manual"))
+  );
+});
+const folderStorage = computed(() => folderKind.value === "source" ? editing.value.sourceStorageId : editing.value.targetStorageId);
+const folderPrefix = computed(() => folderKind.value === "source" ? editing.value.sourcePrefix : editing.value.targetPrefix);
+
+function openFolderDialog(kind: "source" | "target") {
+  folderKind.value = kind;
+  folderDialogOpen.value = true;
+}
+
+function chooseFolder(path: string) {
+  if (folderKind.value === "source") {
+    editing.value.sourcePrefix = path;
+    editing.value.sourceFolders = foldersWithinSource(editing.value.sourceFolders, path);
+    if (!editing.value.sourceFolders.length) changeScope(false);
+  } else {
+    editing.value.targetPrefix = path;
+  }
+  folderDialogOpen.value = false;
+}
 const modes: Record<string, string> = {
   incremental: "settings.syncIncremental", full: "settings.syncFull", transfer: "operations.transferMode",
 };
@@ -52,14 +88,17 @@ const storagePath = (id: string, path: string) => {
 const formatWhen = (value?: number) => value ? new Date(value).toLocaleString() : "—";
 
 async function openForm(job?: SyncJob) {
-  editingId.value = job?.id || "";
+  editingJob.value = job;
   const form = defaults();
   if (job) {
     Object.assign(form, {
       name: job.name, sourceStorageId: job.sourceStorageId || "primary",
       sourcePrefix: job.sourcePrefix, sourceFolders: [...(job.sourceFolders ?? [])], targetStorageId: job.targetStorageId, targetPrefix: job.targetPrefix,
       mode: job.mode, deletePolicy: job.deletePolicy, conflict: job.conflict,
+      includes: (job.includes ?? ["*"]).join(", "),
       excludes: job.excludes.join(", "), scheduleKind: job.schedule.kind,
+      retries: job.retries ?? form.retries, deleteThreshold: job.deleteThreshold ?? form.deleteThreshold,
+      eventTrigger: job.eventTrigger, weeklyFullVerify: job.weeklyFullVerify ?? form.weeklyFullVerify,
     });
     if (job.schedule.kind === "interval") form.everyMinutes = job.schedule.everyMinutes;
     if (job.schedule.kind === "cron") {
@@ -95,6 +134,7 @@ async function openForm(job?: SyncJob) {
       form.sourceStorageId = route.query.source;
     }
     if (typeof route.query.path === "string") form.sourcePrefix = route.query.path;
+    form.name = nextSyncName((jobs.value ?? []).map(job => job.name), number => t("operations.generatedName", { number }));
   }
   editing.value = form;
   folderScope.value = form.sourceFolders.length > 0;
@@ -134,7 +174,8 @@ const scopeOptions = computed(() => [
 ]);
 const scopeError = computed(() => {
   const base = editing.value.sourcePrefix.replace(/^\/+|\/+$/g, "");
-  return base && editing.value.sourceFolders.some(folder => folder !== base && !isFolderDescendant(folder, base))
+  const folders = editing.value.sourceFolders;
+  return foldersWithinSource(folders, base).length !== folders.length
     ? t("operations.folderOutsideSource") : "";
 });
 function changeScope(scoped: boolean) {
@@ -146,13 +187,18 @@ function updateFolders(folders: string[]) {
   if (!folders.length) changeScope(false);
 }
 function changeSource() {
-  editing.value.targetStorageId = "";
+  editing.value.sourcePrefix = "";
+  if (editing.value.sourceStorageId === editing.value.targetStorageId) {
+    editing.value.targetStorageId = "";
+    editing.value.targetPrefix = "";
+  }
   changeScope(false);
 }
 function save() {
   formTouched.value = true;
   if (formError.value || scopeError.value || (folderScope.value && !editing.value.sourceFolders.length)) return;
   const form = editing.value;
+  const previous = editingJob.value;
   const schedule = form.scheduleKind === "interval"
     ? { kind: "interval", everyMinutes: Number(form.everyMinutes) }
     : form.scheduleKind === "cron" ? { kind: "cron", expr: form.cronExpr, tz: form.tz } : { kind: "manual" };
@@ -162,7 +208,10 @@ function save() {
       body: {
         ...form, schedule,
         mirrorDeletes: form.deletePolicy !== "keep",
-        excludes: form.excludes.split(",").map(item => item.trim()).filter(Boolean),
+        includes: previous && form.includes === (previous.includes ?? ["*"]).join(", ")
+          ? previous.includes : form.includes.split(",").map(item => item.trim()).filter(Boolean),
+        excludes: previous && form.excludes === previous.excludes.join(", ")
+          ? previous.excludes : form.excludes.split(",").map(item => item.trim()).filter(Boolean),
       },
     });
     formOpen.value = false;
@@ -291,16 +340,24 @@ function status(job: JobRow) {
         </ul>
       </template>
     </UModal>
-    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'operations.addSync')" :ui="{ footer: 'justify-end' }">
+    <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'operations.addSync')"
+      :ui="{ header: 'px-4 py-3 sm:px-5 sm:py-3', body: 'p-4 sm:p-5', footer: 'justify-end px-4 py-3 sm:px-5 sm:py-3' }">
       <template #body>
-        <form id="sync-job-form" class="grid gap-3" @submit.prevent="save">
+        <form id="sync-job-form" class="grid gap-2.5" @submit.prevent="save">
           <UFormField :label="t('operations.name')" :error="formError">
             <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />
           </UFormField>
           <UFormField :label="t('operations.sourcePath')">
-            <USelect v-model="editing.sourceStorageId" :items="choices" class="w-full"
-              @update:model-value="changeSource" />
-            <UInput v-model="editing.sourcePrefix" placeholder="/" :aria-label="t('operations.sourcePath')" class="mt-1 w-full" />
+            <div class="grid grid-cols-2 gap-2">
+              <USelect v-model="editing.sourceStorageId" :items="choices" class="min-w-0 w-full"
+                :aria-label="t('operations.sourceStorage')" @update:model-value="changeSource" />
+              <UButton type="button" icon="lucide:folder" color="neutral" variant="outline"
+                class="min-w-0 justify-start" :title="syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot'))"
+                :aria-label="t('operations.chooseSourceFolder', { path: syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot')) })"
+                @click="openFolderDialog('source')">
+                <span class="truncate">{{ syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot')) }}</span>
+              </UButton>
+            </div>
           </UFormField>
           <UFormField :label="t('operations.syncScope')" :error="scopeError">
             <URadioGroup :model-value="folderScope ? 'folders' : 'all'" :items="scopeOptions" orientation="horizontal"
@@ -309,31 +366,43 @@ function status(job: JobRow) {
               :storage-id="editing.sourceStorageId" :source-prefix="editing.sourcePrefix" @update:model-value="updateFolders" />
           </UFormField>
           <UFormField :label="t('operations.targetPath')">
-            <USelect v-model="editing.targetStorageId" :items="targets" class="w-full" />
-            <UInput v-model="editing.targetPrefix" placeholder="/" :aria-label="t('operations.targetPath')" class="mt-1 w-full" />
+            <div class="grid grid-cols-2 gap-2">
+              <USelect v-model="editing.targetStorageId" :items="targets" class="min-w-0 w-full"
+                :placeholder="t('operations.selectStorage')" :aria-label="t('operations.targetStorage')"
+                @update:model-value="editing.targetPrefix = ''" />
+              <UButton type="button" icon="lucide:folder" color="neutral" variant="outline"
+                class="min-w-0 justify-start" :disabled="!editing.targetStorageId"
+                :title="syncFolderLabel(editing.targetPrefix, t('operations.folderRoot'))"
+                :aria-label="t('operations.chooseTargetFolder', { path: syncFolderLabel(editing.targetPrefix, t('operations.folderRoot')) })"
+                @click="openFolderDialog('target')">
+                <span class="truncate">{{ syncFolderLabel(editing.targetPrefix, t('operations.folderRoot')) }}</span>
+              </UButton>
+            </div>
           </UFormField>
-          <UFormField :label="t('operations.mode')">
-            <USelect
-              v-model="editing.mode"
-              class="w-full"
-              :items="[
-                { label: t('settings.syncIncremental'), value: 'incremental' },
-                { label: t('settings.syncFull'), value: 'full' },
-                { label: t('operations.transferMode'), value: 'transfer' },
-              ]"
-            />
-          </UFormField>
-          <UFormField :label="t('operations.schedule')">
-            <USelect
-              v-model="editing.scheduleKind"
-              class="w-full"
-              :items="[
-                { label: t('settings.syncManual'), value: 'manual' },
-                { label: t('settings.syncInterval'), value: 'interval' },
-                { label: t('settings.syncCron'), value: 'cron' },
-              ]"
-            />
-          </UFormField>
+          <div class="grid grid-cols-2 gap-2">
+            <UFormField :label="t('operations.mode')">
+              <USelect
+                v-model="editing.mode"
+                class="w-full"
+                :items="[
+                  { label: t('settings.syncIncremental'), value: 'incremental' },
+                  { label: t('settings.syncFull'), value: 'full' },
+                  { label: t('operations.transferMode'), value: 'transfer' },
+                ]"
+              />
+            </UFormField>
+            <UFormField :label="t('operations.schedule')">
+              <USelect
+                v-model="editing.scheduleKind"
+                class="w-full"
+                :items="[
+                  { label: t('settings.syncManual'), value: 'manual' },
+                  { label: t('settings.syncInterval'), value: 'interval' },
+                  { label: t('settings.syncCron'), value: 'cron' },
+                ]"
+              />
+            </UFormField>
+          </div>
           <UFormField v-if="editing.scheduleKind === 'interval'" :label="t('settings.syncEveryMinutes')">
             <UInput v-model="editing.everyMinutes" type="number" class="w-full" />
           </UFormField>
@@ -345,8 +414,11 @@ function status(job: JobRow) {
               <UInput v-model="editing.tz" class="w-full" />
             </UFormField>
           </template>
-          <details class="rounded-md border border-default px-3 py-2" :open="editing.deletePolicy === 'mirror'">
-            <summary class="cursor-pointer text-sm font-medium">{{ t("operations.advanced") }}</summary>
+          <details class="rounded-md border border-default px-3 py-2">
+            <summary class="cursor-pointer text-sm font-medium">
+              {{ t("operations.advanced") }}
+              <span v-if="advancedChanged" class="ml-1 text-xs text-muted">{{ t("operations.advancedCustomized") }}</span>
+            </summary>
             <div class="mt-3 grid gap-3">
               <UFormField :label="t('operations.deletePolicy')">
                 <USelect
@@ -370,9 +442,24 @@ function status(job: JobRow) {
                   ]"
                 />
               </UFormField>
+              <UFormField :label="t('operations.includes')">
+                <UInput v-model="editing.includes" class="w-full" />
+              </UFormField>
               <UFormField :label="t('settings.syncExcludes')">
                 <UInput v-model="editing.excludes" class="w-full" />
               </UFormField>
+              <div class="grid grid-cols-2 gap-2">
+                <UFormField :label="t('operations.retryCount')">
+                  <UInput v-model.number="editing.retries" type="number" step="any" min="0" max="10" class="w-full" />
+                </UFormField>
+                <UFormField :label="t('operations.deleteThreshold')">
+                  <UInput v-model.number="editing.deleteThreshold" type="number" step="any" min="0" class="w-full" />
+                </UFormField>
+              </div>
+              <UCheckbox :model-value="editing.eventTrigger ?? editing.scheduleKind !== 'manual'"
+                :label="t('operations.eventTrigger')" @update:model-value="editing.eventTrigger = $event === true" />
+              <UCheckbox :model-value="editing.weeklyFullVerify" :label="t('operations.weeklyFullVerify')"
+                @update:model-value="editing.weeklyFullVerify = $event === true" />
             </div>
           </details>
           <p v-if="editing.deletePolicy === 'mirror'" class="text-sm text-error">
@@ -386,6 +473,12 @@ function status(job: JobRow) {
           :disabled="!editing.targetStorageId || editing.targetStorageId === editing.sourceStorageId || Boolean(scopeError) || (folderScope && !editing.sourceFolders.length)">
           {{ t("common.save") }}
         </UButton>
+      </template>
+    </UModal>
+    <UModal v-model:open="folderDialogOpen" :title="t(folderKind === 'source' ? 'operations.sourcePath' : 'operations.targetPath')">
+      <template #body>
+        <SyncFolderPicker v-if="folderDialogOpen" :mode="folderKind" :storage-id="folderStorage"
+          :initial-path="folderPrefix" @choose="chooseFolder" />
       </template>
     </UModal>
   </section>
