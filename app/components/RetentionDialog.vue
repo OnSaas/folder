@@ -83,11 +83,11 @@ async function act(action: "save" | "preview" | "run" | "remove") {
       </div>
     </template>
     <template #footer>
-      <div class="flex w-full flex-wrap gap-2">
-        <UButton :disabled="loading || busy || !valid || !dirty" @click="act('save')">{{ t('retention.save') }}</UButton>
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton color="primary" variant="solid" :disabled="loading || busy || !valid || !dirty" @click="act('save')">{{ t('retention.save') }}</UButton>
         <UButton type="button" color="neutral" variant="outline" :disabled="loading || busy || !valid || rule?.available === false" @click="act('preview')">{{ t('retention.preview') }}</UButton>
         <UButton type="button" color="neutral" variant="outline" :disabled="loading || busy || dirty || !rule?.enabled || !rule.available" @click="act('run')">{{ t('retention.run') }}</UButton>
-        <UButton v-if="rule" type="button" color="error" variant="ghost" :disabled="busy" @click="act('remove')">{{ t('retention.remove') }}</UButton>
+        <UButton v-if="rule" type="button" color="error" variant="solid" :disabled="busy" @click="act('remove')">{{ t('retention.remove') }}</UButton>
       </div>
     </template>
   </UModal>

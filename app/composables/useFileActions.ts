@@ -7,9 +7,14 @@ export const useFileActions = () => {
   const toast = useToast();
   const { t } = useI18n();
   const { ask } = useConfirm();
+  const listedFiles = useState<IFile[]>("files", () => []);
 
   const notify = (title: string, color: "success" | "error" | "neutral" = "success") => {
     toast.add({ title, color });
+  };
+
+  const dropListed = (ids: string[]) => {
+    listedFiles.value = omitFileIds(listedFiles.value, ids);
   };
 
   const deleteFiles = async (files: string[]) => {
@@ -27,8 +32,10 @@ export const useFileActions = () => {
         method: "POST",
         body: JSON.stringify(files),
       });
-      if (data?.status === "success") notify(t("file.trashed"));
-      else notify(t("errors.generic"), "error");
+      if (data?.status === "success") {
+        dropListed(files);
+        notify(t("file.trashed"));
+      } else notify(t("errors.generic"), "error");
     } catch (err: any) {
       notify(err?.data?.message || t("errors.generic"), "error");
     } finally {
@@ -44,8 +51,10 @@ export const useFileActions = () => {
         method: "POST",
         body: JSON.stringify(files),
       });
-      if (data?.status === "success") notify(t("file.restored"));
-      else notify(t("errors.generic"), "error");
+      if (data?.status === "success") {
+        dropListed(files);
+        notify(t("file.restored"));
+      } else notify(t("errors.generic"), "error");
     } catch (err: any) {
       notify(err?.data?.message || t("errors.generic"), "error");
     } finally {
@@ -68,8 +77,10 @@ export const useFileActions = () => {
         method: "POST",
         body: { ids: files },
       });
-      if (data?.status === "success") notify(t("file.purged"));
-      else notify(t("errors.generic"), "error");
+      if (data?.status === "success") {
+        dropListed(files);
+        notify(t("file.purged"));
+      } else notify(t("errors.generic"), "error");
     } catch (err: any) {
       notify(err?.data?.message || t("errors.generic"), "error");
     } finally {
@@ -92,8 +103,10 @@ export const useFileActions = () => {
         method: "POST",
         body: { all: true },
       });
-      if (data?.status === "success") notify(t("file.emptied"));
-      else notify(t("errors.generic"), "error");
+      if (data?.status === "success") {
+        listedFiles.value = [];
+        notify(t("file.emptied"));
+      } else notify(t("errors.generic"), "error");
     } catch (err: any) {
       notify(err?.data?.message || t("errors.generic"), "error");
     } finally {

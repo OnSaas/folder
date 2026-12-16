@@ -172,7 +172,7 @@ const onUpload = async (event: Event) => {
         <span>{{ t("empty.noFiles") }}</span>
       </div>
 
-      <UButton v-if="cursor" class="mx-auto max-w-48" @click="loadMore">
+      <UButton v-if="cursor" color="neutral" variant="outline" class="mx-auto max-w-48" @click="loadMore">
         {{ t("list.loadMore") }}
       </UButton>
     </div>
@@ -205,8 +205,8 @@ const onUpload = async (event: Event) => {
       </UFormField>
     </template>
     <template #footer>
-      <UButton variant="ghost" @click="mkdirOpen = false">{{ t("common.cancel") }}</UButton>
-      <UButton :loading="busy" :disabled="Boolean(mkdirError)" @click="makeDir">{{ t("common.submit") }}</UButton>
+      <UButton color="neutral" variant="ghost" @click="mkdirOpen = false">{{ t("common.cancel") }}</UButton>
+      <UButton color="primary" variant="solid" :loading="busy" :disabled="Boolean(mkdirError)" @click="makeDir">{{ t("common.submit") }}</UButton>
     </template>
   </UModal>
 </template>

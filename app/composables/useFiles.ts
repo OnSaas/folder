@@ -9,12 +9,11 @@ export const useFiles = (endpoint: any = "root") => {
 
   const page = ref(1);
   const fetchFiles = async (reset: boolean) => {
-    if (reset) {
-      page.value = 1;
-      isEnd.value = true;
-    }
     if (loading.value) return;
     loading.value = true;
+    if (reset) {
+      page.value = 1;
+    }
     const filterQuery: { [key: string]: any } = {};
     if (filters.value) {
       Object.entries(filters.value).forEach(([key, value]) => {
@@ -32,7 +31,7 @@ export const useFiles = (endpoint: any = "root") => {
       trash: `/api/files/trash`,
     };
     try {
-      const { data } = await useFetch<FilesFetchResponse>(
+      const data = await $fetch<FilesFetchResponse>(
         endpoints[endpoint as keyof typeof endpoints] as string,
         {
           query: {
@@ -43,11 +42,11 @@ export const useFiles = (endpoint: any = "root") => {
           },
         }
       );
-      if (data.value && data.value.data) {
-        const incoming = data.value.data;
+      if (data?.data) {
+        const incoming = data.data;
         const merged = page.value === 1 ? incoming : [...files.value, ...incoming];
         files.value = dedupeFiles(merged, { keepSamePath: endpoint === "trash" });
-        isEnd.value = !data.value.nextPage;
+        isEnd.value = !data.nextPage;
       }
     } catch (err) {
       console.error("Error fetching files:", err);
@@ -60,16 +59,23 @@ export const useFiles = (endpoint: any = "root") => {
     page.value++;
     fetchFiles(false);
   };
+  const refresh = async () => {
+    const started = Date.now();
+    while (loading.value && Date.now() - started < 8000) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    await fetchFiles(true);
+  };
   watch(
     () => route.params.id,
-    (newId, oldId) => {
-      fetchFiles(true);
+    () => {
+      refresh();
     }
   );
   watch(
     [sortBy, order, filters],
     () => {
-      fetchFiles(true);
+      refresh();
     },
     { deep: true }
   );
@@ -92,6 +98,6 @@ export const useFiles = (endpoint: any = "root") => {
     onSort,
     onFilter,
     endpoint,
-    refresh: () => fetchFiles(true),
+    refresh,
   };
 };

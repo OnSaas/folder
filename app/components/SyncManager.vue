@@ -227,7 +227,7 @@ function status(job: JobRow) {
     <UModal v-model:open="deleteOpen" :title="t('common.delete')" :description="deleting?.name">
       <template #footer>
         <UButton color="neutral" variant="ghost" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
-        <UButton color="error" :loading="busy" @click="remove">{{ t("common.delete") }}</UButton>
+        <UButton color="error" variant="solid" :loading="busy" @click="remove">{{ t("common.delete") }}</UButton>
       </template>
     </UModal>
     <UModal v-model:open="historyOpen" :title="t('settings.syncHistory')" :description="historyJob?.name">

@@ -48,6 +48,13 @@ export function folderSizeText(
   return file.size ? format(file.size) : "—";
 }
 
+export function omitFileIds<T extends { id: string }>(files: T[], ids: readonly string[]): T[] {
+  if (!ids.length || !files.length) return files;
+  const drop = new Set(ids);
+  const next = files.filter((file) => !drop.has(file.id));
+  return next.length === files.length ? files : next;
+}
+
 export function dedupeFiles<T extends { id?: string; path?: string | null }>(
   files: T[],
   options: { keepSamePath?: boolean } = {}

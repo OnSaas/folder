@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dedupeFiles, fileKindKey, folderSizeText, listColumnWidths } from "./file-list";
+import { dedupeFiles, fileKindKey, folderSizeText, listColumnWidths, omitFileIds } from "./file-list";
 
 describe("folderSizeText", () => {
   const format = (bytes: number) => `${bytes} B`;
@@ -34,6 +34,19 @@ describe("list columns", () => {
     assert.equal(listColumnWidths.type, "w-24");
     assert.equal(fileKindKey("pdf"), "pdf");
     assert.equal(fileKindKey("weird"), "other");
+  });
+});
+
+describe("omitFileIds", () => {
+  it("drops trashed ids and keeps the rest of the list", () => {
+    const files = [
+      { id: "a", name: "a" },
+      { id: "b", name: "b" },
+      { id: "c", name: "c" },
+    ];
+    assert.deepEqual(omitFileIds(files, ["b", "missing"]).map((file) => file.id), ["a", "c"]);
+    assert.equal(omitFileIds(files, []), files);
+    assert.equal(omitFileIds(files, ["nope"]), files);
   });
 });
 

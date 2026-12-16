@@ -23,35 +23,26 @@ const mounts = computed(() =>
 );
 
 const groups = computed(() => {
-  const files = {
-    key: "files",
-    title: t("navigation.groupFiles"),
+  const places = {
+    key: "places",
     items: [
       { label: t("navigation.home"), icon: "lucide:home", to: "/" },
       { label: t("navigation.recent"), icon: "lucide:clock", to: "/recent" },
       { label: t("navigation.favorites"), icon: "lucide:star", to: "/favorites" },
     ] as NavItem[],
   };
-  const sync = {
-    key: "sync",
-    title: t("navigation.groupSync"),
+  const library = {
+    key: "library",
     items: [
       { label: t("operations.sync"), icon: "lucide:refresh-cw", to: "/sync" },
-    ] as NavItem[],
-  };
-  const system = {
-    key: "system",
-    title: t("navigation.groupSystem"),
-    items: [
       { label: t("navigation.trash"), icon: "lucide:trash", to: "/trash" },
       { label: t("navigation.settings"), icon: "lucide:settings", to: "/settings#general" },
     ] as NavItem[],
   };
-  const list = [files];
+  const list = [places];
   if (mounts.value.length) {
     list.push({
       key: "storage",
-      title: t("navigation.groupStorage"),
       items: mounts.value.map((mount) => ({
         label: displayName(mount.name),
         icon: "lucide:hard-drive",
@@ -61,7 +52,7 @@ const groups = computed(() => {
       })),
     });
   }
-  list.push(sync, system);
+  list.push(library);
   return list;
 });
 
@@ -76,9 +67,12 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
       aside ? 'translate-x-0' : '-translate-x-full',
     ]"
   >
-    <div class="flex min-h-0 flex-1 flex-col gap-5">
-      <div v-for="group in groups" :key="group.key" class="flex flex-col gap-0.5">
-        <p class="px-2 pb-1 text-[11px] font-medium tracking-wide text-muted">{{ group.title }}</p>
+    <div class="flex min-h-0 flex-1 flex-col">
+      <div
+        v-for="(group, index) in groups"
+        :key="group.key"
+        :class="['flex flex-col gap-0.5', index > 0 ? 'mt-3 border-t border-default pt-3' : '']"
+      >
         <NuxtLink
           v-for="item in group.items"
           :key="item.to"

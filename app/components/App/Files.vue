@@ -185,6 +185,8 @@ watch(filesTick, () => refresh());
     </div>
     <UButton
       v-if="!isEnd && !loading"
+      color="neutral"
+      variant="outline"
       @click="loadMore"
       class="mx-auto max-w-48"
     >
