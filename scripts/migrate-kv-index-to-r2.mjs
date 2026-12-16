@@ -7,6 +7,12 @@
  * Read-only on KV. Writes one R2 object, or nothing with --dry-run.
  * Does not embed credentials.
  *
+ * idx:path values in production are raw ULID strings, not JSON. A value such
+ * as 01M9TA5VP0H36B3DW6QVZPD9HG makes JSON.parse throw "Unexpected number".
+ * List and file values are usually JSON. A legacy list may also be one raw id.
+ * Values that still cannot be read are skipped and reported. They do not
+ * abort the rest of the migration.
+ *
  *   CLOUDFLARE_ACCOUNT_ID or CF_ACCOUNT_ID
  *   CLOUDFLARE_API_TOKEN or CF_API_TOKEN
  *   CLOUDFLARE_KV_NAMESPACE_ID, otherwise title lookup
@@ -31,8 +37,66 @@ export function isLegacyIndexKey(key) {
   return /^(file:|idx:(?:path:|children:|trash:|favorites:)|idx:user:.+:(?:files|root)$)/.test(key);
 }
 
+/**
+ * Turn one KV body into a value. JSON objects, arrays, and strings pass
+ * through. A raw id (JSON.parse throws, and the text is not a broken
+ * object, array, or quoted string) is kept as that string. Two encodings
+ * are peeled so a JSON string of JSON still yields the inner value.
+ */
+export function decodeKvValue(input) {
+  let current = input;
+  for (let depth = 0; depth < 2 && typeof current === "string"; depth += 1) {
+    const trimmed = current.replace(/^\uFEFF/, "").trim();
+    if (!trimmed) return { error: "empty value" };
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed === "string" && parsed === trimmed) break;
+      current = parsed;
+    } catch {
+      if (trimmed[0] === "{" || trimmed[0] === "[" || trimmed[0] === "\"") {
+        return { error: "invalid JSON" };
+      }
+      return { value: trimmed };
+    }
+  }
+  return { value: current };
+}
+
+function isId(value) {
+  return typeof value === "string" && value.length > 0 && !/\s/.test(value);
+}
+
+function stringList(value) {
+  const decoded = decodeKvValue(value);
+  if (decoded.error) return null;
+  const item = decoded.value;
+  if (Array.isArray(item)) {
+    if (item.every(isId)) return [...new Set(item)];
+    return null;
+  }
+  if (isId(item)) return [item];
+  return null;
+}
+
+function fileId(value) {
+  const decoded = decodeKvValue(value);
+  if (decoded.error || !isId(decoded.value)) return null;
+  return decoded.value;
+}
+
+const listReason = "expected a string id or a list of strings";
+
 export function mapLegacyIndex(entries, updatedAt) {
-  const values = new Map(entries);
+  const values = new Map();
+  const unparsed = [];
+  for (const [key, value] of entries) {
+    const decoded = decodeKvValue(value);
+    if (decoded.error) {
+      if (isLegacyIndexKey(key)) unparsed.push({ key, reason: decoded.error });
+      continue;
+    }
+    values.set(key, decoded.value);
+  }
   const owners = new Map();
   const parents = new Map();
   const paths = new Map();
@@ -40,31 +104,38 @@ export function mapLegacyIndex(entries, updatedAt) {
     const owner = /^idx:user:(.+):(?:files|root)$|^idx:trash:(.+)$/.exec(key);
     const parent = /^idx:children:([^:]+):(.+)$/.exec(key);
     const path = /^idx:path:([^:]+):(.+)$/.exec(key);
-    if (owner && Array.isArray(value)) {
-      for (const id of value) owners.set(id, owner[1] ?? owner[2]);
+    if (owner) {
+      const ids = stringList(value);
+      if (!ids) unparsed.push({ key, reason: listReason });
+      else for (const id of ids) owners.set(id, owner[1] ?? owner[2]);
+    } else if (parent) {
+      const ids = stringList(value);
+      if (!ids) unparsed.push({ key, reason: listReason });
+      else for (const id of ids) parents.set(id, { bucketName: parent[1], parentId: parent[2] });
+    } else if (path) {
+      const id = fileId(value);
+      if (!id) unparsed.push({ key, reason: "expected a file id string" });
+      else paths.set(id, { bucketName: path[1], path: path[2] });
     }
-    if (parent && Array.isArray(value)) {
-      for (const id of value) parents.set(id, { bucketName: parent[1], parentId: parent[2] });
-    }
-    if (path && typeof value === "string") paths.set(value, { bucketName: path[1], path: path[2] });
   }
   const records = [];
   const favorites = {};
   const skipped = [];
   for (const [key, value] of values) {
     if (key.startsWith("idx:favorites:")) {
-      if (!Array.isArray(value) || value.some(id => typeof id !== "string")) {
-        throw new Error(`Invalid KV favorites record ${key}`);
-      }
-      Object.defineProperty(favorites, key.slice("idx:favorites:".length), {
-        value: [...new Set(value)], enumerable: true,
+      const ids = stringList(value);
+      if (!ids) unparsed.push({ key, reason: listReason });
+      else Object.defineProperty(favorites, key.slice("idx:favorites:".length), {
+        value: ids, enumerable: true,
       });
     }
     if (!key.startsWith("file:")) continue;
-    if (!value || typeof value !== "object" || Array.isArray(value) || value.id !== key.slice(5)) {
-      throw new Error(`Invalid KV file record ${key}`);
+    const record = decodeKvValue(value).value;
+    if (!record || typeof record !== "object" || Array.isArray(record) || record.id !== key.slice(5)) {
+      unparsed.push({ key, reason: "file value is not a record for this key" });
+      continue;
     }
-    const { visibility, sharedCount, ...file } = value;
+    const { visibility, sharedCount, ...file } = record;
     const listedParent = parents.get(file.id);
     const listedPath = paths.get(file.id);
     file.userId ||= owners.get(file.id);
@@ -74,7 +145,8 @@ export function mapLegacyIndex(entries, updatedAt) {
     if (file.type === undefined && file.contentType === "folder") file.type = "folder";
     if ([file.userId, file.bucketName, file.parentId, file.path, file.type, file.name]
       .some(field => typeof field !== "string" || field.length === 0)) {
-      throw new Error(`Could not resolve required metadata for ${key}`);
+      unparsed.push({ key, reason: "missing required metadata" });
+      continue;
     }
     const relative = file.path.replace(/^\/+/, "").split("/");
     if (relative[0] === ".folder" || (relative[0] === file.bucketName && relative[1] === ".folder")) {
@@ -84,9 +156,9 @@ export function mapLegacyIndex(entries, updatedAt) {
     records.push(file);
   }
   // Existing path owners win lookups if the old index contains duplicate live rows.
-  const pathPriority = file => values.get(`idx:path:${file.bucketName}:${file.path}`) === file.id ? 1 : 0;
+  const pathPriority = file => fileId(values.get(`idx:path:${file.bucketName}:${file.path}`)) === file.id ? 1 : 0;
   records.sort((a, b) => pathPriority(a) - pathPriority(b) || a.id.localeCompare(b.id));
-  return { index: { version: 1, updatedAt, records, favorites }, skipped };
+  return { index: { version: 1, updatedAt, records, favorites }, skipped, unparsed };
 }
 
 export function verifyIndex(expected, actual) {
@@ -171,16 +243,22 @@ async function readKvIndex(config, namespaceId) {
   const base = `${API}/accounts/${encodeURIComponent(config.accountId)}/storage/kv/namespaces/${encodeURIComponent(namespaceId)}`;
   const listed = new Set();
   const cursors = new Set();
-  const get = async (target) => {
-    const response = await fetch(target, { method: "GET", headers: { authorization: `Bearer ${config.token}` } });
+  const headers = { authorization: `Bearer ${config.token}` };
+  const getJson = async (target) => {
+    const response = await fetch(target, { method: "GET", headers });
     if (!response.ok) throw new Error(`Cloudflare KV request failed (HTTP ${response.status})`);
     return response.json();
+  };
+  const getText = async (target) => {
+    const response = await fetch(target, { method: "GET", headers });
+    if (!response.ok) throw new Error(`Cloudflare KV request failed (HTTP ${response.status})`);
+    return response.text();
   };
   let cursor;
   do {
     const query = new URLSearchParams({ limit: "1000" });
     if (cursor) query.set("cursor", cursor);
-    const page = await get(`${base}/keys?${query}`);
+    const page = await getJson(`${base}/keys?${query}`);
     if (!page.success || !Array.isArray(page.result)) throw new Error("Cloudflare KV list failed");
     for (const { name } of page.result) if (isLegacyIndexKey(name)) listed.add(name);
     cursor = page.result_info?.cursor;
@@ -190,8 +268,13 @@ async function readKvIndex(config, namespaceId) {
   const names = [...listed].sort();
   const entries = [];
   for (let offset = 0; offset < names.length; offset += 16) {
-    const batch = await Promise.all(names.slice(offset, offset + 16).map(async key =>
-      [key, await get(`${base}/values/${encodeURIComponent(key)}`)]));
+    const batch = await Promise.all(names.slice(offset, offset + 16).map(async (key) => {
+      const text = await getText(`${base}/values/${encodeURIComponent(key)}`);
+      const decoded = decodeKvValue(text);
+      // Keep the original text when it cannot be decoded so the backup still
+      // contains the body. mapLegacyIndex reports that key and continues.
+      return [key, decoded.error ? text : decoded.value];
+    }));
     entries.push(...batch);
   }
   return entries;
@@ -305,13 +388,16 @@ async function main() {
   const exportedAt = Date.now();
   await writeFile(values.backup, JSON.stringify({ version: 1, exportedAt, entries }, null, 2) + "\n",
     { flag: "wx", mode: 0o600 });
-  const { index, skipped } = mapLegacyIndex(entries, exportedAt);
+  const { index, skipped, unparsed } = mapLegacyIndex(entries, exportedAt);
   console.log(JSON.stringify({
     kvIndexKeys: entries.length, records: index.records.length,
     folders: index.records.filter(file => file.type === "folder").length,
     trashed: index.records.filter(file => file.deletedAt).length,
     favorites: Object.values(index.favorites).flat().length,
-    hiddenRecordsExcluded: skipped.length, bytes: Buffer.byteLength(JSON.stringify(index)),
+    hiddenRecordsExcluded: skipped.length,
+    unparsed: unparsed.length,
+    unparsedKeys: unparsed,
+    bytes: Buffer.byteLength(JSON.stringify(index)),
     dryRun: Boolean(values["dry-run"]),
   }));
   if (!values["dry-run"]) await writeAndVerify(index, values.force, config);

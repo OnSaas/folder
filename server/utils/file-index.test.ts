@@ -2,7 +2,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  DEFAULT_KV_TITLE, DEFAULT_R2_BUCKET, isLegacyIndexKey, mapLegacyIndex, migrationConfig, selectNamespace, verifyIndex,
+  DEFAULT_KV_TITLE, DEFAULT_R2_BUCKET, decodeKvValue, isLegacyIndexKey, mapLegacyIndex, migrationConfig, selectNamespace, verifyIndex,
 } from "../../scripts/migrate-kv-index-to-r2.mjs";
 import { fileRepository } from "../repositories/file";
 import { favoriteRepository } from "../repositories/favorite";
@@ -275,6 +275,62 @@ test("migration selects legacy index keys and verifies record counts and samples
   assert.throws(() => verifyIndex(index, { ...index, records: [live] }), /count/);
 });
 
+test("migration accepts a raw ULID idx:path value and reports unparseable legacy values", () => {
+  const id = "01M9TA5VP0H36B3DW6QVZPD9HG";
+  assert.throws(() => JSON.parse(id), /Unexpected number in JSON/);
+  assert.equal(decodeKvValue(id).value, id);
+  assert.equal(decodeKvValue(`"${id}"`).value, id);
+  assert.deepEqual(decodeKvValue(`["${id}"]`).value, [id]);
+  assert.equal(decodeKvValue("{not json").error, "invalid JSON");
+
+  const live = file(id, "box/live.txt", { userId: "", parentId: "", bucketName: "" });
+  const other = file("other", "box/live.txt");
+  const fromText = file("json", "box/json.txt");
+  const entries = [
+    ["file:" + id, live],
+    ["file:other", other],
+    ["file:json", JSON.stringify(fromText)],
+    ["idx:path:box:box/live.txt", id],
+    ["idx:path:box:box/json.txt", JSON.stringify("json")],
+    ["idx:user:owner:files", id],
+    ["idx:user:owner:root", id],
+    ["idx:children:box:root", id],
+    ["idx:trash:owner", id],
+    ["idx:favorites:owner", id],
+    ["file:broken", "{not json"],
+    ["file:plain", "not-a-record"],
+    ["file:incomplete", { id: "incomplete" }],
+    ["idx:favorites:bad", "{nope"],
+    ["idx:children:box:bad", 12],
+    ["idx:trash:bad", ["keep", 1]],
+    ["idx:user:bad:files", { nope: true }],
+    ["idx:user:bad:root", ""],
+    ["idx:path:box:box/nope.txt", ["not-a-string"]],
+  ];
+  const { index, skipped, unparsed } = mapLegacyIndex(entries, 50);
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(index.records.map(row => row.id), ["other", id, "json"]);
+  const migrated = index.records.find(row => row.id === id);
+  assert.equal(migrated?.path, "box/live.txt");
+  assert.equal(migrated?.userId, "owner");
+  assert.equal(migrated?.parentId, "root");
+  assert.equal(migrated?.bucketName, "box");
+  assert.deepEqual(index.records.find(row => row.id === "json"), fromText);
+  assert.deepEqual((index.favorites as { owner?: string[] }).owner, [id]);
+  assert.equal(index.records.some(row => row.id === "incomplete" || row.id === "plain"), false);
+  const reasons = Object.fromEntries(unparsed.map(row => [row.key, row.reason]));
+  assert.equal(reasons["file:broken"], "invalid JSON");
+  assert.equal(reasons["file:plain"], "file value is not a record for this key");
+  assert.equal(reasons["file:incomplete"], "missing required metadata");
+  assert.equal(reasons["idx:favorites:bad"], "invalid JSON");
+  assert.equal(reasons["idx:children:box:bad"], "expected a string id or a list of strings");
+  assert.equal(reasons["idx:trash:bad"], "expected a string id or a list of strings");
+  assert.equal(reasons["idx:user:bad:files"], "expected a string id or a list of strings");
+  assert.equal(reasons["idx:user:bad:root"], "empty value");
+  assert.equal(reasons["idx:path:box:box/nope.txt"], "expected a file id string");
+  assert.equal(Object.keys(reasons).length, 9);
+});
+
 test("migration config defaults to the folder-kv title and the folder R2 bucket", () => {
   const config = migrationConfig({
     CF_ACCOUNT_ID: "acct",
@@ -312,5 +368,9 @@ test("migration KV reader only issues GET requests", () => {
   const reader = source.slice(source.indexOf("async function readKvIndex"), source.indexOf("function r2ApiUrl"));
   assert.match(reader, /method: "GET"/);
   assert.doesNotMatch(reader, /method:\s*"(PUT|POST|DELETE|PATCH)"/);
+  assert.match(reader, /getText\(`\$\{base\}\/values\/\$\{encodeURIComponent\(key\)\}`\)/);
+  assert.match(reader, /decodeKvValue\(text\)/);
+  assert.match(reader, /response\.text\(\)/);
+  assert.doesNotMatch(reader, /getJson\(`\$\{base\}\/values\//);
   assert.doesNotMatch(source, /storage\/kv\/namespaces\/\$\{[^}]+\}\/(bulk|values\/[^`]*",\s*\{[^}]*method:\s*"PUT")/);
 });
