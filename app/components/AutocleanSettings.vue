@@ -26,8 +26,7 @@ const form = reactive({
   trashDays: String(DEFAULT_AUTOCLEAN_SETTINGS.trashDays),
 });
 
-const formatWhen = (timestamp: number) =>
-  new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeStyle: "short" }).format(timestamp);
+const formatWhen = (timestamp: number) => formatRelative(timestamp, t, locale.value);
 
 const summary = computed(() => {
   if (!preview.value) return "";
@@ -122,14 +121,21 @@ onMounted(async () => {
 
 <template>
   <section class="flex min-w-0 flex-col gap-4">
-    <h2 class="text-base font-medium">{{ t("autoclean.title") }}</h2>
-    <p class="text-sm text-muted">{{ t("autoclean.intro") }}</p>
+    <SectionTitle icon="lucide:eraser" :title="t('autoclean.title')">
+      <InfoHint :label="t('autoclean.title')">
+        <p>{{ t("autoclean.intro") }}</p>
+        <p>{{ t("autoclean.later") }}</p>
+      </InfoHint>
+    </SectionTitle>
     <p v-if="loading" class="text-sm text-muted">{{ t("common.loading") }}</p>
 
-    <h3 class="text-sm font-medium">{{ t("autoclean.logs") }}</h3>
+    <SectionTitle as="h3" icon="lucide:scroll-text" :title="t('autoclean.logs')">
+      <InfoHint :label="t('autoclean.logs')">{{ t("autoclean.logsHelp") }}</InfoHint>
+    </SectionTitle>
     <ul class="divide-y divide-default rounded-md border border-default">
-      <li class="flex min-h-14 items-center justify-between gap-3 px-4 py-3">
-        <span class="text-sm">{{ t("autoclean.logsSwitch") }}</span>
+      <li class="flex h-14 items-center gap-3 px-3">
+        <Icon name="lucide:scroll-text" class="size-4 shrink-0 text-muted" />
+        <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.logsSwitch") }}</span>
         <USwitch
           :model-value="form.logsEnabled"
           :aria-label="t('autoclean.logsSwitch')"
@@ -137,38 +143,43 @@ onMounted(async () => {
           @update:model-value="form.logsEnabled = Boolean($event)"
         />
       </li>
-      <li class="flex min-h-14 flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <span class="text-sm">{{ t("autoclean.count") }}</span>
+      <li class="flex h-14 items-center gap-3 px-3">
+        <Icon name="lucide:hash" class="size-4 shrink-0 text-muted" />
+        <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.count") }}</span>
         <UInput
           v-model="form.logKeepCount"
           type="number"
           inputmode="numeric"
           :min="AUTOCLEAN_COUNT_MIN"
           :max="AUTOCLEAN_COUNT_MAX"
-          class="w-full sm:w-36"
+          class="w-24 shrink-0"
+          :title="t('autoclean.countHint')"
           :aria-label="t('autoclean.count')"
         />
       </li>
-      <li class="flex min-h-14 flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <span class="text-sm">{{ t("autoclean.days") }}</span>
+      <li class="flex h-14 items-center gap-3 px-3">
+        <Icon name="lucide:calendar" class="size-4 shrink-0 text-muted" />
+        <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.days") }}</span>
         <UInput
           v-model="form.logKeepDays"
           type="number"
           inputmode="numeric"
           :min="AUTOCLEAN_DAYS_MIN"
           :max="AUTOCLEAN_DAYS_MAX"
-          class="w-full sm:w-36"
+          class="w-24 shrink-0"
+          :title="t('autoclean.daysHint')"
           :aria-label="t('autoclean.days')"
         />
       </li>
     </ul>
-    <p class="text-xs text-muted">{{ t("autoclean.countHint") }} · {{ t("autoclean.daysHint") }}</p>
-    <p class="text-sm text-muted">{{ t("autoclean.logsHelp") }}</p>
 
-    <h3 class="text-sm font-medium">{{ t("autoclean.trash") }}</h3>
+    <SectionTitle as="h3" icon="lucide:trash" :title="t('autoclean.trash')">
+      <InfoHint :label="t('autoclean.trash')">{{ t("autoclean.trashHelp") }}</InfoHint>
+    </SectionTitle>
     <ul class="divide-y divide-default rounded-md border border-default">
-      <li class="flex min-h-14 items-center justify-between gap-3 px-4 py-3">
-        <span class="text-sm">{{ t("autoclean.trashSwitch") }}</span>
+      <li class="flex h-14 items-center gap-3 px-3">
+        <Icon name="lucide:trash" class="size-4 shrink-0 text-muted" />
+        <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.trashSwitch") }}</span>
         <USwitch
           :model-value="form.trashEnabled"
           :aria-label="t('autoclean.trashSwitch')"
@@ -176,41 +187,41 @@ onMounted(async () => {
           @update:model-value="onTrash(Boolean($event))"
         />
       </li>
-      <li class="flex min-h-14 flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <span class="text-sm">{{ t("autoclean.trashDays") }}</span>
+      <li class="flex h-14 items-center gap-3 px-3">
+        <Icon name="lucide:calendar" class="size-4 shrink-0 text-muted" />
+        <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.trashDays") }}</span>
         <UInput
           v-model="form.trashDays"
           type="number"
           inputmode="numeric"
           :min="AUTOCLEAN_DAYS_MIN"
           :max="AUTOCLEAN_DAYS_MAX"
-          class="w-full sm:w-36"
+          class="w-24 shrink-0"
+          :title="t('autoclean.daysHint')"
           :aria-label="t('autoclean.trashDays')"
         />
       </li>
     </ul>
-    <p class="text-sm text-muted">{{ t("autoclean.trashHelp") }}</p>
-    <p v-if="form.trashEnabled && preview" class="text-sm">{{ t("autoclean.enableWarn", { count: preview.count, size: formatStorageSize(preview.bytes) }) }}</p>
+    <p v-if="form.trashEnabled && preview" class="text-sm text-error">{{ t("autoclean.enableWarn", { count: preview.count, size: formatStorageSize(preview.bytes) }) }}</p>
 
     <div class="flex flex-wrap gap-2">
-      <UButton type="button" color="neutral" variant="outline" :loading="previewing" :disabled="loading" @click="loadPreview">
+      <UButton type="button" color="neutral" variant="outline" :loading="previewing" :disabled="loading" :title="t('autoclean.previewSafe')" @click="loadPreview">
         {{ t("autoclean.preview") }}
       </UButton>
       <UButton type="button" color="primary" variant="solid" :loading="saving" :disabled="loading" @click="save">
         {{ t("common.save") }}
       </UButton>
     </div>
-    <p class="text-sm text-muted">{{ t("autoclean.later") }}</p>
     <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
 
     <div v-if="preview" class="flex min-w-0 flex-col gap-2">
       <p class="text-sm">{{ summary }}</p>
-      <p class="text-xs text-muted">{{ t("autoclean.previewSafe") }}</p>
-      <p v-if="!preview.items.length" class="rounded-md border border-default p-4 text-sm text-muted">{{ t("autoclean.previewEmpty") }}</p>
+      <EmptyState v-if="!preview.items.length" icon="lucide:trash" :text="t('autoclean.previewEmpty')" />
       <ul v-else class="max-h-64 divide-y divide-default overflow-auto rounded-md border border-default">
-        <li v-for="item in preview.items" :key="item.id" class="flex min-w-0 flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <span class="min-w-0 text-sm break-all">{{ item.name }}</span>
-          <span class="shrink-0 text-xs text-muted">
+        <li v-for="item in preview.items" :key="item.id" class="flex h-12 min-w-0 items-center gap-2 px-3">
+          <Icon name="lucide:file" class="size-4 shrink-0 text-muted" />
+          <span class="min-w-0 flex-1 truncate text-sm" :title="item.name">{{ item.name }}</span>
+          <span class="shrink-0 text-xs text-muted tabular-nums">
             <time :datetime="new Date(item.deletedAt).toISOString()">{{ formatWhen(item.deletedAt) }}</time>
             · {{ formatStorageSize(item.size) }}
           </span>

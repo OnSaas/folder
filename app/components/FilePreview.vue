@@ -11,8 +11,8 @@ watch(opened, () => {
 <template>
   <UModal v-if="opened >= 0" v-model:open="open" fullscreen>
     <template #content>
-      <div class="flex flex-row">
-        <div class="h-full w-full flex justify-center items-center">
+      <div class="flex h-dvh flex-col md:flex-row">
+        <div class="flex min-h-0 w-full flex-1 items-center justify-center">
           <Transition name="fade" mode="out-in">
             <div
               v-if="file"
@@ -27,19 +27,19 @@ watch(opened, () => {
           </Transition>
         </div>
         <div
-          class="min-w-96 w-96 border-l border-neutral-200/70 h-screen bg-neutral-100 flex flex-col"
+          class="flex max-h-[46%] w-full shrink-0 flex-col border-t border-default bg-muted md:h-dvh md:max-h-none md:w-96 md:border-t-0 md:border-l"
         >
           <div
-            class="h-16 min-h-16 border-b border-neutral-200/70 bg-white w-full flex justify-between items-center px-4"
+            class="flex h-14 min-h-14 w-full items-center justify-between gap-2 border-b border-default bg-elevated px-4"
           >
-            <h4>{{ file?.name }}</h4>
-            <UButton icon="lucide:x" @click="open = false" />
+            <h4 class="min-w-0 truncate text-sm font-medium">{{ file?.name }}</h4>
+            <UButton icon="lucide:x" color="neutral" variant="ghost" :aria-label="$t('common.close')" @click="open = false" />
           </div>
-          <div class="grow w-full overflow-auto">
+          <div class="w-full grow overflow-auto bg-elevated">
             <FileInfo v-if="file" :file="file" />
           </div>
           <div
-            class="h-16 min-h-16 border-t border-neutral-200/70 bg-white w-full flex justify-start items-center px-4"
+            class="flex h-14 min-h-14 w-full items-center justify-start border-t border-default bg-elevated px-4"
           >
             <UButton
               v-if="opened > 0"

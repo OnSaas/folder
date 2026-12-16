@@ -39,8 +39,8 @@ const submit = async () => {
           <UInput
             v-model="password"
             type="password"
+            icon="lucide:lock"
             @input="touched = true"
-            :placeholder="$t('auth.passwordPlaceholder')"
             autocomplete="current-password"
             class="w-full"
           />

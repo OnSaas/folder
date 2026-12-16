@@ -16,7 +16,7 @@ const onMove = () => {
 </script>
 <template>
   <UModal
-    :title="$t('move.title', { name: file.name, type: file.type })"
+    :title="$t('move.title', { name: file.name, type: $t(`kinds.${fileKindKey(file.type)}`) })"
   >
     <template #body>
       <UAlert

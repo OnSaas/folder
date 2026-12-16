@@ -1,5 +1,6 @@
 <script setup lang="ts">
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const menuPosition = useFileMenuPosition();
 const toast = useToast();
 const { data: runs, refresh: refreshRuns, error: runError } = await useFetch("/api/transfers");
 const { data: activity, refresh: refreshActivity, error: activityError } = await useFetch("/api/transfers/activity");
@@ -9,8 +10,23 @@ const tabs = computed(() => [
   { label: t("operations.activity"), value: "activity" },
 ]);
 const busy = ref("");
-const formatWhen = (value: number) => new Date(value).toLocaleString();
+const formatWhen = (value: number) => formatRelative(value, t, locale.value) || "—";
 const active = (status: string) => status === "running" || status === "queued";
+const eventIcons: Record<string, string> = {
+  put: "lucide:upload",
+  mkdir: "lucide:folder-plus",
+  delete: "lucide:trash",
+  move: "lucide:folder-input",
+  copy: "lucide:copy",
+  rename: "lucide:pencil",
+};
+const recordTone = (status: string): "ok" | "run" | "error" | "off" =>
+  active(status) ? "run" : status === "success" ? "ok" : status === "cancelled" || status === "paused" ? "off" : "error";
+const recordLabel = (run: NonNullable<typeof runs.value>[number]) => {
+  const base = t(`operations.status.${run.status}`);
+  if (active(run.status) && !run.canStop) return `${base} · ${t("operations.controlUnavailable")}`;
+  return base;
+};
 const progressValue = (run: NonNullable<typeof runs.value>[number]) => {
   if (run.trigger !== "immediate") return undefined;
   const total = Number(run.stats?.scanned || 0);
@@ -56,56 +72,63 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
 <template>
   <section class="min-w-0 space-y-3" aria-labelledby="sync-records-heading">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="sync-records-heading" class="min-w-0 text-base font-medium text-highlighted">{{ t("operations.recordSection") }}</h2>
+      <SectionTitle icon="lucide:list" title-id="sync-records-heading" :title="t('operations.recordSection')" />
       <UButton icon="lucide:rotate-cw" color="neutral" variant="ghost" :aria-label="t('operations.refresh')" @click="refresh" />
     </div>
     <UTabs v-model="tab" :items="tabs" :content="false" class="w-full max-w-md" />
 
     <div v-if="tab === 'transfers'" class="min-w-0">
       <p v-if="runError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
-      <p v-else-if="!runs?.length" class="text-sm text-muted">{{ t("operations.noTransfers") }}</p>
+      <EmptyState v-else-if="!runs?.length" icon="lucide:arrow-left-right" :text="t('operations.noTransfers')" />
       <ul v-else class="divide-y divide-default rounded-md border border-default">
-        <li v-for="run in runs" :key="run.id" class="min-w-0 space-y-2 px-3 py-3 sm:px-4">
-          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <UTooltip :text="t(`operations.status.${run.status}`)">
-                  <span tabindex="0" role="img" :aria-label="t(`operations.status.${run.status}`)"
-                    class="size-2 shrink-0 rounded-full"
-                    :class="active(run.status) ? 'bg-primary' : run.status === 'success' ? 'bg-success' : run.status === 'cancelled' ? 'bg-neutral-400' : 'bg-error'" />
-                </UTooltip>
-                <span class="truncate text-sm font-medium">{{ run.trigger === "immediate" ? t(run.mode === "move" ? "operations.moveAcross" : "operations.copyAcross") : run.name }}</span>
-              </div>
-              <p class="truncate text-xs text-muted">{{ run.trigger === "immediate" ? t("operations.immediateFiles", { copied: run.stats.copied, total: run.stats.scanned }) : t("operations.files", { count: run.stats.copied }) }} · {{ formatBytes(run.stats.bytes) }} · {{ formatWhen(run.startedAt) }}</p>
-            </div>
-            <UDropdownMenu v-if="actions(run).length" :items="actions(run)">
+        <li v-for="run in runs" :key="run.id" class="min-w-0 px-3 py-2">
+          <div class="flex h-10 min-w-0 items-center gap-2">
+            <StatusDot :label="recordLabel(run)" :tone="recordTone(run.status)" />
+            <span
+              class="min-w-0 flex-1 truncate text-sm font-medium"
+              :title="run.currentPath || (run.trigger === 'immediate' ? t(run.mode === 'move' ? 'operations.moveAcross' : 'operations.copyAcross') : run.name)"
+            >{{ run.trigger === "immediate" ? t(run.mode === "move" ? "operations.moveAcross" : "operations.copyAcross") : run.name }}</span>
+            <span class="shrink-0 text-xs text-muted tabular-nums">{{ formatWhen(run.startedAt) }}</span>
+            <UBadge
+              size="sm"
+              color="neutral"
+              variant="subtle"
+              :title="run.trigger === 'immediate' ? t('operations.immediateFiles', { copied: run.stats.copied, total: run.stats.scanned }) : t('operations.files', { count: run.stats.copied })"
+            >{{ run.stats.copied }}</UBadge>
+            <UBadge size="sm" color="neutral" variant="subtle">{{ formatBytes(run.stats.bytes) }}</UBadge>
+            <UBadge v-if="active(run.status) && run.stopRequested" size="sm" color="warning" variant="subtle">{{ t("operations.stopPending") }}</UBadge>
+            <UDropdownMenu
+              v-if="actions(run).length"
+              :items="actions(run)"
+              :content="{ ...menuPosition, align: 'end' }"
+              :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
+            >
               <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :aria-label="t('operations.actions')" />
             </UDropdownMenu>
           </div>
-          <div v-if="active(run.status)" class="flex items-center gap-2">
+          <div v-if="active(run.status)" class="mt-1 flex items-center gap-2 pl-4">
             <UProgress :model-value="progressValue(run)" size="xs" class="min-w-0 flex-1" :aria-label="t('operations.status.running')" />
             <span v-if="progressValue(run) != null" class="w-10 shrink-0 text-right text-xs text-muted tabular-nums">{{ progressValue(run) }}%</span>
           </div>
-          <p v-if="active(run.status) && run.stopRequested" class="text-xs text-muted">{{ t("operations.stopPending") }}</p>
-          <p v-if="active(run.status) && !run.canStop" class="text-xs text-muted">{{ t("operations.controlUnavailable") }}</p>
-          <p v-if="run.currentPath" class="truncate text-xs text-muted" :title="run.currentPath">{{ run.currentPath }}</p>
-          <p v-for="(problem, index) in run.errors.slice(0, 3)" :key="index" class="break-words text-xs text-error">
-            {{ [problem.path, problem.message].filter(Boolean).join(" · ") }}
-          </p>
+          <details v-if="run.errors.length" class="mt-1 pl-4">
+            <summary class="cursor-pointer text-xs text-error">{{ t("operations.errorCount", { count: run.errors.length }) }}</summary>
+            <p v-for="(problem, index) in run.errors" :key="index" class="break-words text-xs text-error">
+              {{ [problem.path, problem.message].filter(Boolean).join(" · ") }}
+            </p>
+          </details>
         </li>
       </ul>
     </div>
 
     <div v-else class="min-w-0">
       <p v-if="activityError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
-      <p v-else-if="!activity?.length" class="text-sm text-muted">{{ t("operations.noActivity") }}</p>
+      <EmptyState v-else-if="!activity?.length" icon="lucide:activity" :text="t('operations.noActivity')" />
       <ul v-else class="divide-y divide-default rounded-md border border-default">
-        <li v-for="item in activity" :key="item.id" class="min-w-0 space-y-1 px-3 py-2 sm:px-4">
-          <div class="flex flex-wrap justify-between gap-x-3 text-xs text-muted">
-            <span>{{ t(`operations.event.${item.operation}`) }}<template v-if="item.source.startsWith('dav:')"> · WebDAV</template></span>
-            <time :datetime="new Date(item.createdAt).toISOString()">{{ formatWhen(item.createdAt) }}</time>
-          </div>
-          <p class="truncate text-sm" :title="item.path">{{ item.storageName ? `${item.storageName} · /` : "" }}{{ item.previousPath ? `${item.previousPath} → ` : "" }}{{ item.path }}</p>
+        <li v-for="item in activity" :key="item.id" class="flex h-12 min-w-0 items-center gap-2 px-3">
+          <Icon :name="eventIcons[item.operation] || 'lucide:file'" class="size-4 shrink-0 text-muted" />
+          <span class="min-w-0 flex-1 truncate text-sm" :title="item.path">{{ item.storageName ? `${item.storageName} · /` : "" }}{{ item.previousPath ? `${item.previousPath} → ` : "" }}{{ item.path }}</span>
+          <UBadge v-if="item.source.startsWith('dav:')" size="sm" color="neutral" variant="subtle">WebDAV</UBadge>
+          <time class="shrink-0 text-xs text-muted tabular-nums" :datetime="new Date(item.createdAt).toISOString()">{{ formatWhen(item.createdAt) }}</time>
         </li>
       </ul>
     </div>

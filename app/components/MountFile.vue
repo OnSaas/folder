@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from "@nuxt/ui";
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { ask } = useConfirm();
 const props = withDefaults(defineProps<{
   item: any;
@@ -31,12 +31,11 @@ const sizeLabel = computed(() =>
   folderSizeText(props.item, formatBytes, (count) => t("file.itemCount", { count }))
 );
 const typeLabel = computed(() => t(`kinds.${fileKindKey(props.item.type)}`));
-const when = computed(() => {
-  if (!props.item.updatedAt) return "";
-  const date = new Date(props.item.updatedAt);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const kindIcon = computed(() => {
+  const icons = fileIcons as Record<string, string>;
+  return icons[fileKindKey(props.item.type)] || icons.default;
 });
+const when = computed(() => formatRelative(props.item.updatedAt, t, locale.value));
 const crossItems = computed(() => [
   {
     label: t("operations.copyAcross"),
@@ -253,7 +252,9 @@ async function submitCopy() {
       <template v-if="dir === 'row'">
         <span class="hidden w-24 shrink-0 truncate text-xs text-muted tabular-nums sm:inline">{{ sizeLabel }}</span>
         <span class="hidden w-36 shrink-0 truncate text-xs text-muted tabular-nums sm:inline">{{ when || "—" }}</span>
-        <span class="hidden w-24 shrink-0 truncate text-xs text-muted sm:inline">{{ typeLabel }}</span>
+        <span class="hidden w-8 shrink-0 items-center justify-center sm:flex" :title="typeLabel">
+          <Icon :name="kindIcon" class="size-4" />
+        </span>
         <FileMoreMenu :items="menuItems" />
       </template>
     </div>

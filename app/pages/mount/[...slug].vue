@@ -99,7 +99,7 @@ const onUpload = async (event: Event) => {
 };
 </script>
 <template>
-  <AppMain :title="displayName(storage?.name || mountPath)" :parent="parent" :badge="storage?.type">
+  <AppMain :title="displayName(storage?.name || mountPath)" :parent="parent" :badge="readonly ? t('settings.readOnly') : undefined">
     <template #actions>
       <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
         <div class="flex min-w-0 items-center gap-2">
@@ -114,7 +114,7 @@ const onUpload = async (event: Event) => {
             class="h-9 flex-1 justify-center px-2.5 sm:h-8 sm:flex-initial"
             @click="mkdirOpen = true"
           >
-            {{ t("settings.mkdir") }}
+            {{ t("common.new") }}
           </UButton>
           <label class="flex-1 sm:flex-initial">
             <span
@@ -129,7 +129,6 @@ const onUpload = async (event: Event) => {
       </div>
     </template>
     <div class="flex flex-col gap-4">
-      <p v-if="readonly" class="text-sm text-muted">{{ t("mount.readOnlyHint") }}</p>
       <p v-if="error" role="alert" class="text-sm break-all text-error">{{ error }}</p>
       <p v-if="loading" class="text-sm text-muted">{{ t("common.loading") }}</p>
 
@@ -141,7 +140,10 @@ const onUpload = async (event: Event) => {
           <span class="min-w-0 flex-1 pl-11">{{ t("sort.name") }}</span>
           <span class="w-24 shrink-0">{{ t("file.size") }}</span>
           <span class="w-36 shrink-0">{{ t("sort.modified") }}</span>
-          <span class="w-24 shrink-0">{{ t("file.type") }}</span>
+          <span class="flex w-8 shrink-0 justify-center" :title="t('file.type')">
+            <Icon name="lucide:shapes" class="size-3.5" />
+            <span class="sr-only">{{ t("file.type") }}</span>
+          </span>
           <span class="w-8 shrink-0" aria-hidden="true" />
         </div>
       </div>
@@ -165,13 +167,7 @@ const onUpload = async (event: Event) => {
           @changed="refresh"
         />
       </div>
-      <div
-        v-else-if="!loading"
-        class="flex min-h-40 flex-col items-center justify-center gap-2 rounded-lg border border-default bg-elevated text-sm text-muted"
-      >
-        <Icon name="lucide:hard-drive" class="size-8" />
-        <span>{{ t("empty.noFiles") }}</span>
-      </div>
+      <EmptyState v-else-if="!loading" icon="lucide:hard-drive" :text="t('empty.noFiles')" />
 
       <UButton v-if="cursor" color="neutral" variant="outline" class="mx-auto max-w-48" @click="loadMore">
         {{ t("list.loadMore") }}

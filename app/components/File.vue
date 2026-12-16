@@ -22,19 +22,11 @@ const retentionLabel = computed(() => {
   });
 });
 
-const stamp = (value?: string) => {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(locale.value, {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
-
-const when = computed(() => stamp(file.deletedAt || file.updatedAt));
+const when = computed(() => formatRelative(file.deletedAt || file.updatedAt, t, locale.value));
+const kindIcon = computed(() => {
+  const icons = fileIcons as Record<string, string>;
+  return icons[fileKindKey(file.type)] || icons.default;
+});
 const sizeLabel = computed(() =>
   folderSizeText(file, formatBytes, (count) => t("file.itemCount", { count }))
 );
@@ -141,7 +133,9 @@ const onDragStart = (event: DragEvent) => {
       <template v-if="dir === 'row'">
         <span class="hidden w-24 shrink-0 truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel }}</span>
         <span class="hidden w-36 shrink-0 truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
-        <span class="hidden w-24 shrink-0 truncate text-xs text-muted sm:block">{{ typeLabel }}</span>
+        <span class="hidden w-8 shrink-0 items-center justify-center sm:flex" :title="typeLabel">
+          <Icon :name="kindIcon" class="size-4" />
+        </span>
         <FileMoreMenu :items="items" />
       </template>
     </div>
