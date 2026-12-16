@@ -62,14 +62,25 @@ describe("autoclean policy", () => {
     assert.ok(parseAutocleanSettings(enabledLogs));
   });
 
-  it("keeps a missing record off", () => {
+  it("uses the defaults for missing or invalid settings", () => {
     assert.deepEqual(resolveAutocleanSettings(null), DEFAULT_AUTOCLEAN_SETTINGS);
-    assert.equal(resolveAutocleanSettings({ logsEnabled: true }).logsEnabled, false);
+    assert.deepEqual(resolveAutocleanSettings({ logsEnabled: true }), DEFAULT_AUTOCLEAN_SETTINGS);
     assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.logsEnabled, false);
     assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.trashEnabled, false);
-    assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.logKeepCount, 2000);
-    assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.logKeepDays, 180);
-    assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.trashDays, 90);
+    assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.logKeepCount, 1_000);
+    assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.logKeepDays, 90);
+    assert.equal(DEFAULT_AUTOCLEAN_SETTINGS.trashDays, 30);
+  });
+
+  it("preserves saved settings with the previous retention values", () => {
+    const saved = {
+      logsEnabled: true,
+      logKeepCount: 2_000,
+      logKeepDays: 180,
+      trashEnabled: true,
+      trashDays: 90,
+    };
+    assert.deepEqual(resolveAutocleanSettings(saved), saved);
   });
 
   it("formats sizes as KB or MB", () => {

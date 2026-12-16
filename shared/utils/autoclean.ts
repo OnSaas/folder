@@ -11,10 +11,9 @@ export const AUTOCLEAN_TRASH_BATCH = 50;
 export const AUTOCLEAN_THROTTLE_MS = 6 * 60 * 60 * 1000;
 export const AUTOCLEAN_DAY_MS = 86_400_000;
 
-// Long retention, and both switches start off so a deploy deletes nothing.
-export const DEFAULT_LOG_KEEP_COUNT = 2_000;
-export const DEFAULT_LOG_KEEP_DAYS = 180;
-export const DEFAULT_TRASH_DAYS = 90;
+export const DEFAULT_LOG_KEEP_COUNT = 1_000;
+export const DEFAULT_LOG_KEEP_DAYS = 90;
+export const DEFAULT_TRASH_DAYS = 30;
 
 export const LOG_KINDS = ["sync-runs", "transfer-items", "file-events", "write-log", "event-outbox"] as const;
 export type LogKind = (typeof LOG_KINDS)[number];
