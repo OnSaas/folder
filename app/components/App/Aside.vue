@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isAsideItemActive } from "~/utils/aside";
+import { buildAsideGroups, isAsideItemActive } from "~/utils/aside";
 
 const route = useRoute();
 const { aside } = useAside();
@@ -10,51 +10,27 @@ const { data: storages } = await useFetch("/api/storages");
 const statusColor = (status?: string) =>
   status === "ok" ? "bg-success" : status === "error" ? "bg-error" : "bg-(--ui-text-muted)";
 
-type NavItem = {
-  label: string;
-  icon: string;
-  to: string;
-  status?: string;
-  readOnly?: boolean;
-};
-
 const mounts = computed(() =>
   (storages.value || []).filter((item) => item.id !== "primary" && item.enabled)
 );
 
-const groups = computed(() => {
-  const places = {
-    key: "places",
-    items: [
-      { label: t("navigation.home"), icon: "lucide:home", to: "/" },
-      { label: t("navigation.recent"), icon: "lucide:clock", to: "/recent" },
-      { label: t("navigation.favorites"), icon: "lucide:star", to: "/favorites" },
-    ] as NavItem[],
-  };
-  const library = {
-    key: "library",
-    items: [
-      { label: t("operations.sync"), icon: "lucide:refresh-cw", to: "/sync" },
-      { label: t("navigation.trash"), icon: "lucide:trash", to: "/trash" },
-      { label: t("navigation.settings"), icon: "lucide:settings", to: "/settings#general" },
-    ] as NavItem[],
-  };
-  const list = [places];
-  if (mounts.value.length) {
-    list.push({
-      key: "storage",
-      items: mounts.value.map((mount) => ({
-        label: displayName(mount.name),
-        icon: "lucide:hard-drive",
-        to: `/mount/${mount.mountPath}/`,
-        status: mount.status,
-        readOnly: mount.readOnly,
-      })),
-    });
-  }
-  list.push(library);
-  return list;
-});
+const groups = computed(() =>
+  buildAsideGroups(
+    {
+      home: t("navigation.home"),
+      recent: t("navigation.recent"),
+      favorites: t("navigation.favorites"),
+      sync: t("operations.sync"),
+      webdav: t("navigation.webdav"),
+      storageManage: t("navigation.storageManage"),
+      trash: t("navigation.trash"),
+      settings: t("navigation.settings"),
+      readOnly: t("settings.readOnly"),
+    },
+    mounts.value,
+    displayName
+  )
+);
 
 const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
 </script>
@@ -88,7 +64,7 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
             aria-hidden="true"
           />
           <span class="truncate">{{ item.label }}</span>
-          <span v-if="item.readOnly" class="ml-auto shrink-0 text-xs text-muted">{{ t("settings.readOnly") }}</span>
+          <span v-if="item.readOnly" class="ml-auto shrink-0 text-xs text-muted">{{ item.readOnlyLabel }}</span>
         </NuxtLink>
       </div>
     </div>
