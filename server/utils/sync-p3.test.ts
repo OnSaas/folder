@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { MemoryKv } from "../storage/memory";
 import { setKvOverride, getJson, setJson, delKey } from "../storage/kv";
 import { MemoryDriver } from "../storage/drivers/memory";
+import { OPENLIST_HEAD_FALLBACK_MAX_PAGES } from "../storage/drivers/openlist";
 import type { StorageDriver } from "../storage/drivers/types";
 import { setDriverOverride, clearDriverCache } from "../storage/drivers";
 import { fileRepository } from "../repositories/file";
@@ -723,6 +724,132 @@ describe("P3 sync engine", () => {
     assert.equal(run?.stats.copied, 1);
   });
 
+  it("isolates a poisoned destination head and finishes the run as partial", async () => {
+    const names = Array.from({ length: SYNC_SCAN_PAGE + 1 }, (_, index) => `p${String(index).padStart(2, "0")}.txt`);
+    const poison = "p06.txt";
+    for (const [index, name] of names.entries()) {
+      await addFile(primary, `poison-${name}`, `files/poison/${name}`, new Uint8Array([index + 1]));
+    }
+    const heads: string[] = [];
+    class PoisonDriver extends MemoryDriver {
+      override async head(path: string) {
+        heads.push(path);
+        if (path.endsWith(`/${poison}`)) {
+          throw Object.assign(new Error("OpenList could not complete the request: Internal server error"), { statusCode: 502 });
+        }
+        return super.head(path);
+      }
+    }
+    const target = new PoisonDriver("poison-dest");
+    setDriverOverride("poison-dest", target);
+    const task = job({
+      id: "poison-scan",
+      sourcePrefix: "poison",
+      targetStorageId: "poison-dest",
+      targetPrefix: "out",
+      excludes: [],
+    });
+    await store.saveJob(task);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    assert.equal(await scanRunStep(store, started.run.id), true);
+    const scanned = await store.getRun(started.run.id);
+    assert.equal(scanned?.status, "running");
+    assert.equal(scanned?.cursor, String(SYNC_SCAN_PAGE));
+    assert.equal(scanned?.stats.failed, 1);
+    assert.equal(scanned?.stats.scanned, SYNC_SCAN_PAGE);
+    assert.ok(scanned?.errors.some((error) => error.path === `poison/${poison}` && /Internal server error/.test(error.message)));
+    const firstPage = await store.listItems(started.run.id);
+    assert.deepEqual(firstPage.map((item) => [item.sourcePath, item.status]), [
+      ...names.slice(0, 6).map((name) => [`poison/${name}`, "pending"]),
+      [`poison/${poison}`, "failed"],
+      ...names.slice(7, SYNC_SCAN_PAGE).map((name) => [`poison/${name}`, "pending"]),
+    ]);
+    assert.equal(firstPage.find((item) => item.sourcePath === `poison/${poison}`)?.error, "OpenList could not complete the request: Internal server error");
+    assert.ok(heads.includes("out/p05.txt") && heads.includes("out/p06.txt") && heads.includes("out/p07.txt"));
+    assert.equal(heads.includes("out/p12.txt"), false);
+
+    let run = scanned;
+    for (let step = 0; step < 40 && run && (run.status === "running" || run.status === "queued"); step++) {
+      if (run.phase === "scan") await scanRunStep(store, run.id);
+      else {
+        const pendingIds = (await store.listItems(run.id, "pending")).map((item) => item.id);
+        if (pendingIds.length === 0) await finalizeRun(store, run.id);
+        else await processItemBatch(store, run.id, pendingIds.slice(0, SYNC_BATCH_SIZE));
+      }
+      run = await store.getRun(started.run.id);
+    }
+    assert.equal(run?.status, "partial");
+    assert.equal(run?.stats.failed, 1);
+    assert.equal(run?.stats.copied, SYNC_SCAN_PAGE);
+    assert.equal(run?.stats.scanned, names.length);
+    assert.equal((await store.getItem(firstPage.find((item) => item.status === "failed")!.id))?.status, "failed");
+    assert.ok(await target.head("out/p00.txt"));
+    assert.ok(await target.head("out/p12.txt"));
+  });
+
+  it("still pauses the scan when a destination head is an auth error", async () => {
+    await addFile(primary, "auth-head-a", "files/authhead/a.txt", new Uint8Array([1]));
+    await addFile(primary, "auth-head-b", "files/authhead/b.txt", new Uint8Array([2]));
+    class AuthHeadDriver extends MemoryDriver {
+      override async head(path: string) {
+        if (path.endsWith("/b.txt")) throw new Error("401 Unauthorized");
+        return super.head(path);
+      }
+    }
+    setDriverOverride("auth-head-dest", new AuthHeadDriver("auth-head-dest"));
+    const task = job({
+      id: "auth-head",
+      sourcePrefix: "authhead",
+      targetStorageId: "auth-head-dest",
+      targetPrefix: "out",
+      excludes: [],
+    });
+    await store.saveJob(task);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    assert.equal(await scanRunStep(store, started.run.id), false);
+    const run = await store.getRun(started.run.id);
+    assert.equal(run?.status, "paused");
+    assert.equal(run?.cursor, undefined);
+    const items = await store.listItems(started.run.id);
+    assert.deepEqual(items.map((item) => [item.sourcePath, item.status]), [["authhead/a.txt", "pending"]]);
+    assert.match((await store.getJob(task.id))?.pausedReason || "", /Authentication failed/);
+  });
+
+  it("does not grow run.errors past the cap when a scan head fails", async () => {
+    await addFile(primary, "cap-a", "files/headcap/a.txt", new Uint8Array([1]));
+    await addFile(primary, "cap-b", "files/headcap/b.txt", new Uint8Array([2]));
+    class CapDriver extends MemoryDriver {
+      override async head() {
+        throw new Error("503 target unavailable");
+      }
+    }
+    setDriverOverride("cap-dest", new CapDriver("cap-dest"));
+    const task = job({
+      id: "head-cap",
+      sourcePrefix: "headcap",
+      targetStorageId: "cap-dest",
+      targetPrefix: "out",
+      excludes: [],
+    });
+    await store.saveJob(task);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    const seeded = await store.getRun(started.run.id);
+    assert.ok(seeded);
+    seeded.errors = Array.from({ length: 50 }, (_, index) => ({ path: `old-${index}`, message: "old" }));
+    await store.saveRun(seeded);
+    assert.equal(await scanRunStep(store, started.run.id), false);
+    const run = await store.getRun(started.run.id);
+    assert.equal(run?.errors.length, 50);
+    assert.ok(run?.errors.every((error) => error.message === "old"));
+    assert.equal(run?.stats.failed, 2);
+    const items = await store.listItems(started.run.id);
+    assert.deepEqual(items.map((item) => item.status), ["failed", "failed"]);
+    assert.equal(items[0]?.error, "503 target unavailable");
+  });
+
   it("rejects self-loops and reverse-write job conflicts", () => {
     assert.equal(parseJobBody({ sourceStorageId: "dest", targetStorageId: "primary" }).targetStorageId, "primary");
     assert.throws(() => parseJobBody({ sourceStorageId: "dest", targetStorageId: "dest" }));
@@ -1226,8 +1353,15 @@ describe("P3 D1 migrations", () => {
 describe("sync subrequest budget", () => {
   it("keeps an OpenList scan and transfer below the Free plan fetch cap", () => {
     assert.ok(SYNC_SCAN_PAGE + 2 + 2 < 50, "destination heads, source head/list, and two logins");
-    assert.ok(SYNC_BATCH_SIZE * (2 + 1 + 1 + 2 + 2 * 5) + 2 < 50,
+    // Every destination head and the source prefix head may add parent-list pages.
+    const scanWithFallback = SYNC_SCAN_PAGE * (1 + OPENLIST_HEAD_FALLBACK_MAX_PAGES)
+      + (1 + OPENLIST_HEAD_FALLBACK_MAX_PAGES) + 1 + 2;
+    assert.ok(scanWithFallback < 50, `poisoned OpenList scan uses ${scanWithFallback} fetches`);
+    const transferWithoutFallback = SYNC_BATCH_SIZE * (2 + 1 + 1 + 2 + 2 * 5) + 2;
+    assert.ok(transferWithoutFallback < 50,
       "source get, put, destination head/get, both download redirect limits, and two logins");
+    assert.ok(transferWithoutFallback + SYNC_BATCH_SIZE * OPENLIST_HEAD_FALLBACK_MAX_PAGES < 50,
+      "transfer heads may also list the parent directory");
   });
 
   it("retries subrequest exhaustion and keeps response authentication errors terminal", () => {

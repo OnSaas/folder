@@ -509,12 +509,13 @@ export async function scanRunStep(
     return false;
   }
   const items: TransferItem[] = [];
-  const pending = { scanned: 0, skipped: 0 };
+  const pending = { scanned: 0, skipped: 0, failed: 0 };
   const flushStats = async () => {
-    if (!pending.scanned && !pending.skipped) return;
+    if (!pending.scanned && !pending.skipped && !pending.failed) return;
     await addRunStats(store, run, pending);
     pending.scanned = 0;
     pending.skipped = 0;
+    pending.failed = 0;
   };
   const bucketName = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
 
@@ -549,9 +550,16 @@ export async function scanRunStep(
         await pauseForAuth(store, job, run, message, now);
         return false;
       }
-      await flushStats();
-      await failRun(store, run, err, now);
-      return false;
+      // A single unreadable destination must not drop the rest of this page.
+      pending.failed += 1;
+      if (run.errors.length < MAX_RUN_ERRORS) {
+        run.errors.push({ path: meta.path, message });
+      }
+      items.push({
+        ...baseItem(itemId, run, job, meta, targetPath, version, "failed", now),
+        error: message.slice(0, 500),
+      });
+      continue;
     }
 
     const previous = await store.getSnapshot(job.id, meta.path);

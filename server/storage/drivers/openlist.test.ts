@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { OpenListDriver } from "./openlist";
+import { OPENLIST_HEAD_FALLBACK_MAX_PAGES, OPENLIST_HEAD_FALLBACK_PER_PAGE, OpenListDriver } from "./openlist";
 import { MemoryDriver } from "./memory";
 import { transferObject } from "../../utils/transfer";
 import { listSourcePage } from "../../sync/engine";
@@ -173,6 +173,96 @@ test("reports sanitized fetch exceptions for API requests and downloads", async 
     assert.doesNotMatch(errorMessage, /my-password|my-session-token|download-signature|[\p{Cc}]/u);
   }
   assert.equal(logged.mock.callCount(), 2);
+});
+
+test("recovers head metadata from the parent listing when fs/get returns a server error", async () => {
+  const poison = "2fa_backup_2025-12-24T16-03-06-060Z.json";
+  const listed = {
+    name: poison, size: 42, is_dir: false, modified: "2026-01-02T00:00:00Z", hashinfo: "etag-1",
+  };
+  const calls: string[] = [];
+  const driver = new OpenListDriver("test", { endpoint, token: "direct", rootPrefix: "oonn" },
+    mockFetch(async (req) => {
+      const current = route(req);
+      calls.push(current);
+      const body = await req.json();
+      if (current === "fs/get") {
+        assert.equal(body.path, `/oonn/Cloudflare-2FA-Generator/${poison}`);
+        return error(500, "Internal server error");
+      }
+      assert.equal(current, "fs/list");
+      assert.equal(body.path, "/oonn/Cloudflare-2FA-Generator");
+      assert.equal(body.per_page, OPENLIST_HEAD_FALLBACK_PER_PAGE);
+      assert.equal(body.refresh, false);
+      if (body.page === 1) return ok({ content: [{ ...listed, name: "other.txt" }], total: 201 });
+      assert.equal(body.page, 2);
+      return ok({ content: [listed], total: 201 });
+    }));
+  const meta = await driver.head(`Cloudflare-2FA-Generator/${poison}`);
+  assert.equal(meta?.path, `Cloudflare-2FA-Generator/${poison}`);
+  assert.equal(meta?.size, 42);
+  assert.equal(meta?.isDir, false);
+  assert.equal(meta?.etag, "etag-1");
+  assert.equal(meta?.updatedAt, Date.parse(listed.modified));
+  assert.deepEqual(calls, ["fs/get", "fs/list", "fs/list"]);
+  await assert.rejects(driver.get(`Cloudflare-2FA-Generator/${poison}`), {
+    statusCode: 502,
+    message: "OpenList could not complete the request: Internal server error",
+  });
+  assert.equal(calls.filter((call) => call === "fs/list").length, 2);
+});
+
+test("treats a server error as missing when the parent listing does not contain the name", async () => {
+  const calls: string[] = [];
+  const driver = new OpenListDriver("test", { endpoint, token: "direct" }, mockFetch(async (req) => {
+    calls.push(route(req));
+    const body = await req.json();
+    if (route(req) === "fs/get") return error(500, "Internal server error");
+    assert.equal(body.page, 1);
+    assert.equal(body.per_page, OPENLIST_HEAD_FALLBACK_PER_PAGE);
+    return ok({ content: [{ ...file, name: "other.txt" }], total: 1 });
+  }));
+  assert.equal(await driver.head("dir/missing.txt"), null);
+  assert.deepEqual(calls, ["fs/get", "fs/list"]);
+});
+
+test("rethrows the original fs/get server error when the parent list fails or exceeds the page cap", async () => {
+  const original = { statusCode: 502, message: "OpenList could not complete the request: Internal server error" };
+  const failingList = new OpenListDriver("test", { endpoint, token: "direct" }, mockFetch(async (req) => {
+    const body = await req.json();
+    if (route(req) === "fs/get") {
+      assert.equal(body.path, "/poison.json");
+      return error(500, "Internal server error");
+    }
+    return error(500, "list exploded");
+  }));
+  await assert.rejects(failingList.head("poison.json"), original);
+
+  const calls: number[] = [];
+  const capped = new OpenListDriver("test", { endpoint, token: "direct" }, mockFetch(async (req) => {
+    const body = await req.json();
+    if (route(req) === "fs/get") return error(500, "Internal server error");
+    calls.push(body.page);
+    return ok({ content: [{ ...file, name: "other.txt" }], total: 10_000 });
+  }));
+  await assert.rejects(capped.head("dir/poison.json"), original);
+  assert.deepEqual(calls, Array.from({ length: OPENLIST_HEAD_FALLBACK_MAX_PAGES }, (_, index) => index + 1));
+});
+
+test("does not list the parent for auth failures or a not-found envelope", async () => {
+  const calls: string[] = [];
+  const driver = new OpenListDriver("test", { endpoint, token: "direct" }, mockFetch(async (req) => {
+    calls.push(route(req));
+    const { path } = await req.json();
+    if (path === "/missing") return error(500, "failed to get object: object not found");
+    if (path === "/denied") return error(401, "token expired");
+    return error(403, "forbidden");
+  }));
+  assert.equal(await driver.head("missing"), null);
+  assert.equal(await driver.get("missing"), null);
+  await assert.rejects(driver.head("denied"), { statusCode: 401 });
+  await assert.rejects(driver.head("forbidden"), { statusCode: 403 });
+  assert.deepEqual(calls, ["fs/get", "fs/get", "fs/get", "fs/get"]);
 });
 
 test("list and head include the OpenList S3 error detail from a 500 envelope", async () => {

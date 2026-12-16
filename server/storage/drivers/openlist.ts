@@ -36,6 +36,19 @@ const caps: DriverCaps = {
   resumeUpload: false,
 };
 
+// Workers Free allows 50 subrequests per invocation. A scan step may do 12
+// destination heads, one source head, one source list, and two logins. When
+// every one of those heads falls back, two parent-list pages stay at
+// 12 * (1 + 2) + (1 + 2) + 1 + 2 = 42 fetches. per_page matches list().
+export const OPENLIST_HEAD_FALLBACK_PER_PAGE = 200;
+export const OPENLIST_HEAD_FALLBACK_MAX_PAGES = 2;
+
+class OpenListHeadFallbackError extends Error {
+  constructor() {
+    super("OpenList head fallback did not confirm the file");
+  }
+}
+
 function pathParts(path: string) {
   const parts = path.split("/").filter(Boolean);
   if (parts.some((part) => part === "." || part === ".." || /[\\\0]/.test(part))) {
@@ -167,13 +180,18 @@ export class OpenListDriver implements StorageDriver {
     return this.loginInFlight;
   }
 
-  private async api<T>(route: string, init: RequestInit, missingOk = false): Promise<T | undefined> {
+  private async apiResult<T>(route: string, init: RequestInit) {
     const token = await this.token();
     let result = await this.request<T>(route, init, token);
     if (result.status === 401 && this.options.username && this.options.password) {
       if (this.accessToken === token) this.accessToken = "";
       result = await this.request<T>(route, init, await this.token());
     }
+    return result;
+  }
+
+  private async api<T>(route: string, init: RequestInit, missingOk = false): Promise<T | undefined> {
+    const result = await this.apiResult<T>(route, init);
     if (missingOk && result.status === 404) return undefined;
     if (result.status !== 200) openListError(result.status, result.detail);
     return result.data;
@@ -183,9 +201,53 @@ export class OpenListDriver implements StorageDriver {
     return this.api<OpenListItem>("fs/get", this.json({ path: this.path(path) }), true);
   }
 
+  // fs/get 5xx (after not-found / conflict remapping) is retried via the parent
+  // listing. get() still uses stat(), so a server error there throws instead of
+  // looking like a missing object when the listing has no raw_url.
   async head(path: string) {
-    const item = await this.stat(path);
-    return item ? itemMeta(path, item) : null;
+    const result = await this.apiResult<OpenListItem>("fs/get", this.json({ path: this.path(path) }));
+    if (result.status === 404) return null;
+    if (result.status === 200) return result.data ? itemMeta(path, result.data) : null;
+    if (result.status >= 500) {
+      try {
+        return await this.headFromParentList(path);
+      } catch (error) {
+        if (!(error instanceof OpenListHeadFallbackError)) throw error;
+      }
+    }
+    openListError(result.status, result.detail);
+  }
+
+  private async headFromParentList(path: string): Promise<ObjectMeta | null> {
+    const parts = pathParts(path);
+    const name = parts.pop();
+    if (!name) throw new OpenListHeadFallbackError();
+    const parent = parts.join("/");
+    let seen = 0;
+    for (let page = 1; page <= OPENLIST_HEAD_FALLBACK_MAX_PAGES; page++) {
+      let data: { content: OpenListItem[] | null; total: number } | undefined;
+      try {
+        data = await this.api("fs/list", this.json({
+          path: this.path(parent),
+          password: "",
+          page,
+          per_page: OPENLIST_HEAD_FALLBACK_PER_PAGE,
+          refresh: false,
+        }));
+      } catch {
+        throw new OpenListHeadFallbackError();
+      }
+      if (!data || !Number.isFinite(data.total)) throw new OpenListHeadFallbackError();
+      const items = data.content || [];
+      const match = items.find((item) => item.name === name);
+      if (match) return itemMeta(path, match);
+      seen += items.length;
+      const covered = items.length === 0 || seen >= data.total
+        || page * OPENLIST_HEAD_FALLBACK_PER_PAGE >= data.total;
+      if (covered) return null;
+    }
+    // The name may still sit past the page cap. Do not report it missing.
+    throw new OpenListHeadFallbackError();
   }
 
   async list(prefix: string, opts?: { cursor?: string; limit?: number }) {
