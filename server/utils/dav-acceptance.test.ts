@@ -138,6 +138,7 @@ describe("S1/P1 dual-path WebDAV", () => {
   const primary = new MemoryDriver("primary");
 
   before(async () => {
+    process.env.NUXT_STORAGE_SECRET = "dav-acceptance-storage-secret";
     clearDriverCache();
     setDriverOverride("primary", primary);
     await setJson(keys.owner(), "owner");
@@ -218,9 +219,13 @@ describe("S1/P1 dual-path WebDAV", () => {
     };
     const stored = await userRepository.get("owner");
     assert.ok(stored);
+    const settings = await davSettings(stored);
     for (const item of [first, second]) {
+      assert.match(item.credential.encryptedPassword ?? "", /^v1\./);
+      assert.equal(item.credential.hash, undefined);
       assert.ok(!JSON.stringify(stored).includes(item.password));
-      assert.ok(!JSON.stringify(davSettings(stored)).includes(item.credential.hash));
+      assert.equal(JSON.stringify(settings).includes(item.password), false);
+      assert.equal(settings.credentials.find((credential) => credential.id === item.credential.id)?.password, null);
       await check(item.password, 207);
     }
 

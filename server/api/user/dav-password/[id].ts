@@ -1,5 +1,11 @@
 import { userRepository } from "~~/server/repositories/user";
-import { davSettings, encryptDavPassword, randomDavPassword } from "~~/server/utils/dav-credentials";
+import {
+  davSettings,
+  parseDavNote,
+  randomDavPassword,
+  sealDavPassword,
+} from "~~/server/utils/dav-credentials";
+import type { DavCredential } from "~~/server/storage/types";
 import { tError } from "~~/server/utils/i18n";
 
 export default defineEventHandler(async (event) => {
@@ -19,19 +25,30 @@ export default defineEventHandler(async (event) => {
   )) {
     throw createError({ status: 400, message: tError(event, "errors.generic") });
   }
-  const note = typeof rawNote === "string" ? rawNote.trim() : undefined;
-  if (rawNote !== undefined && (note === undefined || note.length > 120)) {
+  const note = rawNote === undefined ? undefined : parseDavNote(rawNote);
+  if (rawNote !== undefined && !note) {
     throw createError({ status: 400, message: tError(event, "settings.davNoteInvalid") });
   }
-  const encryptedPassword = password !== undefined || generate === true
-    ? await encryptDavPassword(event, generate ? randomDavPassword() : password)
+  if (password !== undefined && (typeof password !== "string" || password.length === 0)) {
+    throw createError({ status: 400, message: tError(event, "settings.davPasswordRequired") });
+  }
+  const nextPassword = generate === true ? randomDavPassword() : password;
+  const encryptedPassword = typeof nextPassword === "string"
+    ? await sealDavPassword(event, nextPassword)
     : undefined;
 
   const updated = user?.id && await userRepository.changeDavCredentials(user.id, (credentials) => {
     const current = credentials.find((credential) => credential.id === id);
     if (!current) throw createError({ status: 404, message: tError(event, "errors.generic") });
     if (method === "DELETE") return credentials.filter((credential) => credential !== current);
-    const next = { ...current, note: note ?? current.note, enabled: enabled ?? current.enabled };
+    const noteChanged = note !== undefined && note !== current.note;
+    const enabledChanged = enabled !== undefined && enabled !== current.enabled;
+    if (!noteChanged && !enabledChanged && !encryptedPassword) return credentials;
+    const next: DavCredential = {
+      ...current,
+      note: note ?? current.note,
+      enabled: enabled ?? current.enabled,
+    };
     if (encryptedPassword) {
       delete next.hash;
       next.encryptedPassword = encryptedPassword;
@@ -40,5 +57,5 @@ export default defineEventHandler(async (event) => {
   });
   if (!updated) throw createError({ status: 404, message: tError(event, "errors.generic") });
   setResponseHeader(event, "Cache-Control", "no-store");
-  return davSettings(updated);
+  return davSettings(updated, true);
 });

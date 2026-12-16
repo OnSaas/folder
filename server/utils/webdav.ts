@@ -2,9 +2,11 @@ import { retentionAfterUpload } from "./retention";
 import { withFileMutationLock } from "./file-mutation-lock";
 import { createHash } from "node:crypto";
 import { prepareSystemWrite } from "../services/files";
-import { parsePasswordHash, sha256Hex, timingSafeEqual, verifyPassword } from "./password";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
+import { getJson } from "../storage/kv";
+import { keys } from "../storage/keys";
+import { davPasswordMatches } from "./dav-credentials";
 import { fileRepository } from "../repositories/file";
 import {
   deleteFiles,
@@ -159,26 +161,23 @@ ${etag}
 <D:multistatus xmlns:D="DAV:">${responses}</D:multistatus>`;
 }
 
-export async function resolveDavUser(username: string, password: string) {
-  const found = await userRepository.getByDavUsername(username);
+// Username is not checked. Any username plus one enabled password is enough.
+// The displayed name lives in its own KV key and is only a hint in Settings.
+export async function resolveDavUser(_username: string, password: string) {
+  if (!password) return null;
+  const ownerId = (await getJson<string>(keys.owner())) || "owner";
+  const found = await userRepository.get(ownerId);
   const user = found && await userRepository.migrateDav(found);
   if (!user) return null;
   const credentials = user.davCredentials?.filter((credential) => credential.enabled) ?? [];
-  if (!credentials.length) return null;
-  const hash = await sha256Hex(password);
-  let matched = credentials.some((credential) => timingSafeEqual(hash, credential.hash));
-  if (!matched) {
-    for (const credential of credentials) {
-      if (parsePasswordHash(credential.hash) && await verifyPassword(password, credential.hash)) {
-        matched = true;
-        break;
-      }
+  for (const credential of credentials) {
+    if (await davPasswordMatches(credential, password)) {
+      const bucket = await bucketRepository.getByUser(user.id);
+      if (!bucket) return null;
+      return { user, bucket };
     }
   }
-  if (!matched) return null;
-  const bucket = await bucketRepository.getByUser(user.id);
-  if (!bucket) return null;
-  return { user, bucket };
+  return null;
 }
 
 function fileHref(file: FileRecord, bucketName: string, mount: string) {
