@@ -1,7 +1,6 @@
 import { cleanPath, getFileType } from "../../shared/utils/helper";
 import { ulid } from "ulidx";
-import type { FileRecord, UserRecord } from "../storage/types";
-import { userRepository } from "../repositories/user";
+import type { FileRecord } from "../storage/types";
 import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
 import { favoriteRepository } from "../repositories/favorite";
@@ -22,15 +21,6 @@ function fail(status: number, key: string): never {
 }
 
 type QueryString = Record<string, unknown>;
-
-function toApiUser(user: UserRecord) {
-  return {
-    id: user.id,
-    name: user.name,
-    locale: user.locale ?? null,
-    createdAt: new Date(user.createdAt),
-  };
-}
 
 function toApiFile(file: FileRecord, extra: Record<string, unknown> = {}) {
   return {
@@ -92,24 +82,6 @@ function paginate<T>(list: T[], queryString: QueryString) {
   return paginateList(list, page);
 }
 
-export async function createUser(data: CreateUserType) {
-  const now = Date.now();
-  return userRepository.create({
-    id: data.id,
-    name: data.name,
-    createdAt: data.createdAt ? new Date(data.createdAt).getTime() : now,
-  });
-}
-
-export async function getUser(id: string) {
-  const user = await userRepository.get(id);
-  return user ? toApiUser(user) : null;
-}
-
-export const getBucket = async (name: string) => {
-  return bucketRepository.getByName(name);
-};
-
 export const getBucketSize = async (bucketName: string) => {
   const bucket = await bucketRepository.getByName(bucketName);
   if (!bucket) return 0;
@@ -129,23 +101,6 @@ export const getUserBucket = async (userId: string) => {
     console.log(error);
     return null;
   }
-};
-
-export const createBucket = async (name: string, userId: string) => {
-  const hasBucket = await getBucket(name);
-  if (hasBucket) {
-    fail(400, "bucket.exists");
-  }
-  const now = Date.now();
-  return bucketRepository.create({
-    id: ulid() as string,
-    name,
-    userId,
-    size: 0,
-    count: 0,
-    createdAt: now,
-    updatedAt: now,
-  });
 };
 
 async function withFavorite(userId: string, files: FileRecord[]) {

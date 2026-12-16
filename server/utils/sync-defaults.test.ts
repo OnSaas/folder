@@ -2,10 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { keys } from "../storage/keys";
 import {
-  FALLBACK_SYNC_DEFAULTS,
   chooseStoredSyncDefaults,
   parseSyncDefaults,
-  resolveSyncDefaults,
 } from "./sync-defaults";
 
 const valid = {
@@ -22,8 +20,7 @@ const valid = {
 const other = { ...valid, mode: "incremental", conflict: "newer" };
 
 describe("sync defaults", () => {
-  it("returns the factory policy when nothing is stored", () => {
-    assert.deepEqual(resolveSyncDefaults(null), FALLBACK_SYNC_DEFAULTS);
+  it("rejects missing and invalid policies", () => {
     assert.equal(parseSyncDefaults(null), null);
     assert.equal(parseSyncDefaults("nope"), null);
   });
@@ -40,11 +37,6 @@ describe("sync defaults", () => {
     assert.equal(parseSyncDefaults({ ...valid, mode: "transfer" }), null);
     assert.equal(parseSyncDefaults({ ...valid, scheduleKind: "cron", cronExpr: "0 3 *" }), null);
     assert.equal(parseSyncDefaults({ ...valid, deletePolicy: "purge" }), null);
-  });
-
-  it("keeps a stored policy and falls back when the record is corrupt", () => {
-    assert.equal(resolveSyncDefaults(valid).conflict, "skip");
-    assert.equal(resolveSyncDefaults({ mode: "transfer" }).mode, "incremental");
   });
 
   it("keeps the legacy KV key and writes a separate key", () => {

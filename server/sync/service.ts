@@ -35,15 +35,6 @@ export async function listSyncRuns(jobId: string): Promise<SyncRun[]> {
   return store.listRuns(jobId);
 }
 
-export async function getSyncRun(id: string): Promise<SyncRun | null> {
-  const store = getSyncStore();
-  if (!store) {
-    const runs = await syncRunRepository.get(id);
-    return runs;
-  }
-  return store.getRun(id);
-}
-
 export async function withIdleSyncJob<T>(id: string, update: (job: SyncJob) => Promise<T>): Promise<T> {
   const store = getSyncStore();
   if (store) await importLegacyJobs(store);

@@ -1,5 +1,5 @@
 import { tError } from "./i18n";
-import { getDriver, trashObjectKey } from "../storage/drivers";
+import { getDriver } from "../storage/drivers";
 
 export const moveBlob = async (source: string, target: string) => {
   try {
@@ -20,20 +20,6 @@ export const copyBlob = async (source: string, target: string) => {
     if (driver.copy) return driver.copy(source, target);
   } catch (err) {
     failBlob("errors.cantCopy");
-  }
-};
-
-export const deleteBlob = async (path: string, timestamp: number) => {
-  try {
-    const driver = getDriver();
-    const key = trashObjectKey(path, timestamp);
-    if (driver.move) await driver.move(path, key);
-    else if (driver.copy) {
-      await driver.copy(path, key);
-      await driver.delete(path);
-    }
-  } catch (err) {
-    failBlob("errors.cantDelete");
   }
 };
 

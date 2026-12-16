@@ -1,11 +1,3 @@
-export const listColumnWidths = {
-  name: "w-64",
-  size: "w-24",
-  modified: "w-36",
-  type: "w-24",
-  menu: "w-11",
-} as const;
-
 const kindKeys = new Set([
   "folder",
   "image",

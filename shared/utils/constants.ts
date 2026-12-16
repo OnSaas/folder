@@ -102,21 +102,3 @@ export const fileIcons = {
   yaml: "vscode-icons:file-type-yaml",
   default: "vscode-icons:default-file",
 };
-
-export const memberRoles = [
-  {
-    value: "viewer",
-    label: "Viewer",
-    icon: "lucide:eye",
-  },
-  {
-    value: "editor",
-    label: "Editor",
-    icon: "lucide:pencil",
-  },
-  {
-    value: "none",
-    label: "None",
-    icon: "lucide:ban",
-  },
-];

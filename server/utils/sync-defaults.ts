@@ -54,10 +54,6 @@ export function parseSyncDefaults(body: unknown): SyncDefaults | null {
   };
 }
 
-export function resolveSyncDefaults(stored: unknown): SyncDefaults {
-  return parseSyncDefaults(stored) ?? { ...FALLBACK_SYNC_DEFAULTS };
-}
-
 // New key wins. A valid legacy record is copied forward. Corrupt records do not
 // overwrite a missing policy with the factory defaults.
 export function chooseStoredSyncDefaults(current: unknown, legacy?: unknown): {

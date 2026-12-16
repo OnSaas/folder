@@ -1054,10 +1054,6 @@ export async function getSchedulerState(): Promise<SchedulerState> {
   return (await getJson<SchedulerState>(SCHED_KEY)) || { failures: 0, nextAt: 0 };
 }
 
-export async function resetSchedulerState() {
-  await delKey(SCHED_KEY);
-}
-
 async function scheduleNextTick(store: SyncStore, now: number) {
   const count = await store.countEnabledJobs();
   if (count === 0) {
@@ -1129,21 +1125,4 @@ export async function ensureTickChain(store?: SyncStore, now = Date.now()) {
   const state = await getSchedulerState();
   if (state.nextAt > now) return;
   await scheduleNextTick(s, now);
-}
-
-export async function listJobRuns(jobId: string, store?: SyncStore) {
-  const s = store ?? requireSyncStore();
-  return s.listRuns(jobId);
-}
-
-export async function getJobWithImport(id: string, store?: SyncStore) {
-  const s = store ?? requireSyncStore();
-  await importLegacyJobs(s);
-  return s.getJob(id);
-}
-
-export async function listJobsWithImport(store?: SyncStore) {
-  const s = store ?? requireSyncStore();
-  await importLegacyJobs(s);
-  return s.listJobs();
 }

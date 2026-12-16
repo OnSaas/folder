@@ -115,11 +115,4 @@ export const userRepository = {
       return userRepository.update({ ...normalized, davCredentials: next }, user);
     });
   },
-
-  async delete(id: string): Promise<void> {
-    const user = await userRepository.get(id);
-    if (!user) return;
-    await delKey(keys.user(id));
-    if (user.davUsername) await delKey(keys.davUser(user.davUsername));
-  },
 };

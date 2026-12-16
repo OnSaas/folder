@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dedupeFiles, fileKindKey, folderSizeText, listColumnWidths, omitFileIds } from "./file-list";
+import { dedupeFiles, fileKindKey, folderSizeText, omitFileIds } from "./file-list";
 
 describe("folderSizeText", () => {
   const format = (bytes: number) => `${bytes} B`;
@@ -26,12 +26,8 @@ describe("folderSizeText", () => {
   });
 });
 
-describe("list columns", () => {
-  it("keeps name and info columns on fixed widths", () => {
-    assert.equal(listColumnWidths.name, "w-64");
-    assert.equal(listColumnWidths.size, "w-24");
-    assert.equal(listColumnWidths.modified, "w-36");
-    assert.equal(listColumnWidths.type, "w-24");
+describe("fileKindKey", () => {
+  it("keeps known kinds and falls back to other", () => {
     assert.equal(fileKindKey("pdf"), "pdf");
     assert.equal(fileKindKey("weird"), "other");
   });

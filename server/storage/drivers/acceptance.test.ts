@@ -222,19 +222,6 @@ describe("S1 acceptance: blob helpers stay behavior-identical", () => {
     assert.ok(await primary.head("box/c.txt"));
     assert.ok(await primary.head("box/docs/c.txt"));
   });
-
-  it("deleteBlob moves the object to the .trash key it returns", async () => {
-    const { deleteBlob } = await import("../../utils/blob");
-    const { trashObjectKey } = await import("./types");
-    await primary.put("box/d.txt", new TextEncoder().encode("d"), {
-      contentType: "text/plain",
-      size: 1,
-    });
-    const at = Date.parse("2026-03-04T05:06:07.000Z");
-    await deleteBlob("box/d.txt", at);
-    assert.equal(await primary.head("box/d.txt"), null);
-    assert.ok(await primary.head(trashObjectKey("box/d.txt", at)));
-  });
 });
 
 describe("S1 acceptance: file records carry storageId and trashKey", () => {

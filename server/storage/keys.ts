@@ -13,7 +13,6 @@ export const keys = {
     `idx:children:${bucket}:${parentId}`,
   path: (bucket: string, path: string) => `idx:path:${bucket}:${path}`,
   favorites: (userId: string) => `idx:favorites:${userId}`,
-  share: (id: string) => `share:${id}`,
   trash: (userId: string) => `idx:trash:${userId}`,
   storage: (id: string) => `storage:${id}`,
   storageMount: (mountPath: string) => `idx:storage:mount:${mountPath}`,

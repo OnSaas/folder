@@ -180,16 +180,6 @@ export async function fileEventDelivery(eventId: string, jobId: string, runId?: 
     .bind(eventId, jobId).first());
 }
 
-export async function pruneProcessedFileEvents(now: number) {
-  const db = getD1Binding();
-  if (!db) return;
-  await db.prepare(`DELETE FROM file_events WHERE id IN (
-    SELECT id FROM file_events WHERE status = 'processed'
-      AND created_at < ? AND COALESCE(json_extract(payload, '$.processedAt'), created_at) < ?
-    ORDER BY created_at LIMIT 100
-  )`).bind(now - 30 * 86_400_000, now - 30 * 86_400_000).run();
-}
-
 async function updateD1Event(id: string, status: FileEventStatus, message?: string) {
   const db = getD1Binding();
   if (!db) return null;

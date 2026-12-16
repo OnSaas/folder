@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION, type BucketRecord } from "../storage/types";
 import { keys } from "../storage/keys";
-import { delKey, getJson, setJson } from "../storage/kv";
+import { getJson, setJson } from "../storage/kv";
 
 export const bucketRepository = {
   async get(id: string): Promise<BucketRecord | null> {
@@ -33,13 +33,5 @@ export const bucketRepository = {
     await setJson(keys.bucketName(next.name), next.id);
     await setJson(keys.userBucket(next.userId), next.id);
     return next;
-  },
-
-  async delete(id: string): Promise<void> {
-    const bucket = await bucketRepository.get(id);
-    if (!bucket) return;
-    await delKey(keys.bucket(id));
-    await delKey(keys.bucketName(bucket.name));
-    await delKey(keys.userBucket(bucket.userId));
   },
 };
