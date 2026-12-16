@@ -58,6 +58,7 @@ const onDragStart = (event: DragEvent) => {
   event.dataTransfer?.setData("text/plain", file.id);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
 };
+const menuPosition = useFileMenuPosition();
 </script>
 <template>
   <FileMenu :file="file" class="block h-full w-full min-w-0" @delete="emit('delete')" v-slot="{ items }">
@@ -132,8 +133,8 @@ const onDragStart = (event: DragEvent) => {
               v-if="dir === 'col'"
               v-model:open="menuOpen"
               :items="items"
-              :content="{ align: 'end', collisionPadding: { top: 88, bottom: 96 } }"
-              :ui="{ content: 'z-50' }"
+              :content="{ ...menuPosition, align: 'end' }"
+              :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
             >
               <UButton
                 icon="lucide:ellipsis"
@@ -158,8 +159,8 @@ const onDragStart = (event: DragEvent) => {
         <UDropdownMenu
           v-model:open="menuOpen"
           :items="items"
-          :content="{ align: 'end', collisionPadding: { top: 88, bottom: 96 } }"
-          :ui="{ content: 'z-50' }"
+          :content="{ ...menuPosition, align: 'end' }"
+          :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
         >
           <UButton
             icon="lucide:ellipsis"

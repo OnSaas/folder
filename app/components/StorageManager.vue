@@ -187,6 +187,7 @@ function status(item: Row) {
   const key = item.status === "ok" ? "Ok" : item.status === "error" ? "Error" : "Unknown";
   return t(`settings.status${key}`);
 }
+const menuPosition = useFileMenuPosition();
 </script>
 
 <template>
@@ -216,7 +217,11 @@ function status(item: Row) {
         </div>
         <span class="truncate text-xs text-muted">{{ types.find(type => type.value === item.type)?.label || item.type.toUpperCase() }}</span>
         <span class="truncate text-xs text-muted">{{ usage(item) }}</span>
-        <UDropdownMenu :items="actions(item)">
+        <UDropdownMenu
+          :items="actions(item)"
+          :content="{ ...menuPosition, align: 'end' }"
+          :ui="{ content: 'z-50 max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width)' }"
+        >
           <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
         </UDropdownMenu>
       </li>
