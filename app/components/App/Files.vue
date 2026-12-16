@@ -16,6 +16,8 @@ const { deleteFiles, deleting, restoring, settingFavorite, purgeFiles, purging, 
 const view = useCookie<string>("folder_view", { default: () => "grid" });
 const filesTick = useState("files-refresh-tick", () => 0);
 const { t } = useI18n();
+const { rules } = useRetention();
+const retentionByFolder = computed(() => new Map(rules.value.map(rule => [rule.folderId, rule])));
 
 const inFolder = computed(() => {
   const id = route.params.id;
@@ -51,7 +53,7 @@ const onOpen = (file: IFile, index: number) => {
   }
 };
 
-const onDropInto = (targetId: string) => {
+const onDropInto = () => {
   refresh();
 };
 
@@ -169,10 +171,11 @@ watch(filesTick, () => refresh());
         <File
           :dir="dir"
           :file="file"
+          :retention-rule="retentionByFolder.get(file.id) ?? null"
+          :selected="selected.includes(file.id)"
           @select="onSelect(file, index, $event)"
           @open="onOpen(file, index)"
           @delete="refresh"
-          :selected="selected.includes(file.id)"
         />
       </DropTarget>
     </AppView>

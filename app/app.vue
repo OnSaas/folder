@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { locale, setLocale } = useI18n();
-const { user } = useUserSession();
-const { target: retentionTarget } = useRetention();
+const { user, loggedIn } = useUserSession();
+const { target: retentionTarget, rules, load } = useRetention();
 
 useHead({
   titleTemplate: (title) =>
@@ -17,6 +17,17 @@ const mapBrowser = (lang?: string) => {
 };
 
 onMounted(() => {
+  watch(loggedIn, (authenticated, _, onCleanup) => {
+    if (!authenticated) {
+      rules.value = [];
+      return;
+    }
+
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    void load(controller.signal);
+  }, { immediate: true });
+
   if (user.value?.locale) {
     setLocale(user.value.locale);
     return;
