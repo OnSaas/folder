@@ -415,7 +415,7 @@ const saveUsername = async () => {
 
             <UModal v-model:open="passwordFormOpen" :title="passwordFormMode === 'create' ? t('settings.davAdd') : t('settings.davEdit')">
               <template #body>
-                <form v-if="passwordFormMode === 'create'" class="flex min-w-0 flex-col gap-3" @submit.prevent="createPassword(false)">
+                <form id="dav-create-form" v-if="passwordFormMode === 'create'" class="flex min-w-0 flex-col gap-3" @submit.prevent="createPassword(false)">
                   <UFormField :label="t('settings.davNote')" class="min-w-0">
                     <UInput v-model="note" :maxlength="120" required class="w-full" />
                   </UFormField>
@@ -423,19 +423,8 @@ const saveUsername = async () => {
                     <UInput v-model="customPassword" autocomplete="new-password" spellcheck="false" class="w-full" />
                   </UFormField>
                   <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
-                  <div class="flex flex-wrap justify-end gap-2">
-                    <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
-                      {{ t("settings.davCancel") }}
-                    </UButton>
-                    <UButton type="button" color="primary" variant="outline" :disabled="saving || !note.trim()" @click="createPassword(true)">
-                      {{ t("settings.davGenerate") }}
-                    </UButton>
-                    <UButton type="submit" color="primary" variant="solid" :disabled="saving || !note.trim() || !customPassword">
-                      {{ t("settings.saveDav") }}
-                    </UButton>
-                  </div>
                 </form>
-                <form v-else class="flex min-w-0 flex-col gap-3" @submit.prevent="saveEdit()">
+                <form v-else id="dav-edit-form" class="flex min-w-0 flex-col gap-3" @submit.prevent="saveEdit()">
                   <UFormField :label="t('settings.davNote')" class="min-w-0">
                     <UInput v-model="editNote" :maxlength="120" required class="w-full" />
                   </UFormField>
@@ -450,18 +439,31 @@ const saveUsername = async () => {
                   </UFormField>
                   <p class="text-xs text-muted">{{ t("settings.davKeepPassword") }}</p>
                   <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
-                  <div class="flex flex-wrap justify-end gap-2">
-                    <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
-                      {{ t("settings.davCancel") }}
-                    </UButton>
-                    <UButton type="button" variant="outline" :disabled="saving || !editNote.trim()" @click="regenerate()">
-                      {{ t("settings.davGenerate") }}
-                    </UButton>
-                    <UButton type="submit" color="primary" variant="solid" :disabled="saving || !editNote.trim()">
-                      {{ t("settings.saveDav") }}
-                    </UButton>
-                  </div>
                 </form>
+              </template>
+              <template #footer>
+                <template v-if="passwordFormMode === 'create'">
+                  <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
+                    {{ t("settings.davCancel") }}
+                  </UButton>
+                  <UButton type="button" color="primary" variant="outline" :disabled="saving || !note.trim()" @click="createPassword(true)">
+                    {{ t("settings.davGenerate") }}
+                  </UButton>
+                  <UButton type="submit" form="dav-create-form" color="primary" variant="solid" :disabled="saving || !note.trim() || !customPassword">
+                    {{ t("settings.saveDav") }}
+                  </UButton>
+                </template>
+                <template v-else>
+                  <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
+                    {{ t("settings.davCancel") }}
+                  </UButton>
+                  <UButton type="button" variant="outline" :disabled="saving || !editNote.trim()" @click="regenerate()">
+                    {{ t("settings.davGenerate") }}
+                  </UButton>
+                  <UButton type="submit" form="dav-edit-form" color="primary" variant="solid" :disabled="saving || !editNote.trim()">
+                    {{ t("settings.saveDav") }}
+                  </UButton>
+                </template>
               </template>
             </UModal>
           </template>

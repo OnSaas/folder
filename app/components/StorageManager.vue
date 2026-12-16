@@ -239,11 +239,8 @@ const menuPosition = useFileMenuPosition();
           <UFormField :label="t('operations.storageType')">
             <USelect v-model="editing.type" :items="types" class="w-full" />
           </UFormField>
-          <div class="flex justify-end">
-            <UButton color="primary" variant="solid" :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
-          </div>
         </div>
-        <form v-else class="grid gap-3" @submit.prevent="save">
+        <form v-else id="storage-form" class="grid gap-3" @submit.prevent="save">
           <p v-if="formError" class="text-sm text-error">{{ formError }}</p>
           <UFormField :label="t('operations.name')">
             <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />
@@ -314,12 +311,15 @@ const menuPosition = useFileMenuPosition();
             </UFormField>
             <p v-if="editingId" class="text-xs text-muted">{{ t("settings.keepSecret") }}</p>
           </template>
-          <div class="flex justify-end gap-2">
-            <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" @click="step = 1">{{ t("operations.back") }}</UButton>
-            <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
-            <UButton type="submit" color="primary" variant="solid" :loading="saving">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
-          </div>
         </form>
+      </template>
+      <template #footer>
+        <UButton v-if="step === 1" color="primary" variant="solid" :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
+        <template v-else>
+          <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" @click="step = 1">{{ t("operations.back") }}</UButton>
+          <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+          <UButton type="submit" form="storage-form" color="primary" variant="solid" :loading="saving">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
+        </template>
       </template>
     </UModal>
   </div>

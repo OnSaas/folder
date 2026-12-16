@@ -31,6 +31,7 @@ export default defineAppConfig({
         trailingIcon: "*:stroke-[1.75px]",
         itemLeadingIcon: "*:stroke-[1.75px]",
         itemTrailingIcon: "*:stroke-[1.75px]",
+        content: "folder-select-panel",
       },
       defaultVariants: {
         color: "neutral",
@@ -58,7 +59,19 @@ export default defineAppConfig({
     },
     modal: {
       slots: {
-        footer: "flex items-center justify-end gap-1.5 p-4 sm:px-6",
+        header: "folder-modal-header",
+        wrapper: "folder-modal-heading",
+        body: "folder-modal-body",
+        footer: "folder-modal-footer flex items-center justify-end gap-1.5 p-4 sm:px-6",
+        close: "folder-modal-close",
+      },
+      variants: {
+        fullscreen: {
+          false: {
+            content: "folder-modal-sheet",
+            overlay: "folder-modal-backdrop",
+          },
+        },
       },
     },
   },

@@ -97,7 +97,7 @@ async function save() {
 
     <UModal v-model:open="formOpen" :title="t('settings.defaultPolicy')">
       <template #body>
-        <form class="grid gap-3" @submit.prevent="save">
+        <form id="sync-defaults-form" class="grid gap-3" @submit.prevent="save">
           <UFormField :label="t('operations.mode')">
             <USelect
               v-model="editing.mode"
@@ -161,11 +161,11 @@ async function save() {
             </div>
           </details>
           <p v-if="editing.deletePolicy === 'mirror'" class="text-sm text-error">{{ t("settings.syncMirrorWarn") }}</p>
-          <div class="flex justify-end gap-2">
-            <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
-            <UButton type="submit" color="primary" variant="solid" :loading="saving">{{ t("common.save") }}</UButton>
-          </div>
         </form>
+      </template>
+      <template #footer>
+        <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+        <UButton type="submit" form="sync-defaults-form" color="primary" variant="solid" :loading="saving">{{ t("common.save") }}</UButton>
       </template>
     </UModal>
   </div>
