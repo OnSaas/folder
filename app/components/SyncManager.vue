@@ -191,8 +191,9 @@ function status(job: JobRow) {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-end gap-2">
+  <section class="min-w-0 space-y-4" aria-labelledby="sync-tasks-heading">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id="sync-tasks-heading" class="min-w-0 text-base font-medium text-highlighted">{{ t("operations.taskSection") }}</h2>
       <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("common.new") }}</UButton>
     </div>
 
@@ -337,5 +338,5 @@ function status(job: JobRow) {
         </form>
       </template>
     </UModal>
-  </div>
+  </section>
 </template>
