@@ -27,8 +27,9 @@ function stripSlash(path: string) {
   return path.length > 1 ? path.replace(/\/$/, "") : path;
 }
 
-// Settings is one sidebar destination. In-page hashes (#storage, #sync-defaults)
-// stay on that single item, so do not add a second /settings#… link.
+// Settings, WebDAV and storage management are separate sidebar destinations.
+// Legacy in-page hashes (#dav, #storage) redirect to their own pages, so the
+// settings item stays on `/settings` whatever the hash is.
 export function isAsideItemActive(to: string, path: string, hash: string): boolean {
   const [itemPath, itemHash] = to.split("#");
   const normalized = stripSlash(itemPath || "/");
@@ -41,3 +42,88 @@ export function isAsideItemActive(to: string, path: string, hash: string): boole
   return current === normalized;
 }
 
+export type AsideMount = {
+  mountPath: string;
+  name: string;
+  status?: string;
+  readOnly?: boolean;
+};
+
+export type AsideLabels = {
+  home: string;
+  recent: string;
+  favorites: string;
+  sync: string;
+  webdav: string;
+  storageManage: string;
+  trash: string;
+  settings: string;
+  readOnly: string;
+};
+
+export type AsideItem = {
+  label: string;
+  icon: string;
+  to: string;
+  status?: string;
+  readOnly?: boolean;
+  readOnlyLabel?: string;
+};
+
+export type AsideGroup = {
+  key: "places" | "storage" | "library" | "system";
+  items: AsideItem[];
+};
+
+// Single source of navigation order for the desktop sidebar and the mobile
+// drawer. `mounts` must already be filtered (no primary storage, enabled only).
+export function buildAsideGroups(
+  labels: AsideLabels,
+  mounts: AsideMount[],
+  displayName: (name: string) => string = (name) => name
+): AsideGroup[] {
+  const groups: AsideGroup[] = [
+    {
+      key: "places",
+      items: [
+        { label: labels.home, icon: "lucide:home", to: "/" },
+        { label: labels.recent, icon: "lucide:clock", to: "/recent" },
+        { label: labels.favorites, icon: "lucide:star", to: "/favorites" },
+      ],
+    },
+  ];
+
+  if (mounts.length) {
+    groups.push({
+      key: "storage",
+      items: mounts.map((mount) => ({
+        label: displayName(mount.name),
+        icon: "lucide:hard-drive",
+        to: `/mount/${mount.mountPath}/`,
+        status: mount.status,
+        readOnly: mount.readOnly,
+        readOnlyLabel: labels.readOnly,
+      })),
+    });
+  }
+
+  groups.push(
+    {
+      key: "library",
+      items: [
+        { label: labels.sync, icon: "lucide:refresh-cw", to: "/sync" },
+        { label: labels.webdav, icon: "lucide:plug", to: "/webdav-settings" },
+        { label: labels.storageManage, icon: "lucide:database", to: "/storage" },
+      ],
+    },
+    {
+      key: "system",
+      items: [
+        { label: labels.trash, icon: "lucide:trash", to: "/trash" },
+        { label: labels.settings, icon: "lucide:settings", to: "/settings#general" },
+      ],
+    }
+  );
+
+  return groups;
+}

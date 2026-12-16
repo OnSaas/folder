@@ -27,6 +27,8 @@
     "groupStorage": "存储",
     "groupSync": "同步",
     "groupSystem": "系统",
+    "webdav": "WebDAV",
+    "storageManage": "存储管理",
     "upTo": "返回 {name}"
   },
   "pages": {
@@ -131,7 +133,9 @@
     "changeOrder": "排序"
   },
   "view": {
-    "switch": "视图"
+    "switch": "视图",
+    "list": "列表",
+    "grid": "网格"
   },
   "filter": {
     "entireDrive": "全部文件",

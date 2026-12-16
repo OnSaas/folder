@@ -27,6 +27,8 @@
     "groupStorage": "Storage",
     "groupSync": "Sync",
     "groupSystem": "System",
+    "webdav": "WebDAV",
+    "storageManage": "Storage management",
     "upTo": "Back to {name}"
   },
   "pages": {
@@ -131,7 +133,9 @@
     "changeOrder": "Sort"
   },
   "view": {
-    "switch": "View"
+    "switch": "View",
+    "list": "List",
+    "grid": "Grid"
   },
   "filter": {
     "entireDrive": "All files",

@@ -1,43 +1,32 @@
 <script setup lang="ts">
-export type ToggleButtonItem = { label?: string; value: string; icon: string };
+export type ToggleButtonItem = { label: string; value: ViewMode; icon: string };
 
-const model = defineModel<string>();
+const model = defineModel<ViewMode>();
+const { t } = useI18n();
 
-const open = ref(false);
-const items = ref<ToggleButtonItem[]>([
-  { value: "list", icon: "lucide:menu" },
-  { value: "grid", icon: "lucide:grid-2x2" },
-  { value: "grid-compact", icon: "lucide:grid-3x3" },
-  { value: "table", icon: "lucide:table" },
+const items = computed<ToggleButtonItem[]>(() => [
+  { value: "list", icon: "lucide:list", label: t("view.list") },
+  { value: "grid", icon: "lucide:layout-grid", label: t("view.grid") },
 ]);
-const active = computed(() =>
-  items.value.find((item) => item.value === model.value)
-);
-watch(model, () => {
-  open.value = false;
-});
 </script>
 <template>
-  <UPopover v-model:open="open">
+  <div
+    role="group"
+    :aria-label="$t('view.switch')"
+    class="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-default bg-elevated p-0.5"
+  >
     <UButton
-      :icon="active?.icon || 'lucide:grid-2x2'"
-      color="neutral"
-      variant="outline"
-      square
-      class="h-9 w-9 sm:h-8 sm:w-8"
-      :aria-label="$t('view.switch')"
-    />
-    <template #content>
-      <UTabs
-        :content="false"
-        :items="items"
-        v-model="model"
-        style="--ui-bg-elevated: transparent"
-        size="lg"
-        orientation="vertical"
-        :ui="{ leadingIcon: '*:stroke-[1px]' }"
-      >
-      </UTabs>
-    </template>
-  </UPopover>
+      v-for="item in items"
+      :key="item.value"
+      :icon="item.icon"
+      :color="model === item.value ? 'primary' : 'neutral'"
+      :variant="model === item.value ? 'soft' : 'ghost'"
+      :aria-pressed="model === item.value"
+      :aria-label="item.label"
+      class="h-8 justify-center gap-1.5 px-2 sm:h-7"
+      @click="model = item.value"
+    >
+      <span class="hidden sm:inline">{{ item.label }}</span>
+    </UButton>
+  </div>
 </template>
