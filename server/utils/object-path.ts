@@ -8,10 +8,11 @@ function fail(message: string): never {
 }
 
 export function assertMountPath(mountPath: string) {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(mountPath)) {
+  const normalized = String(mountPath ?? "").trim().replace(/^\/+|\/+$/g, "").toLowerCase();
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalized)) {
     fail("Invalid mount path");
   }
-  return mountPath;
+  return normalized;
 }
 
 export function sanitizeObjectPath(input: string | undefined | null) {

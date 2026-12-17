@@ -127,10 +127,14 @@ const formError = computed(() => {
   }
   return "";
 });
+function normalizeMountPath(value: unknown) {
+  return String(value ?? "").trim().replace(/^\/+|\/+$/g, "").toLowerCase();
+}
 const save = async () => {
   if (saving.value || testingForm.value) return;
   formTouched.value = true;
   formSubmitted.value = true;
+  editing.value.mountPath = normalizeMountPath(editing.value.mountPath);
   if (formError.value) return;
   saving.value = true;
   try {
