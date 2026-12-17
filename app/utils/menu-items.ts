@@ -22,6 +22,36 @@ type MenuItemLike = {
   [key: string]: unknown;
 };
 
+export function hasSubmenuItems(items: unknown): boolean {
+  if (!Array.isArray(items)) return false;
+
+  return items.some((entry) => {
+    if (Array.isArray(entry)) return hasSubmenuItems(entry);
+    if (!entry || typeof entry !== "object") return false;
+
+    const item = entry as MenuItemLike;
+    return Array.isArray(item.children) && item.children.length > 0;
+  });
+}
+
+export function reserveSubmenuSpace(
+  content: MenuContentConfig,
+  items: unknown,
+  reserve = 112
+): MenuContentConfig {
+  if (!hasSubmenuItems(items) || !content.collisionPadding || typeof content.collisionPadding !== "object") {
+    return content;
+  }
+
+  return {
+    ...content,
+    collisionPadding: {
+      ...content.collisionPadding,
+      bottom: (content.collisionPadding.bottom ?? 0) + reserve,
+    },
+  };
+}
+
 export function normalizeMenuItems<T = unknown>(
   items: T,
   position: MenuPositionConfig = {}
