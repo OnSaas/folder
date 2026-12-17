@@ -1,3 +1,5 @@
+import { storageTypeIcon } from "./storage-icon";
+
 export const ASIDE_STORAGE_KEY = "folder-aside";
 export const ASIDE_OPEN = "open";
 export const ASIDE_CLOSED = "closed";
@@ -45,6 +47,7 @@ export function isAsideItemActive(to: string, path: string, hash: string): boole
 export type AsideMount = {
   mountPath: string;
   name: string;
+  type?: string;
   status?: string;
   readOnly?: boolean;
 };
@@ -98,7 +101,7 @@ export function buildAsideGroups(
       key: "storage",
       items: mounts.map((mount) => ({
         label: displayName(mount.name),
-        icon: "lucide:hard-drive",
+        icon: storageTypeIcon(mount.type),
         to: `/mount/${mount.mountPath}/`,
         status: mount.status,
         readOnly: mount.readOnly,
