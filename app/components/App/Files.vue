@@ -129,10 +129,10 @@ watch(filesTick, () => refresh());
   <Title v-else>{{ folder?.name || "/" }}</Title>
   <AppMain :title="heading" :parent="parentLink">
     <template #actions>
-      <div class="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
-        <div class="flex min-w-0 items-center gap-2 max-[359px]:gap-1 sm:contents">
+      <div class="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:flex-wrap sm:items-stretch sm:gap-2">
+        <div class="flex min-w-0 items-stretch gap-2 max-[359px]:gap-1 sm:contents">
           <SortFiles v-if="!endpoint" class="max-[359px]:grow" @update="onSort" />
-          <div class="ml-auto flex items-center gap-2 max-[359px]:gap-1 sm:contents">
+          <div class="ml-auto flex items-stretch gap-2 max-[359px]:gap-1 sm:contents">
             <Filter v-if="!endpoint" @update="onFilter" />
             <ToggleButton v-model="view" />
           </div>
@@ -142,7 +142,7 @@ watch(filesTick, () => refresh());
           color="error"
           variant="solid"
           icon="lucide:trash-2"
-          class="h-9 justify-center sm:h-8"
+          class="h-[50px] justify-center sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
           :disabled="purging"
           :loading="purging"
           @click="purgeFiles(selected)"
@@ -154,7 +154,7 @@ watch(filesTick, () => refresh());
           color="error"
           variant="outline"
           icon="lucide:trash"
-          class="h-9 justify-center sm:h-8 max-sm:h-11"
+          class="h-[50px] justify-center sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
           :disabled="!files.length || purging"
           :loading="purging && !selected.length"
           @click="emptyTrash"

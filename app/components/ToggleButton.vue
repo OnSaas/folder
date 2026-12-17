@@ -13,7 +13,7 @@ const items = computed<ToggleButtonItem[]>(() => [
   <div
     role="group"
     :aria-label="$t('view.switch')"
-    class="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-default bg-elevated p-0.5"
+    class="inline-flex h-[50px] shrink-0 items-stretch gap-0.5 rounded-md border border-default bg-elevated p-0.5 sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
   >
     <UButton
       v-for="item in items"
@@ -23,7 +23,7 @@ const items = computed<ToggleButtonItem[]>(() => [
       :variant="model === item.value ? 'soft' : 'ghost'"
       :aria-pressed="model === item.value"
       :aria-label="item.label"
-      class="h-8 justify-center gap-1.5 px-2 sm:h-7 max-sm:h-11"
+      class="h-full justify-center gap-1.5 px-2 max-sm:min-w-11"
       @click="model = item.value"
     >
       <span class="hidden sm:inline">{{ item.label }}</span>
