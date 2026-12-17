@@ -173,12 +173,13 @@ test("OneDrive probes require mode-specific credentials and return rotations eve
 
 test("OneDrive storage parses modes, validates switches, preserves existing blanks and exposes only public config", async () => {
   setKvOverride(new MemoryKv());
-  const body = { type: "onedrive", mountPath: "one", ...credentials };
+  const body = { type: "onedrive", mountPath: "/One/", ...credentials };
   assert.deepEqual(secretFromBody("onedrive", body), credentials);
   assert.deepEqual(secretFromBody("onedrive", { ...body, useOnlineApi: true }), { refreshToken: body.refreshToken });
   await assert.rejects(saveStorageFromBody({ ...body, clientId: "" }), { statusCode: 400 });
   await assert.rejects(saveStorageFromBody({ ...body, useOnlineApi: true, refreshToken: "" }), { statusCode: 400 });
   const direct = await saveStorageFromBody(body);
+  assert.equal(direct.mountPath, "one");
   const onlineRecord = await saveStorageFromBody({ useOnlineApi: true }, direct);
   assert.deepEqual(JSON.parse(await decryptSecret(onlineRecord.secret!)), { refreshToken: body.refreshToken });
   assert.deepEqual(configFromBody("onedrive", {}, onlineRecord), { useOnlineApi: true, rootPrefix: "" });
@@ -190,6 +191,10 @@ test("OneDrive storage parses modes, validates switches, preserves existing blan
   await assert.rejects(saveStorageFromBody({ useOnlineApi: false, ...credentials, clientSecret: "" }, onlineRecord), { statusCode: 400 });
   const switched = await saveStorageFromBody({ useOnlineApi: false, ...credentials }, onlineRecord);
   assert.deepEqual(JSON.parse(await decryptSecret(switched.secret!)), credentials);
+  await assert.rejects(
+    saveStorageFromBody({ type: "onedrive", mountPath: "/Primary/", ...credentials }),
+    { statusCode: 400, message: "Mount path primary is reserved" },
+  );
 });
 
 for (const persisted of [credentials.refreshToken, "mock-rotated", "mock-newer"]) {

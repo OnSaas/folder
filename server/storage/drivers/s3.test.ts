@@ -24,7 +24,14 @@ describe("object path", () => {
     assert.throws(() => sanitizeObjectPath("../etc/passwd"));
     assert.throws(() => sanitizeObjectPath("a/%2e%2e/b"));
     assert.equal(assertMountPath("b2-backup"), "b2-backup");
-    assert.throws(() => assertMountPath("Primary"));
+    assert.equal(assertMountPath("/Folder"), "folder");
+    assert.equal(assertMountPath("Folder"), "folder");
+    assert.equal(assertMountPath(" /My-Drive/ "), "my-drive");
+    assert.equal(assertMountPath("///Deep///"), "deep");
+    assert.equal(assertMountPath("Primary"), "primary");
+    for (const invalid of ["", "/", "//", "a b", "a_b", "中文", "a.b", "a/b", "/a/b/", "-a", "a-", "a--b"]) {
+      assert.throws(() => assertMountPath(invalid), /Invalid mount path/);
+    }
     const id = pathToId("docs/a.txt");
     assert.equal(idToPath(id), "docs/a.txt");
   });
