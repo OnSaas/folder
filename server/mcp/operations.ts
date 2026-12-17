@@ -1,3 +1,4 @@
+import type { BackgroundTask } from "../utils/background";
 import { readAutocleanSettings, saveAutocleanSettings } from "../autoclean/run";
 import { storageRepository } from "../repositories/storage";
 import { userRepository } from "../repositories/user";
@@ -28,13 +29,13 @@ function safeStorage({ config: _, lastError: _error, hasSecret: _secret, ...stor
   return storage;
 }
 
-async function storageSummary(context: ToolContext, storage: StorageRecord) {
+async function storageSummary(context: ToolContext, storage: StorageRecord, schedule?: BackgroundTask) {
   if (storage.id === "primary") {
     const totalBytes = Number(useRuntimeConfig().public.storageLimitGb) * 1_000_000_000;
-    const usedBytes = await getBucketSize(context.bucket.name);
+    const usedBytes = await getBucketSize(context.bucket.name, schedule);
     return safeStorage(toPublicStorage({ ...storage, usedBytes, totalBytes }));
   }
-  return safeStorage(toPublicStorage(storage, await refreshStorageQuota(storage)));
+  return safeStorage(toPublicStorage(storage, schedule ? refreshStorageQuota(storage, schedule) : await refreshStorageQuota(storage)));
 }
 
 async function setStorageEnabled(id: string, enabled: boolean) {
@@ -84,7 +85,7 @@ export const operations: ToolHandlers = {
   ...fileTools,
   async storage_list(context, args) {
     const result = page(await storageRepository.list(), args);
-    return { ...result, items: await Promise.all(result.items.map(row => storageSummary(context, row))) };
+    return { ...result, items: await Promise.all(result.items.map(row => storageSummary(context, row, context.schedule))) };
   },
   async storage_get(context, { id }) {
     return storageSummary(context, await getStorage(id));

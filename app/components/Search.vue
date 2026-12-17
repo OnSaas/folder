@@ -11,7 +11,7 @@ defineShortcuts({
     open.value = !open.value;
   },
 });
-const { data: files, status, error } = await useFetch(
+const { data: files, status, error } = useFetch(
   `/api/files/search`,
   {
     query: {

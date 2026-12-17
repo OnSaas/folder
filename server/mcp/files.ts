@@ -1,3 +1,4 @@
+import type { BackgroundTask } from "../utils/background";
 import { createHash } from "node:crypto";
 import { getContentType } from "../../shared/utils/helper";
 import { filePreview } from "../../shared/utils/file-preview";
@@ -54,15 +55,15 @@ function metadata(file: FileRecord) {
   };
 }
 
-async function liveFile(bucket: BucketRecord, id: string) {
-  const file = await fileRepository.get(id);
+async function liveFile(bucket: BucketRecord, id: string, schedule?: BackgroundTask) {
+  const file = await fileRepository.get(id, schedule);
   if (!file || file.deletedAt || !visible(bucket, file)) throw new ToolError("File or folder not found");
   return file;
 }
 
-async function folder(bucket: BucketRecord, id: string) {
+async function folder(bucket: BucketRecord, id: string, schedule?: BackgroundTask) {
   if (id === "root") return { id, path: bucket.name };
-  const file = await liveFile(bucket, id);
+  const file = await liveFile(bucket, id, schedule);
   if (file.type !== "folder") throw new ToolError("Destination must be a folder");
   return file;
 }
@@ -72,7 +73,7 @@ async function fileMutation<T>(bucket: BucketRecord, operation: () => Promise<T>
 }
 
 export const fileTools = {
-  async file_list({ bucket }, { folderId, path, mount, storageId, cursor, offset, limit }) {
+  async file_list({ bucket, schedule }, { folderId, path, mount, storageId, cursor, offset, limit }) {
     if ((mount && storageId) || (folderId && (path !== undefined || mount || (storageId && storageId !== "primary")))) {
       throw new InputError("Choose one folder selector");
     }
@@ -90,11 +91,11 @@ export const fileTools = {
     if (cursor !== undefined) throw new InputError("Use offset and limit for system folders");
     let id = folderId ?? "root";
     if (rel) {
-      const row = await fileRepository.getByPath(bucket.name, toObjectPath(bucket.name, rel));
+      const row = await fileRepository.getByPath(bucket.name, toObjectPath(bucket.name, rel), schedule);
       if (!row || row.type !== "folder" || row.deletedAt || !visible(bucket, row)) throw new ToolError("Folder not found");
       id = row.id;
     } else {
-      await folder(bucket, id);
+      await folder(bucket, id, schedule);
     }
     const start = offset ?? 0;
     const size = limit ?? 50;
@@ -102,7 +103,7 @@ export const fileTools = {
     const items = await fileRepository.selectChildren(bucket.name, id, row => {
       if (row.deletedAt || !visible(bucket, row) || skipped++ < start) return;
       return metadata(row);
-    }, size + 1);
+    }, size + 1, schedule);
     const nextOffset = items.length > size ? start + size : null;
     return { items: items.slice(0, size), nextOffset };
   },

@@ -8,7 +8,9 @@ import { fileRepository } from "../repositories/file";
 import { favoriteRepository } from "../repositories/favorite";
 import { setKvOverride } from "../storage/kv";
 import { MemoryKv } from "../storage/memory";
-import { FILE_INDEX_KEY, readFileIndex, type FileIndex } from "../storage/file-index";
+import {
+  FILE_INDEX_KEY, L2_INDEX_KEY, clearDirectoryIndexMemory, directoryShardKey, readDirectory, readFileIndex, type FileIndex,
+} from "../storage/file-index";
 import { MemoryFolderBucket } from "../sync/r2-memory";
 import { putJson, readJson, type FolderPutOptions } from "../sync/r2-bucket";
 import { trashObjectKey } from "../storage/drivers/types";
@@ -157,6 +159,200 @@ test("expired index reuses the parsed lookup when the conditional GET matches", 
   } finally {
     Date.now = now;
   }
+});
+
+test("stale listings share a background ETag read and pick up the new index", async () => {
+  await fileRepository.create(file("local"));
+  const old = await readFileIndex(blob);
+  const snapshot = (await readJson<FileIndex>(blob, FILE_INDEX_KEY))!;
+  snapshot.value.records.push(file("remote"));
+  await putJson(blob, FILE_INDEX_KEY, snapshot.value, snapshot.etag);
+  const get = blob.get.bind(blob);
+  let reads = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  blob.get = async (key, options) => {
+    reads++;
+    await gate;
+    return get(key, options);
+  };
+  const now = Date.now;
+  const tasks: Promise<unknown>[] = [];
+  const schedule = (task: Promise<unknown>) => tasks.push(task);
+  try {
+    Date.now = () => now() + 5_001;
+    assert.equal(await readFileIndex(blob, false, schedule), old);
+    assert.equal(await readFileIndex(blob, false, schedule), old);
+    assert.equal(reads, 1);
+    release();
+    await Promise.all(tasks);
+    assert.ok((await readFileIndex(blob, false, schedule)).byId.has("remote"));
+    assert.equal(reads, 1);
+  } finally {
+    release();
+    Date.now = now;
+  }
+});
+
+test("an index write wins over an older in-flight background read", async () => {
+  await fileRepository.create(file("old"));
+  const old = await readFileIndex(blob);
+  const get = blob.get.bind(blob);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  blob.get = async (key, options) => {
+    const result = await get(key, options);
+    if (options) await gate;
+    return result;
+  };
+  const now = Date.now;
+  const tasks: Promise<unknown>[] = [];
+  const schedule = (task: Promise<unknown>) => tasks.push(task);
+  try {
+    Date.now = () => now() + 5_001;
+    assert.equal(await readFileIndex(blob, false, schedule), old);
+    await fileRepository.create(file("new"));
+    assert.ok((await readFileIndex(blob, false, schedule)).byId.has("new"));
+    release();
+    await Promise.all(tasks);
+    assert.ok((await readFileIndex(blob, false, schedule)).byId.has("new"));
+  } finally {
+    release();
+    Date.now = now;
+  }
+});
+
+test("root and first-level listings read only the L2 cache, never the full index", async () => {
+  await fileRepository.create(file("rootfile", "box/root.txt"));
+  await fileRepository.create(file("first", "box/First", { type: "folder" }));
+  await fileRepository.create(file("child", "box/First/child.txt", { parentId: "first" }));
+  await fileRepository.create(file("second", "box/First/Second", { type: "folder", parentId: "first" }));
+  await fileRepository.create(file("deep", "box/First/Second/deep.txt", { parentId: "second" }));
+  clearDirectoryIndexMemory(blob);
+  const get = blob.get.bind(blob);
+  const reads: string[] = [];
+  blob.get = async (key, options) => { reads.push(key); return get(key, options); };
+  try {
+    const root = await readDirectory(blob, "box", "root");
+    assert.equal(root.source, "l2");
+    assert.deepEqual(root.records.map(row => row.id).sort(), ["first", "rootfile"]);
+    assert.deepEqual(root.measures.first, { count: 2, folderBytes: 2 });
+    assert.equal(reads.includes(FILE_INDEX_KEY), false);
+    assert.equal(reads.includes(L2_INDEX_KEY), true);
+    reads.length = 0;
+    const firstDir = await readDirectory(blob, "box", "first");
+    assert.equal(firstDir.source, "l2");
+    assert.deepEqual(firstDir.records.map(row => row.id).sort(), ["child", "second"]);
+    assert.deepEqual(firstDir.measures.second, { count: 1, folderBytes: 1 });
+    assert.equal(reads.includes(FILE_INDEX_KEY), false);
+  } finally {
+    blob.get = get;
+  }
+});
+
+test("deep directories build a shard on demand and later reads hit the shard", async () => {
+  await fileRepository.create(file("first", "box/First", { type: "folder" }));
+  await fileRepository.create(file("second", "box/First/Second", { type: "folder", parentId: "first" }));
+  await fileRepository.create(file("third", "box/First/Second/Third", { type: "folder", parentId: "second" }));
+  await fileRepository.create(file("deep", "box/First/Second/Third/deep.txt", { parentId: "third" }));
+  clearDirectoryIndexMemory(blob);
+  const shardKey = directoryShardKey("box", "second");
+  await blob.delete(shardKey);
+  const get = blob.get.bind(blob);
+  const reads: string[] = [];
+  blob.get = async (key, options) => { reads.push(key); return get(key, options); };
+  try {
+    const first = await readDirectory(blob, "box", "second");
+    assert.equal(first.source, "shard");
+    assert.deepEqual(first.records.map(row => row.id), ["third"]);
+    assert.equal(reads.includes(FILE_INDEX_KEY), true);
+    const stored = await blob.get(shardKey);
+    assert.ok(stored);
+    assert.equal((JSON.parse(await stored.text!()) as { records: unknown[] }).records.length, 1);
+
+    reads.length = 0;
+    assert.equal((await readDirectory(blob, "box", "second")).source, "shard");
+    assert.deepEqual(reads, []);
+
+    clearDirectoryIndexMemory(blob);
+    reads.length = 0;
+    const second = await readDirectory(blob, "box", "second");
+    assert.equal(second.source, "shard");
+    assert.deepEqual(second.records.map(row => row.id), ["third"]);
+    assert.equal(reads.includes(shardKey), true);
+    assert.equal(reads.includes(FILE_INDEX_KEY), false);
+  } finally {
+    blob.get = get;
+  }
+});
+
+test("writes update only the affected shards and are visible immediately", async () => {
+  await fileRepository.create(file("first", "box/First", { type: "folder" }));
+  await fileRepository.create(file("a", "box/First/A", { type: "folder", parentId: "first" }));
+  await fileRepository.create(file("b", "box/First/B", { type: "folder", parentId: "first" }));
+  await fileRepository.create(file("one", "box/First/A/one.txt", { parentId: "a" }));
+  await fileRepository.create(file("two", "box/First/B/two.txt", { parentId: "b" }));
+  clearDirectoryIndexMemory(blob);
+  await readDirectory(blob, "box", "a");
+  await readDirectory(blob, "box", "b");
+  const keyA = directoryShardKey("box", "a");
+  const keyB = directoryShardKey("box", "b");
+  const beforeB = await blob.head(keyB);
+  const beforeA = await blob.head(keyA);
+
+  await fileRepository.create(file("three", "box/First/A/three.txt", { parentId: "a" }));
+  assert.deepEqual((await readDirectory(blob, "box", "a")).records.map(row => row.id).sort(), ["one", "three"]);
+  assert.notEqual((await blob.head(keyA))?.etag, beforeA?.etag);
+  assert.equal((await blob.head(keyB))?.etag, beforeB?.etag);
+  assert.equal((await readDirectory(blob, "box", "root")).measures.first.folderBytes, 3);
+
+  const moved = await fileRepository.get("one");
+  await fileRepository.update({ ...moved!, parentId: "b", path: "box/First/B/one.txt" }, moved);
+  assert.deepEqual((await readDirectory(blob, "box", "a")).records.map(row => row.id), ["three"]);
+  assert.deepEqual((await readDirectory(blob, "box", "b")).records.map(row => row.id).sort(), ["one", "two"]);
+});
+
+test("a corrupt shard is rebuilt from the full index", async () => {
+  await fileRepository.create(file("first", "box/First", { type: "folder" }));
+  await fileRepository.create(file("second", "box/First/Second", { type: "folder", parentId: "first" }));
+  await fileRepository.create(file("deep", "box/First/Second/deep.txt", { parentId: "second" }));
+  clearDirectoryIndexMemory(blob);
+  await readDirectory(blob, "box", "second");
+  const key = directoryShardKey("box", "second");
+  await blob.put(key, "{broken");
+  clearDirectoryIndexMemory(blob);
+  const repaired = await readDirectory(blob, "box", "second");
+  assert.deepEqual(repaired.records.map(row => row.id), ["deep"]);
+  const stored = await blob.get(key);
+  assert.equal((JSON.parse(await stored!.text!()) as { parentId: string }).parentId, "second");
+});
+
+test("an existing full index without shards generates the L2 cache and shards on first access", async () => {
+  const records = [
+    file("first", "box/First", { type: "folder" }),
+    file("rootfile", "box/root.txt"),
+    file("second", "box/First/Second", { type: "folder", parentId: "first" }),
+    file("deep", "box/First/Second/deep.txt", { parentId: "second" }),
+  ];
+  await putJson(blob, FILE_INDEX_KEY, { version: 1, updatedAt: 1, records, favorites: { owner: ["deep"] } }, "*");
+  clearDirectoryIndexMemory(blob);
+  assert.equal(await blob.head(L2_INDEX_KEY), null);
+  assert.equal(await blob.head(directoryShardKey("box", "second")), null);
+
+  const root = await readDirectory(blob, "box", "root");
+  assert.equal(root.source, "l2");
+  assert.deepEqual(root.records.map(row => row.id).sort(), ["first", "rootfile"]);
+  assert.ok(await blob.head(L2_INDEX_KEY));
+
+  const second = await readDirectory(blob, "box", "second");
+  assert.equal(second.source, "shard");
+  assert.deepEqual(second.records.map(row => row.id), ["deep"]);
+  assert.deepEqual(second.favorites.owner, ["deep"]);
+  assert.ok(await blob.head(directoryShardKey("box", "second")));
+
+  const full = await readJson<FileIndex>(blob, FILE_INDEX_KEY);
+  assert.equal(full?.value.updatedAt, 1);
+  assert.equal(full?.value.records.length, 4);
 });
 
 test("search is capped and system state is hidden from list, search, trash, favorites and the sync picker", async () => {

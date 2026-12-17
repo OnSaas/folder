@@ -12,9 +12,9 @@ type ActivityRow = {
   createdAt: number;
   status: string;
 };
-const { data: runs, refresh: refreshRuns, error: runError } = await useFetch("/api/transfers");
+const { data: runs, refresh: refreshRuns, error: runError } = useFetch("/api/transfers", { lazy: true });
 type RunRow = NonNullable<typeof runs.value>[number];
-const { data: activity, refresh: refreshActivity, error: activityError } = await useFetch<ActivityRow[]>("/api/transfers/activity");
+const { data: activity, refresh: refreshActivity, error: activityError } = useFetch<ActivityRow[]>("/api/transfers/activity", { lazy: true });
 const tab = ref("transfers");
 const tabs = computed(() => [
   { label: t("operations.transferTab"), value: "transfers" },

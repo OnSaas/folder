@@ -137,7 +137,7 @@ const onUpload = async (event: Event) => {
         <p role="alert" class="min-w-0 flex-1 text-sm break-all text-error">{{ error }}</p>
         <UButton size="sm" color="neutral" variant="outline" :loading="loading" @click="refresh">{{ t("operations.retry") }}</UButton>
       </div>
-      <p v-if="loading" class="text-sm text-muted">{{ t("common.loading") }}</p>
+      <FileSkeleton v-if="loading && !items.length" dir="row" />
 
       <div
         v-if="dir === 'row' && items.length"

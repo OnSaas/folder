@@ -1,15 +1,20 @@
 import { getStoredDriver } from "../storage/drivers";
+import type { BackgroundTask } from "./background";
 import type { QuotaInfo } from "../storage/drivers/types";
 import type { StorageRecord } from "../storage/types";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const FAILURE_TTL_MS = 30_000;
+const MAX_ENTRIES = 256;
 
-type StorageQuotaRecord = Pick<StorageRecord, "id" | "type" | "enabled" | "updatedAt">;
+type StorageQuotaRecord = Pick<StorageRecord, "id" | "type" | "enabled" | "updatedAt" | "secret"> & Partial<Pick<StorageRecord, "config">>;
 type CachedQuota = {
   quota: QuotaInfo | null;
   type: StorageRecord["type"];
   updatedAt: number;
   expiresAt: number;
+  secret?: StorageRecord["secret"];
+  pending?: Promise<QuotaInfo | null>;
 };
 
 function validBytes(value: number | undefined): value is number {
@@ -32,8 +37,10 @@ export function publicStorageQuota(
   };
 }
 
-async function fetchStoredQuota(id: string) {
-  const driver = await getStoredDriver(id, { requireEnabled: true });
+async function fetchStoredQuota(rec: StorageQuotaRecord) {
+  if (rec.type !== "onedrive" && rec.type !== "gdrive") return null;
+  // Reuse the cached stored driver so refresh-token rotation is persisted.
+  const driver = await getStoredDriver(rec.id);
   return driver.caps.quota && driver.quota ? driver.quota() : null;
 }
 
@@ -44,39 +51,46 @@ export function createStorageQuotaRefresher({
 } = {}) {
   const cache = new Map<string, CachedQuota>();
 
-  return async (rec: StorageQuotaRecord): Promise<QuotaInfo | null> => {
-    if (rec.enabled === false || (rec.type !== "onedrive" && rec.type !== "gdrive")) return null;
-
-    const startedAt = now();
-    const cached = cache.get(rec.id);
-    if (cached && cached.type === rec.type && cached.updatedAt === rec.updatedAt && cached.expiresAt > startedAt) {
-      return cached.quota;
-    }
-    for (const [id, entry] of cache) {
-      if (entry.expiresAt <= startedAt) cache.delete(id);
-    }
-
+  async function load(rec: StorageQuotaRecord) {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let quota: QuotaInfo | null = null;
     try {
-      quota = await Promise.race([
+      return await Promise.race([
         new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
-        fetchQuota(rec.id),
+        fetchQuota(rec),
       ]);
     } catch {
-      // The public response falls back to the last stored quota.
+      return null;
     } finally {
       clearTimeout(timer);
     }
+  }
 
-    cache.set(rec.id, {
-      quota,
-      type: rec.type,
-      updatedAt: rec.updatedAt,
-      expiresAt: now() + CACHE_TTL_MS,
+  function refresh(rec: StorageQuotaRecord, schedule: BackgroundTask): QuotaInfo | null;
+  function refresh(rec: StorageQuotaRecord): QuotaInfo | null | Promise<QuotaInfo | null>;
+  function refresh(rec: StorageQuotaRecord, schedule?: BackgroundTask) {
+    if (rec.enabled === false || (rec.type !== "onedrive" && rec.type !== "gdrive")) return null;
+
+    let entry = cache.get(rec.id);
+    if (!entry || entry.type !== rec.type || entry.updatedAt !== rec.updatedAt || entry.secret !== rec.secret) {
+      entry = { quota: null, type: rec.type, updatedAt: rec.updatedAt, secret: rec.secret, expiresAt: -Infinity };
+      cache.delete(rec.id);
+      if (cache.size >= MAX_ENTRIES) cache.delete(cache.keys().next().value!);
+      cache.set(rec.id, entry);
+    }
+    if (entry.expiresAt > now()) return entry.quota;
+
+    const current = entry;
+    current.pending ??= load(rec).then(quota => {
+      if (quota) current.quota = quota;
+      current.expiresAt = now() + (quota ? CACHE_TTL_MS : FAILURE_TTL_MS);
+      current.pending = undefined;
+      return current.quota;
     });
-    return quota;
-  };
+    if (!schedule) return current.pending;
+    schedule(current.pending);
+    return current.quota;
+  }
+  return refresh;
 }
 
 export const refreshStorageQuota = createStorageQuotaRefresher();

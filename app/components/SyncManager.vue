@@ -5,9 +5,9 @@ import { foldersWithinSource, nextSyncName, syncFolderLabel } from "~/utils/sync
 const { t, locale } = useI18n();
 const route = useRoute();
 const toast = useAppToast();
-const { data: jobs, error: jobsError, refresh } = await useFetch("/api/sync/jobs");
+const { data: jobs, error: jobsError, refresh } = useFetch("/api/sync/jobs", { lazy: true });
 type JobRow = NonNullable<typeof jobs.value>[number];
-const { data: storages, error: storagesError } = await useFetch("/api/storages");
+const { data: storages, error: storagesError } = useStorages();
 const formOpen = ref(false);
 const folderScope = ref(false);
 const folderDialogOpen = ref(false);

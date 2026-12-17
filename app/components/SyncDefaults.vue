@@ -12,7 +12,7 @@ type Policy = {
 
 const { t } = useI18n();
 const toast = useAppToast();
-const { data, error: loadError } = await useFetch<Policy>("/api/user/sync-defaults");
+const { data, error: loadError } = useFetch<Policy>("/api/user/sync-defaults", { lazy: true });
 const formOpen = ref(false);
 const saving = ref(false);
 const browserTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
