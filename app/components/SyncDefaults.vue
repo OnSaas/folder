@@ -115,11 +115,14 @@ async function save() {
             <UInput v-model="editing.everyMinutes" type="number" class="w-full" />
           </UFormField>
           <template v-if="editing.scheduleKind === 'cron'">
-            <UFormField :label="t('settings.syncCron')">
-              <template #hint>
-                <InfoHint :label="t('settings.syncCron')">
-                  <p class="whitespace-pre-line">{{ t("settings.syncCronHint") }}</p>
-                </InfoHint>
+            <UFormField>
+              <template #label>
+                <span class="inline-flex items-center gap-1">
+                  {{ t("settings.syncCron") }}
+                  <InfoHint :label="t('settings.syncCron')">
+                    <p class="whitespace-pre-line">{{ t("settings.syncCronHint") }}</p>
+                  </InfoHint>
+                </span>
               </template>
               <UInput v-model="editing.cronExpr" :placeholder="t('settings.syncCronExpr')" class="w-full" />
             </UFormField>
