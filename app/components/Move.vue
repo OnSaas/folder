@@ -49,7 +49,7 @@ const onMove = () => {
       </UAlert>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="ghost" @click="emit('close')">{{ $t("common.cancel") }}</UButton>
+      <UButton color="neutral" variant="outline" @click="emit('close')">{{ $t("common.cancel") }}</UButton>
       <UButton
         @click="onMove"
         :loading="loading"

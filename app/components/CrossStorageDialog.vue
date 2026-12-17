@@ -65,7 +65,7 @@ async function submit() {
       </form>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="ghost" type="button" @click="open = false">{{ t("common.cancel") }}</UButton>
+      <UButton color="neutral" variant="outline" type="button" @click="open = false">{{ t("common.cancel") }}</UButton>
       <UButton type="submit" form="cross-storage-form" color="primary" variant="solid" :disabled="!target || !path.trim()" :loading="busy">
         {{ t(action === "move" ? "move.action" : "common.copy") }}
       </UButton>

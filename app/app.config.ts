@@ -11,8 +11,8 @@ export default defineAppConfig({
         trailingIcon: "*:stroke-[1.75px]",
       },
       defaultVariants: {
-        color: "neutral",
-        variant: "ghost",
+        color: "primary",
+        variant: "outline",
         size: "md",
       },
     },

@@ -84,7 +84,7 @@ const statusIcon = (status: string) =>
           </div>
         </div>
         <div v-if="hasFinished" class="border-t border-default px-3 py-2">
-          <UButton size="xs" variant="ghost" @click="clearFinished">{{ t("upload.clear") }}</UButton>
+          <UButton size="xs" color="neutral" variant="outline" @click="clearFinished">{{ t("upload.clear") }}</UButton>
         </div>
       </div>
     </div>

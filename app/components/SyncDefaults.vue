@@ -156,7 +156,7 @@ async function save() {
         </form>
       </template>
       <template #footer>
-        <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+        <UButton color="neutral" variant="outline" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
         <UButton type="submit" form="sync-defaults-form" color="primary" variant="solid" :loading="saving">{{ t("common.save") }}</UButton>
       </template>
     </UModal>

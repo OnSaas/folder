@@ -206,7 +206,7 @@ const onUpload = async (event: Event) => {
       </UFormField>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="ghost" @click="mkdirOpen = false">{{ t("common.cancel") }}</UButton>
+      <UButton color="neutral" variant="outline" @click="mkdirOpen = false">{{ t("common.cancel") }}</UButton>
       <UButton color="primary" variant="solid" :loading="busy" :disabled="Boolean(mkdirError)" @click="makeDir">{{ t("common.submit") }}</UButton>
     </template>
   </UModal>

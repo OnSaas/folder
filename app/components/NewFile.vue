@@ -101,7 +101,7 @@ const onSubmit = async () => {
       </div>
     </template>
     <template #footer>
-      <UButton :label="$t('common.cancel')" color="neutral" @click="open = false" />
+      <UButton :label="$t('common.cancel')" color="neutral" variant="outline" @click="open = false" />
       <UButton
         :label="$t('common.submit')"
         color="primary"

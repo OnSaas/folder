@@ -318,7 +318,7 @@ function status(item: Row) {
 
     <UModal v-model:open="deleteOpen" :title="t('settings.deleteStorage')" :description="t('operations.confirmStorage')">
       <template #footer>
-        <UButton color="neutral" variant="ghost" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
+        <UButton color="neutral" variant="outline" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
         <UButton color="error" variant="solid" :loading="rowBusy === deleting" @click="remove">{{ t("common.delete") }}</UButton>
       </template>
     </UModal>
@@ -443,8 +443,8 @@ function status(item: Row) {
       <template #footer>
         <UButton v-if="step === 1" color="primary" variant="solid" :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
         <template v-else>
-          <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" :disabled="testingForm" @click="step = 1">{{ t("operations.back") }}</UButton>
-          <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+          <UButton v-if="!editingId" color="neutral" variant="outline" type="button" :disabled="testingForm" @click="step = 1">{{ t("operations.back") }}</UButton>
+          <UButton color="neutral" variant="outline" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
           <UButton type="submit" form="storage-form" color="primary" variant="solid" :loading="saving" :disabled="testingForm">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
         </template>
       </template>

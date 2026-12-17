@@ -104,21 +104,21 @@ onBeforeUnmount(() => request?.abort());
       </p>
       <p v-else-if="loading" role="status" class="px-2 py-2 text-sm text-muted">{{ t('operations.folderLoading') }}</p>
       <p v-else-if="!folders.length && !nextCursor" class="px-2 py-2 text-sm text-muted">{{ t('operations.noFolders') }}</p>
-      <UButton v-if="!loading && (problem || nextCursor)" color="neutral" variant="ghost" type="button"
-        size="sm" @click="load(path, nextCursor)">
+      <UButton v-if="!loading && (problem || nextCursor)" color="neutral" variant="outline" type="button"
+        size="sm" class="m-1.5" @click="load(path, nextCursor)">
         {{ t(problem ? 'operations.retry' : 'operations.moreFolders') }}
       </UButton>
     </div>
 
     <div v-if="mode" class="flex flex-wrap gap-2">
-      <UButton v-if="!newFolder" type="button" size="sm" :disabled="!!path && (loading || !!problem)" @click="emit('choose', path)">
+      <UButton v-if="!newFolder" type="button" color="primary" variant="solid" size="sm" :disabled="!!path && (loading || !!problem)" @click="emit('choose', path)">
         {{ t('operations.useFolder') }}
       </UButton>
-      <UButton v-if="mode === 'target'" type="button" size="sm" variant="outline"
+      <UButton v-if="mode === 'target'" type="button" size="sm" color="neutral" variant="outline"
         :disabled="loading" :aria-expanded="newFolder" @click="newFolder = !newFolder">
         {{ t(newFolder ? 'common.cancel' : 'folder.newFolder') }}
       </UButton>
-      <UButton v-if="path" type="button" size="sm" variant="ghost" @click="load('')">
+      <UButton v-if="path" type="button" size="sm" color="neutral" variant="outline" @click="load('')">
         {{ t('operations.folderRoot') }}
       </UButton>
     </div>
@@ -127,7 +127,7 @@ onBeforeUnmount(() => request?.abort());
         :error="childName && !childPrefix ? t('operations.invalidTargetFolderName') : undefined">
         <UInput v-model="childName" class="w-full" maxlength="1024" :title="t('operations.newTargetFolderHint')" />
       </UFormField>
-      <UButton type="submit" size="sm" class="justify-self-start" :disabled="!childPrefix">
+      <UButton type="submit" size="sm" color="primary" variant="solid" class="justify-self-start" :disabled="!childPrefix">
         {{ t('operations.useFolder') }}
       </UButton>
     </form>

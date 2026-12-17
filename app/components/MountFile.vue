@@ -274,7 +274,7 @@ async function submitCopy() {
       <UInput v-model="newName" :placeholder="t('mount.newName')" class="w-full" />
     </template>
     <template #footer>
-      <UButton variant="ghost" @click="renameOpen = false">{{ t("common.cancel") }}</UButton>
+      <UButton color="neutral" variant="outline" @click="renameOpen = false">{{ t("common.cancel") }}</UButton>
       <UButton color="primary" variant="solid" :loading="busy" @click="submitRename">{{ t("common.update") }}</UButton>
     </template>
   </UModal>
@@ -284,7 +284,7 @@ async function submitCopy() {
       <UInput v-model="targetPath" :placeholder="t('mount.targetPath')" class="w-full" />
     </template>
     <template #footer>
-      <UButton variant="ghost" @click="moveOpen = false">{{ t("common.cancel") }}</UButton>
+      <UButton color="neutral" variant="outline" @click="moveOpen = false">{{ t("common.cancel") }}</UButton>
       <UButton color="primary" variant="solid" :loading="busy" @click="submitMove">{{ t("move.action") }}</UButton>
     </template>
   </UModal>
@@ -294,7 +294,7 @@ async function submitCopy() {
       <UInput v-model="targetPath" :placeholder="t('mount.targetPath')" class="w-full" />
     </template>
     <template #footer>
-      <UButton variant="ghost" @click="copyOpen = false">{{ t("common.cancel") }}</UButton>
+      <UButton color="neutral" variant="outline" @click="copyOpen = false">{{ t("common.cancel") }}</UButton>
       <UButton color="primary" variant="solid" :loading="busy" @click="submitCopy">{{ t("common.copy") }}</UButton>
     </template>
   </UModal>

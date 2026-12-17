@@ -46,7 +46,7 @@ const a11y = computed(() => toastA11y(current.value?.color as ToastColor | undef
         <button
           v-if="current.action"
           type="button"
-          class="inline-flex h-7 shrink-0 items-center self-center rounded-lg px-2 font-medium text-primary hover:bg-muted max-sm:min-h-11 max-sm:min-w-11"
+          class="inline-flex h-8 shrink-0 items-center self-center rounded-md border border-default bg-default px-2.5 font-medium text-primary hover:bg-muted max-sm:min-h-11 max-sm:min-w-11"
           @click="runAction(current.id, current.action)"
         >
           {{ current.action.label }}

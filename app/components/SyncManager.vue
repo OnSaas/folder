@@ -357,7 +357,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
 
     <UModal v-model:open="deleteOpen" :title="t('common.delete')" :description="deleting?.name">
       <template #footer>
-        <UButton color="neutral" variant="ghost" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
+        <UButton color="neutral" variant="outline" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
         <UButton color="error" variant="solid" :loading="busy" @click="remove">{{ t("common.delete") }}</UButton>
       </template>
     </UModal>
@@ -377,7 +377,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
               <UBadge size="sm" color="neutral" variant="subtle" :title="t('settings.syncStats', entry.stats)">{{ entry.stats.copied }}</UBadge>
               <UBadge v-if="entry.stats.failed" size="sm" color="error" variant="subtle">{{ entry.stats.failed }}</UBadge>
               <UButton v-if="historyJob && historyJob.enabled && ['failed', 'partial', 'paused', 'cancelled'].includes(entry.status) && entry.id === runs[0]?.id"
-                size="xs" variant="ghost" :loading="busy" :disabled="busy || isRunning(historyJob)" @click="run(historyJob, true)">{{ t("operations.retry") }}</UButton>
+                size="xs" color="neutral" variant="outline" :loading="busy" :disabled="busy || isRunning(historyJob)" @click="run(historyJob, true)">{{ t("operations.retry") }}</UButton>
             </div>
             <details v-if="entry.errors.length" class="mt-1 pl-4">
               <summary class="cursor-pointer text-xs text-error">{{ t("operations.errorCount", { count: entry.errors.length }) }}</summary>
@@ -542,7 +542,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
         </form>
       </template>
       <template #footer>
-        <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
+        <UButton color="neutral" variant="outline" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
         <UButton type="submit" form="sync-job-form" color="primary" variant="solid" :loading="busy"
           :disabled="!editing.targetStorageId || editing.targetStorageId === editing.sourceStorageId || Boolean(scopeError) || (folderScope && !editing.sourceFolders.length)">
           {{ t("common.save") }}

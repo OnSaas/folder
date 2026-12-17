@@ -26,6 +26,8 @@ watch(
   >
     <UTooltip :text="$t('sort.changeOrder')" arrow :delay-duration="0">
       <UButton
+        color="neutral"
+        variant="ghost"
         :icon="
           sort.order === 'asc'
             ? 'lucide:arrow-down-wide-narrow'

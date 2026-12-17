@@ -242,7 +242,7 @@ const saveUsername = async () => {
             <UInput v-model="usernameDraft" maxlength="128" autocomplete="off" spellcheck="false" class="w-full" />
           </UFormField>
           <div class="flex gap-2">
-            <UButton type="button" icon="lucide:copy" variant="outline" :aria-label="t('settings.copy')" :disabled="!usernameDraft.trim()" :loading="copying" @click="copyText(usernameDraft.trim())" />
+            <UButton type="button" icon="lucide:copy" color="neutral" variant="outline" :aria-label="t('settings.copy')" :disabled="!usernameDraft.trim()" :loading="copying" @click="copyText(usernameDraft.trim())" />
             <UButton type="submit" color="primary" variant="solid" :loading="saving === 'username'" :disabled="!!saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
               {{ t("settings.saveDav") }}
             </UButton>
@@ -321,7 +321,7 @@ const saveUsername = async () => {
         </template>
         <template #footer>
           <template v-if="passwordFormMode === 'create'">
-            <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
+            <UButton type="button" color="neutral" variant="outline" @click="passwordFormOpen = false">
               {{ t("settings.davCancel") }}
             </UButton>
             <UButton type="button" color="primary" variant="outline" :disabled="!!saving || !note.trim()" :loading="saving === 'generate'" @click="createPassword(true)">
@@ -332,10 +332,10 @@ const saveUsername = async () => {
             </UButton>
           </template>
           <template v-else>
-            <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
+            <UButton type="button" color="neutral" variant="outline" @click="passwordFormOpen = false">
               {{ t("settings.davCancel") }}
             </UButton>
-            <UButton type="button" variant="outline" :disabled="!!saving || !editNote.trim()" :loading="saving === 'generate'" @click="regenerate()">
+            <UButton type="button" color="neutral" variant="outline" :disabled="!!saving || !editNote.trim()" :loading="saving === 'generate'" @click="regenerate()">
               {{ t("settings.davGenerate") }}
             </UButton>
             <UButton type="submit" form="dav-edit-form" color="primary" variant="solid" :loading="saving === 'save'" :disabled="!!saving || !editNote.trim()">
