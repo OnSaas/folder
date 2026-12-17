@@ -385,6 +385,7 @@
   "errors": {
     "fileNotFound": "File not found",
     "folderNotFound": "Folder not found",
+    "serverBusy": "The server is busy, please try again shortly",
     "generic": "Something went wrong, try again",
     "unauthorized": "Unauthorized",
     "invalidPath": "Invalid Path",

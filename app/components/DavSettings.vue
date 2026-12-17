@@ -77,7 +77,7 @@ const createPassword = async (generate: boolean) => {
     passwordFormOpen.value = false;
     notify("feedback.davCreated");
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     saving.value = undefined;
@@ -107,7 +107,7 @@ const changePassword = async (id: string, enabled?: boolean) => {
       passwordFormOpen.value = false;
     }
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     saving.value = undefined;
@@ -150,7 +150,7 @@ const saveEdit = async () => {
     passwordFormOpen.value = false;
     notify("feedback.davSaved");
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     saving.value = undefined;
@@ -172,7 +172,7 @@ const regenerate = async () => {
     if (updated?.password) visible.value = { ...visible.value, [credential.id]: true };
     notify("feedback.davSaved");
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     saving.value = undefined;
@@ -211,7 +211,7 @@ const saveUsername = async () => {
     usernameDraft.value = result.username;
     notify("feedback.davUsernameSaved");
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     saving.value = undefined;
@@ -231,7 +231,7 @@ const saveUsername = async () => {
     </div>
     <CopyField :label="t('settings.davPrimary')" :value="davUrl" :display-value="formatDavAddress(davUrl)" wrap />
     <CopyField :label="t('settings.davAlias')" :value="webdavUrl" :display-value="formatDavAddress(webdavUrl)" wrap />
-    <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(davLoadError, t("errors.generic")) }}</p>
+    <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(davLoadError, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <template v-if="dav">
       <form class="flex min-w-0 flex-col gap-2" @submit.prevent="saveUsername">
         <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">

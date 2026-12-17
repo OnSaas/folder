@@ -29,7 +29,7 @@ const drop = async () => {
     }
     toast.add({ title: t("mount.moved"), color: "success" });
   } catch (error) {
-    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     moving.value = false;
     emit("dropped");

@@ -134,7 +134,7 @@ async function remove() {
     toast.add({ title: t("feedback.mountDeleted"), color: "success" });
     emit("changed");
   } catch (e) {
-    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(e, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -152,7 +152,7 @@ async function submitRename() {
     renameOpen.value = false;
     emit("changed");
   } catch (e) {
-    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(e, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -170,7 +170,7 @@ async function submitMove() {
     moveOpen.value = false;
     emit("changed");
   } catch (e) {
-    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(e, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -188,7 +188,7 @@ async function submitCopy() {
     copyOpen.value = false;
     emit("changed");
   } catch (e) {
-    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(e, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
   }

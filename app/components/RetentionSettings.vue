@@ -20,7 +20,7 @@ onMounted(async () => {
     await load();
     loaded.value = true;
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
   }
 });
 
@@ -42,7 +42,7 @@ async function act(rule: RetentionRule, action: "toggle" | "preview" | "run" | "
       if (result) feedback.value = { id: rule.folderId, result, executed: action === "run" };
     }
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     busy.value = "";

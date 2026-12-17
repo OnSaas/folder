@@ -137,7 +137,7 @@ async function openForm(job?: SyncJob) {
         tz: policy.tz || form.tz,
       });
     } catch (error) {
-      toast.add({ title: t("feedback.syncDefaultsFailed"), description: actionErrorMessage(error, t("errors.generic")), color: "error" });
+      toast.add({ title: t("feedback.syncDefaultsFailed"), description: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
     } finally {
       openingForm.value = false;
     }
@@ -168,7 +168,7 @@ async function action(work: () => Promise<void>, jobId = "", reload = true) {
     await work();
     if (reload) await refresh();
   } catch (error) {
-    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
     busyJob.value = "";
@@ -310,7 +310,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
       <UButton icon="lucide:plus" color="primary" variant="solid" :loading="openingForm" :disabled="busy || !!storagesError" @click="openForm()">{{ t("common.new") }}</UButton>
     </div>
 
-    <p v-if="jobsError || storagesError" role="alert" class="text-sm text-error">{{ actionErrorMessage(jobsError || storagesError, t("errors.generic")) }}</p>
+    <p v-if="jobsError || storagesError" role="alert" class="text-sm text-error">{{ actionErrorMessage(jobsError || storagesError, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <EmptyState v-if="!jobsError && !(jobs || []).length" icon="lucide:refresh-cw" :text="t('operations.noJobs')" />
     <ul v-else class="flex flex-col gap-2">
       <li v-for="job in jobs || []" :key="job.id" class="min-w-0 rounded-md border border-default p-3">

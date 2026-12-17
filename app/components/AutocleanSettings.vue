@@ -66,7 +66,7 @@ async function loadPreview() {
     if (Number(form.trashDays) !== days) return;
     preview.value = result;
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     previewing.value = false;
@@ -100,7 +100,7 @@ async function save() {
     form.trashDays = String(saved.trashDays);
     toast.add({ title: t("autoclean.saved"), color: "success" });
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     saving.value = false;
@@ -118,7 +118,7 @@ onMounted(async () => {
     loaded.value = true;
     if (saved.trashEnabled) await loadPreview();
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
   } finally {
     loading.value = false;
   }

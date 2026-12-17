@@ -8,10 +8,13 @@ import type {
 import {
   SyncRunVersionConflictError,
   type SyncStatsDelta,
+  type SyncRunSummary,
   type SyncStore,
 } from "./store";
 import {
   type FolderBucket,
+  type FolderHead,
+  quotedEtag,
   listAll,
   mutateJson,
   pause,
@@ -43,6 +46,35 @@ import {
 } from "./r2-layout";
 
 const RUN_FILE = /^\.folder\/sync\/runs\/[^/]+\.json$/;
+
+type ListedRun = { key: string; summary: SyncRunSummary; doc?: RunDocument };
+
+function runMetadata(run: RunDocument): Record<string, string> {
+  const { id, jobId, trigger, status, startedAt } = run;
+  return { id, jobId, trigger, status, startedAt: String(startedAt) };
+}
+
+function listedSummary(object: FolderHead): SyncRunSummary | null {
+  const meta = object.customMetadata;
+  if (!meta?.id || !meta.jobId || !meta.trigger || !meta.status || !meta.startedAt) return null;
+  const startedAt = Number(meta.startedAt);
+  if (!Number.isFinite(startedAt)) return null;
+  return {
+    id: meta.id,
+    jobId: meta.jobId,
+    trigger: meta.trigger as SyncRun["trigger"],
+    status: meta.status as SyncRun["status"],
+    startedAt,
+  };
+}
+
+function newestFirst(a: ListedRun, b: ListedRun) {
+  return b.summary.startedAt - a.summary.startedAt || b.summary.id.localeCompare(a.summary.id);
+}
+
+// Old objects have no listing metadata. Reuse their bodies only when R2
+// returns the same ETag, and bound the cache per binding.
+const legacyRunCache = new WeakMap<FolderBucket, Map<string, { etag: string; doc: RunDocument }>>();
 
 /** Empty folder scope is stored as an absent field, matching the old nullable column. */
 function persistJob(job: SyncJob): SyncJob {
@@ -79,7 +111,7 @@ export class R2SyncStore implements SyncStore {
   }
 
   private async runDocs(): Promise<RunDocument[]> {
-    const objects = await listAll(this.bucket, ".folder/sync/runs/");
+    const objects = await listAll(this.bucket, ".folder/sync/runs/", { delimiter: "/" });
     const docs: RunDocument[] = [];
     for (const object of objects) {
       if (!object.key || !RUN_FILE.test(object.key)) continue;
@@ -87,6 +119,51 @@ export class R2SyncStore implements SyncStore {
       if (doc) docs.push(doc.value);
     }
     return docs;
+  }
+
+  private async listedRuns(): Promise<ListedRun[]> {
+    const objects = await listAll(this.bucket, ".folder/sync/runs/", { delimiter: "/", include: ["customMetadata"] });
+    let cache = legacyRunCache.get(this.bucket);
+    if (!cache) {
+      cache = new Map();
+      legacyRunCache.set(this.bucket, cache);
+    }
+    const runs: ListedRun[] = [];
+    for (const object of objects) {
+      const key = object.key;
+      if (!key || !RUN_FILE.test(key)) continue;
+      const summary = listedSummary(object);
+      if (summary) {
+        runs.push({ key, summary });
+        continue;
+      }
+      const etag = quotedEtag(object);
+      const cached = cache.get(key);
+      if (etag && cached?.etag === etag) {
+        runs.push({ key, summary: cached.doc, doc: cached.doc });
+        continue;
+      }
+      const loaded = await readJson<RunDocument>(this.bucket, key);
+      if (!loaded) continue;
+      if (loaded.etag) {
+        if (cache.size >= 256) cache.delete(cache.keys().next().value!);
+        cache.set(key, { etag: loaded.etag, doc: loaded.value });
+      }
+      runs.push({ key, summary: loaded.value, doc: loaded.value });
+    }
+    return runs;
+  }
+
+  private async readListedRun(run: ListedRun) {
+    return run.doc ?? (await readJson<RunDocument>(this.bucket, run.key))?.value ?? null;
+  }
+
+  private async hydrateListedRuns(runs: ListedRun[]) {
+    const result = await Promise.all(runs.map(async run => {
+      const doc = await this.readListedRun(run);
+      return doc ? this.hydrate(doc) : null;
+    }));
+    return result.filter(run => run !== null);
   }
 
   private async hydrate(doc: RunDocument): Promise<SyncRun> {
@@ -178,9 +255,9 @@ export class R2SyncStore implements SyncStore {
     return (await this.listJobs()).filter(job => job.enabled && !job.deletedAt).length;
   }
 
-  async tryLockJob(id: string, until: number, now: number) {
+  async tryLockJob(id: string, until: number, now: number, checkJob = true) {
     await this.guard();
-    if (!await this.getJob(id)) return false;
+    if (checkJob && !await this.getJob(id)) return false;
     for (let attempt = 1; attempt <= ETAG_RETRY_LIMIT; attempt++) {
       const current = await readJson<JobLockDocument>(this.bucket, jobLockKey(id));
       if (current && !current.value.released && current.value.until > now) return false;
@@ -244,24 +321,48 @@ export class R2SyncStore implements SyncStore {
   }
 
   async getActiveRun(jobId: string) {
-    const runs = (await this.runDocs()).filter(run => run.jobId === jobId && active(run))
-      .sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id));
-    return runs[0] ? this.hydrate(runs[0]) : null;
+    const runs = (await this.listedRuns())
+      .filter(({ summary }) => summary.jobId === jobId && active(summary))
+      .sort(newestFirst);
+    for (const run of runs) {
+      const doc = await this.readListedRun(run);
+      if (doc && doc.jobId === jobId && active(doc)) return runToSyncRun(doc, emptyStats());
+    }
+    return null;
+  }
+
+  private async recentRunEntries(limit: number, syncOnly: boolean) {
+    return (await this.listedRuns())
+      .filter(({ summary }) => !syncOnly || summary.trigger !== "immediate")
+      .sort((a, b) => Number(active(b.summary)) - Number(active(a.summary)) || newestFirst(a, b))
+      .slice(0, limit);
+  }
+
+  async listRecentRunSummaries(limit: number, syncOnly = false): Promise<SyncRunSummary[]> {
+    return (await this.recentRunEntries(limit, syncOnly)).map(({ summary }) => {
+      const { id, jobId, trigger, status, startedAt } = summary;
+      return { id, jobId, trigger, status, startedAt };
+    });
   }
 
   async listRecentRuns(limit: number, syncOnly = false) {
-    const runs = (await this.runDocs())
-      .filter(run => !syncOnly || run.trigger !== "immediate")
-      .sort((a, b) => Number(active(b)) - Number(active(a)) || b.startedAt - a.startedAt || b.id.localeCompare(a.id))
-      .slice(0, limit);
-    return Promise.all(runs.map(run => this.hydrate(run)));
+    return this.hydrateListedRuns(await this.recentRunEntries(limit, syncOnly));
   }
 
   async listRuns(jobId: string, limit = 30) {
-    const runs = (await this.runDocs()).filter(run => run.jobId === jobId)
-      .sort((a, b) => b.startedAt - a.startedAt || b.id.localeCompare(a.id))
+    const runs = (await this.listedRuns()).filter(({ summary }) => summary.jobId === jobId)
+      .sort(newestFirst)
       .slice(0, limit);
-    return Promise.all(runs.map(run => this.hydrate(run)));
+    return this.hydrateListedRuns(runs);
+  }
+
+  async createSyncRun(run: SyncRun, job: SyncJob) {
+    await this.guard();
+    const doc = this.createRun(run, 1, job);
+    if (!await putJson(this.bucket, runKey(run.id), doc, "*", runMetadata(doc))) {
+      throw new SyncRunVersionConflictError();
+    }
+    return runToSyncRun(doc, emptyStats());
   }
 
   async saveRun(run: SyncRun) {
@@ -273,8 +374,8 @@ export class R2SyncStore implements SyncStore {
       if (current && current.value.version !== expected) throw new SyncRunVersionConflictError();
       const next = current
         ? this.replaceRun(current.value, run, expected + 1)
-        : await this.createRun(run, expected + 1);
-      const written = await putJson(this.bucket, key, next, current ? current.etag : "*");
+        : this.createRun(run, expected + 1, await this.getJob(run.jobId));
+      const written = await putJson(this.bucket, key, next, current ? current.etag : "*", runMetadata(next));
       if (!written) {
         if (attempt === ETAG_RETRY_LIMIT) throw new SyncRunVersionConflictError();
         await pause(attempt);
@@ -308,8 +409,7 @@ export class R2SyncStore implements SyncStore {
     };
   }
 
-  private async createRun(run: SyncRun, version: number): Promise<RunDocument> {
-    const job = await this.getJob(run.jobId);
+  private createRun(run: SyncRun, version: number, job: SyncJob | null): RunDocument {
     return {
       schemaVersion: 1,
       id: run.id,
@@ -362,12 +462,13 @@ export class R2SyncStore implements SyncStore {
     throw new SyncRunVersionConflictError();
   }
 
-  async acceptEventRun(eventId: string, run: SyncRun) {
+  async acceptEventRun(eventId: string, run: SyncRun, job?: SyncJob) {
     await this.guard();
     const key = deliveryKey(eventId, run.jobId);
     if (await readJson<DeliveryDocument>(this.bucket, key)) return false;
     try {
-      await this.saveRun(run);
+      if (job) Object.assign(run, await this.createSyncRun(run, job));
+      else await this.saveRun(run);
     } catch (error) {
       if (await readJson(this.bucket, key)) return false;
       throw error;
@@ -388,7 +489,7 @@ export class R2SyncStore implements SyncStore {
         return "skip";
       }
       return { create: false, value: { ...run, phase: "cleanup" } };
-    });
+    }, runMetadata);
     return result === "ok";
   }
 
@@ -399,7 +500,7 @@ export class R2SyncStore implements SyncStore {
       if (!run || !active(run)) return "skip";
       if (run.trigger === "immediate" && !(run.phase === "transfer" && operation === "cancel")) return "skip";
       return { create: false, value: { ...run, stopRequested: operation } };
-    });
+    }, runMetadata);
     return result === "ok";
   }
 
@@ -411,7 +512,7 @@ export class R2SyncStore implements SyncStore {
       if (path) next.currentPath = path;
       else delete next.currentPath;
       return { create: false, value: next };
-    });
+    }, runMetadata);
   }
 
   async tryClaimRun(id: string, token: string, now: number, until: number) {
@@ -420,7 +521,7 @@ export class R2SyncStore implements SyncStore {
       const run = current?.value;
       if (!run || !active(run) || run.workerUntil > now) return "skip";
       return { create: false, value: { ...run, workerToken: token, workerUntil: until } };
-    });
+    }, runMetadata);
     return result === "ok";
   }
 
@@ -430,7 +531,7 @@ export class R2SyncStore implements SyncStore {
       const run = current?.value;
       if (!run || run.workerToken !== token) return "skip";
       return { create: false, value: { ...run, workerToken: null, workerUntil: 0 } };
-    });
+    }, runMetadata);
   }
 
   private async readItem(key: string) {

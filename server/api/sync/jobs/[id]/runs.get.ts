@@ -1,4 +1,4 @@
-import { nudgeAutoclean } from "~~/server/autoclean/nudge";
+import { nudgeAutocleanFromPoll } from "~~/server/autoclean/nudge";
 import { getSyncJob, listSyncRuns } from "~~/server/sync/service";
 import { ensureOwnerAndBucket } from "~~/server/utils/owner";
 import { toDisplayPath } from "~~/server/utils/namespace";
@@ -16,6 +16,6 @@ export default defineEventHandler(async (event) => {
       path: run.phase ? err.path : toDisplayPath(bucket.name, err.path),
     })),
   }));
-  await nudgeAutoclean(event);
+  await nudgeAutocleanFromPoll(event);
   return listing;
 });

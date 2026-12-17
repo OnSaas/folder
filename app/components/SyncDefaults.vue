@@ -56,7 +56,7 @@ async function save() {
     formOpen.value = false;
     toast.add({ title: t("settings.syncDefaultsSaved"), color: "success" });
   } catch (error) {
-    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     saving.value = false;
   }
@@ -69,7 +69,7 @@ async function save() {
       <InfoHint :label="t('settings.syncDefaultsInfo')">{{ t("settings.syncDefaultsHelp") }}</InfoHint>
     </SectionTitle>
 
-    <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic")) }}</p>
+    <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <ul class="divide-y divide-default rounded-md border border-default">
       <li class="grid h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3">
         <div class="min-w-0">

@@ -19,6 +19,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
     location.value = { path: to.path, file: result.file };
   } catch (error) {
     if (request !== serial.value) return;
-    location.value = { path: to.path, error: actionErrorMessage(error, t("errors.generic")) };
+    location.value = { path: to.path, error: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")) };
   }
 });

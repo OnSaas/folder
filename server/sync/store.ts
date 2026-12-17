@@ -6,6 +6,8 @@ import type {
   TransferItem,
 } from "../storage/types";
 
+export type SyncRunSummary = Pick<SyncRun, "id" | "jobId" | "trigger" | "status" | "startedAt">;
+
 export type SyncStatsDelta = Partial<SyncRun["stats"]>;
 
 export class SyncRunVersionConflictError extends Error {
@@ -25,12 +27,13 @@ export type SyncStore = {
   deleteJob(id: string): Promise<void>;
   listDueJobs(now: number): Promise<SyncJob[]>;
   countEnabledJobs(): Promise<number>;
-  tryLockJob(id: string, until: number, now: number): Promise<boolean>;
+  tryLockJob(id: string, until: number, now: number, checkJob?: boolean): Promise<boolean>;
   unlockJob(id: string, now?: number, runId?: string): Promise<void>;
   renewRunLease(runId: string, jobId: string, until: number): Promise<boolean>;
 
   getRun(id: string): Promise<SyncRun | null>;
   getActiveRun(jobId: string): Promise<SyncRun | null>;
+  listRecentRunSummaries(limit: number, syncOnly?: boolean): Promise<SyncRunSummary[]>;
   listRecentRuns(limit: number, syncOnly?: boolean): Promise<SyncRun[]>;
   listRuns(jobId: string, limit?: number): Promise<SyncRun[]>;
   saveRun(run: SyncRun): Promise<SyncRun>;
@@ -133,6 +136,10 @@ export class MemorySyncStore implements SyncStore {
       .filter((run) => run.jobId === jobId && ["queued", "running"].includes(run.status))
       .sort((a, b) => b.startedAt - a.startedAt)[0];
     return active ? clone(active) : null;
+  }
+
+  async listRecentRunSummaries(limit: number, syncOnly = false) {
+    return this.listRecentRuns(limit, syncOnly);
   }
 
   async listRecentRuns(limit: number, syncOnly = false) {

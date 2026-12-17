@@ -3,6 +3,18 @@ type Waitable = {
   context?: { waitUntil?: (promise: Promise<unknown>) => void };
 };
 
+// Read-only polling can wake cleanup at most once per short interval per
+// isolate. Mutation wakeups and the persisted cleanup clock still apply.
+const POLL_INTERVAL_MS = 5_000;
+let nextPollAt = 0;
+
+export async function nudgeAutocleanFromPoll(event: Waitable) {
+  const now = Date.now();
+  if (now < nextPollAt) return;
+  nextPollAt = now + POLL_INTERVAL_MS;
+  await nudgeAutoclean(event);
+}
+
 // Cleanup must never fail the request that happened to wake it.
 export async function nudgeAutoclean(event?: Waitable) {
   const task = (async () => {

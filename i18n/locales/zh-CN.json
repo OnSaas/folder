@@ -361,7 +361,7 @@
     "editDav": "编辑账号",
     "davNotSet": "未设置",
     "syncNext": "下次运行",
-    "syncHistory": "运行历史",
+    "syncHistory": "历史",
     "syncNoRuns": "还没有运行记录",
     "syncStats": "复制 {copied} / 跳过 {skipped} / 失败 {failed}",
     "syncIncremental": "增量",
@@ -385,6 +385,7 @@
   "errors": {
     "fileNotFound": "文件不存在",
     "folderNotFound": "文件夹不存在",
+    "serverBusy": "服务器繁忙，请稍后重试",
     "generic": "出错了，请重试",
     "unauthorized": "未授权",
     "invalidPath": "无效路径",

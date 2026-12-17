@@ -1,13 +1,9 @@
-import { getSyncJob } from "~~/server/sync/service";
-import { runSyncJob } from "~~/server/utils/sync";
-import { ensureTickChain } from "~~/server/sync/engine";
+import { ensureTickChain, startSyncRun } from "~~/server/sync/engine";
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, "id") || "";
-  const job = await getSyncJob(id);
-  if (!job) throw createError({ status: 404, message: "Job not found" });
   const body = await readBody<{ retry?: boolean }>(event);
-  const result = await runSyncJob(job, "manual", Date.now(), body?.retry === true);
+  const result = await startSyncRun(id, "manual", { retry: body?.retry === true });
   try {
     await ensureTickChain();
   } catch {

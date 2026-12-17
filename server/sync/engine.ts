@@ -20,7 +20,7 @@ import { SOURCE_RETAINED } from "../utils/transfer";
 import { getDriver, getStoredDriver } from "../storage/drivers";
 import { fileRepository } from "../repositories/file";
 import { storageRepository } from "../repositories/storage";
-import { ensureOwnerAndBucket } from "../utils/owner";
+import { configuredBucketName, ensureOwnerAndBucket, findOwnerBucket } from "../utils/owner";
 import { sanitizeObjectPath } from "../utils/object-path";
 import { isReservedSyncPrefix, isStateEntry, isStateRelPath, isTrashPath } from "../utils/state-folder";
 import { toObjectPath } from "../utils/namespace";
@@ -187,7 +187,7 @@ export async function validateStoredJob(job: SyncJob) {
   let bucketName = "";
   if ((job.sourceStorageId || "primary") === "primary" || job.targetStorageId === "primary") {
     try {
-      bucketName = (await ensureOwnerAndBucket()).bucket.name;
+      bucketName = (await findOwnerBucket())?.name ?? configuredBucketName();
     } catch {
       bucketName = "";
     }
@@ -322,10 +322,6 @@ async function extendLease(store: SyncStore, run: SyncRun, now: number) {
   return true;
 }
 
-async function lockJob(store: SyncStore, jobId: string, now: number) {
-  return store.tryLockJob(jobId, now + SYNC_LEASE_MS, now);
-}
-
 export async function startSyncRun(
   jobId: string,
   trigger: SyncRun["trigger"],
@@ -333,35 +329,39 @@ export async function startSyncRun(
 ) {
   const now = opts.now ?? Date.now();
   const store = opts.store ?? requireSyncStore();
-  let job = await store.getJob(jobId);
-  if (!job) throw httpError(404, "Job not found");
-  if (!job.enabled) return { skipped: true as const, reason: "disabled" };
-  if (job.deletedAt) return { skipped: true as const, reason: "deleted" };
-  if (job.pausedReason && !opts.retry) return { skipped: true as const, reason: "paused" };
-  await validateStoredJob(job);
-  assertNoJobConflicts(job, await store.listJobs(), await syncStorageRoutes());
+  const initialJob = await store.getJob(jobId);
+  if (!initialJob) throw httpError(404, "Job not found");
+  if (!initialJob.enabled) return { skipped: true as const, reason: "disabled" };
+  if (initialJob.deletedAt) return { skipped: true as const, reason: "deleted" };
+  if (initialJob.pausedReason && !opts.retry) return { skipped: true as const, reason: "paused" };
 
-  const activeBeforeLock = await store.getActiveRun(job.id);
-  if (activeBeforeLock) {
-    return { skipped: true as const, reason: "running" as const, run: activeBeforeLock };
-  }
-  const locked = await lockJob(store, job.id, now);
+  // Check before replacing an expired lock so an active worker keeps its token.
+  const activeBeforeLock = await store.getActiveRun(jobId);
+  if (activeBeforeLock) return { skipped: true as const, reason: "running" as const, run: activeBeforeLock };
+  const locked = await store.tryLockJob(jobId, now + SYNC_LEASE_MS, now, false);
   if (!locked) {
-    const active = await store.getActiveRun(job.id);
+    const active = await store.getActiveRun(jobId);
     if (active) return { skipped: true as const, reason: "running" as const, run: active };
     return { skipped: true as const, reason: "locked" as const };
   }
-  const currentJob = await store.getJob(job.id);
-  if (!currentJob || !currentJob.enabled || (currentJob.pausedReason && !opts.retry)) {
-    await store.unlockJob(job.id, now);
-    return { skipped: true as const, reason: "unavailable" };
-  }
-  job = currentJob;
+  let job: SyncJob;
   try {
+    const currentJob = await store.getJob(jobId);
+    if (!currentJob?.enabled || currentJob.deletedAt || (currentJob.pausedReason && !opts.retry)) {
+      await store.unlockJob(jobId, now);
+      return { skipped: true as const, reason: "unavailable" };
+    }
+    const active = await store.getActiveRun(jobId);
+    if (active) {
+      await store.unlockJob(jobId, now);
+      return { skipped: true as const, reason: "running" as const, run: active };
+    }
+    job = currentJob;
     await validateStoredJob(job);
-    assertNoJobConflicts(job, await store.listJobs(), await syncStorageRoutes());
+    const [jobs, routes] = await Promise.all([store.listJobs(), syncStorageRoutes()]);
+    assertNoJobConflicts(job, jobs, routes);
   } catch (error) {
-    await store.unlockJob(job.id, now);
+    await store.unlockJob(jobId, now);
     throw error;
   }
 
@@ -372,7 +372,7 @@ export async function startSyncRun(
       ? "full"
       : job.mode;
 
-  const run: SyncRun = {
+  let run: SyncRun = {
     schemaVersion: SCHEMA_VERSION,
     id: ulid() as string,
     jobId: job.id,
@@ -387,7 +387,7 @@ export async function startSyncRun(
   };
   if (opts.eventId && store instanceof R2SyncStore) {
     try {
-      if (!await store.acceptEventRun(opts.eventId, run)) {
+      if (!await store.acceptEventRun(opts.eventId, run, job)) {
         await store.unlockJob(job.id, now);
         return { skipped: true as const, reason: "accepted" };
       }
@@ -396,9 +396,9 @@ export async function startSyncRun(
       throw error;
     }
   } else {
-    await store.saveRun(run);
+    run = store instanceof R2SyncStore ? await store.createSyncRun(run, job) : await store.saveRun(run);
   }
-  await store.saveJob({
+  const savedJob = await store.saveJob({
     ...job,
     pausedReason: null,
     lastRunAt: run.startedAt,
@@ -422,16 +422,16 @@ export async function startSyncRun(
         await store.releaseRun(run.id, token);
       }
     }
-  } else {
-    try {
-      if (!await sendSyncMessage({ type: "scan", runId: run.id })) throw new Error("Missing sync queue");
-    } catch {
-      console.warn("调度异常：运行已保存，等待重新投递", run.id);
-    }
+    const latestRun = (await store.getRun(run.id)) || run;
+    const latestJob = (await store.getJob(job.id)) || savedJob;
+    return { skipped: false as const, run: latestRun, job: latestJob };
   }
-  const latestRun = (await store.getRun(run.id)) || run;
-  const latestJob = (await store.getJob(job.id)) || job;
-  return { skipped: false as const, run: latestRun, job: latestJob };
+  try {
+    if (!await sendSyncMessage({ type: "scan", runId: run.id })) throw new Error("Missing sync queue");
+  } catch {
+    console.warn("调度异常：运行已保存，等待重新投递", run.id);
+  }
+  return { skipped: false as const, run, job: savedJob };
 }
 
 async function runInline(store: SyncStore, run: SyncRun, deadline: number) {

@@ -60,7 +60,7 @@ async function operate(run: NonNullable<typeof runs.value>[number], operation: "
     }
     await refreshRuns();
   } catch (error) {
-    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = "";
   }
@@ -87,7 +87,7 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
     <UTabs v-model="tab" :items="tabs" :content="false" class="w-full max-w-md" />
 
     <div v-if="tab === 'transfers'" class="min-w-0">
-      <p v-if="runError" role="alert" class="text-sm text-error">{{ actionErrorMessage(runError, t("errors.generic")) }}</p>
+      <p v-if="runError" role="alert" class="text-sm text-error">{{ actionErrorMessage(runError, t("errors.generic"), t("errors.serverBusy")) }}</p>
       <EmptyState v-else-if="!runs?.length" icon="lucide:arrow-left-right" :text="t('operations.noTransfers')" />
       <ul v-else class="divide-y divide-default rounded-md border border-default">
         <li v-for="run in runs" :key="run.id" class="min-w-0 px-3 py-2">
@@ -128,7 +128,7 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
     </div>
 
     <div v-else class="min-w-0">
-      <p v-if="activityError" role="alert" class="text-sm text-error">{{ actionErrorMessage(activityError, t("errors.generic")) }}</p>
+      <p v-if="activityError" role="alert" class="text-sm text-error">{{ actionErrorMessage(activityError, t("errors.generic"), t("errors.serverBusy")) }}</p>
       <EmptyState v-else-if="!activity?.length" icon="lucide:activity" :text="t('operations.noActivity')" />
       <ul v-else class="divide-y divide-default rounded-md border border-default">
         <li v-for="item in activity" :key="item.id" class="flex h-12 min-w-0 items-center gap-2 px-3">

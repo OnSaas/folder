@@ -72,7 +72,7 @@ const makeDir = async () => {
     toast.add({ title: t("feedback.folderCreated"), color: "success" });
     await refresh();
   } catch (e) {
-    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(e, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -95,7 +95,7 @@ const onUpload = async (event: Event) => {
     toast.add({ title: t("mount.uploaded"), color: "success" });
     await refresh();
   } catch (e) {
-    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(e, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     uploading.value = false;
     input.value = "";

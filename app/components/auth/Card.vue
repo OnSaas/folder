@@ -27,7 +27,7 @@ const submit = async () => {
     await navigateTo("/");
     toast.add({ title: t("feedback.signedIn"), color: "success" });
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.invalidPassword"));
+    error.value = actionErrorMessage(failure, t("errors.invalidPassword"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     loading.value = false;

@@ -30,7 +30,7 @@ import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
 import { resetAutocleanMemory, setAutocleanDirectory } from "../autoclean/directory";
 import { previewAutocleanTrash, readAutocleanSettings, runAutoclean, saveAutocleanSettings } from "../autoclean/run";
-import { nudgeAutoclean } from "../autoclean/nudge";
+import { nudgeAutoclean, nudgeAutocleanFromPoll } from "../autoclean/nudge";
 import { MemoryFolderBucket } from "../sync/r2-memory";
 import { listAll } from "../sync/r2-bucket";
 import { archiveOldRecords } from "../sync/r2-archive";
@@ -597,6 +597,39 @@ describe("autoclean store", () => {
       assert.ok(await fileRepository.get("bad"));
       assert.equal(await driver.head("files/good.txt"), null);
     });
+  });
+
+  it("coalesces polling wakeups while leaving mutation wakeups available", async (t) => {
+    const clock = t.mock.method(Date, "now", () => NOW);
+    let reads = 0;
+    setAutocleanDirectory({
+      async readSettings() { reads++; return null; },
+      async writeSettings() {},
+      async readState() { return null; },
+      async writeState() {},
+      async listLogs() { return []; },
+      async deleteLogs() { return { deleted: [], failed: [] }; },
+      async listTrash() { return []; },
+      async purgeTrash() { return { deleted: [], failed: [] }; },
+    });
+    try {
+      const tasks: Promise<unknown>[] = [];
+      const event = { context: { waitUntil: (task: Promise<unknown>) => tasks.push(task) } };
+      await Promise.all([nudgeAutocleanFromPoll(event), nudgeAutocleanFromPoll(event)]);
+      await Promise.all(tasks);
+      assert.equal(tasks.length, 1);
+      assert.equal(reads, 1);
+
+      await nudgeAutoclean();
+      assert.equal(reads, 2);
+
+      clock.mock.mockImplementation(() => NOW + 5_000);
+      await nudgeAutocleanFromPoll(event);
+      await Promise.all(tasks);
+      assert.equal(reads, 3);
+    } finally {
+      setAutocleanDirectory(null);
+    }
   });
 
   it("does not fail the caller when cleanup throws", async () => {

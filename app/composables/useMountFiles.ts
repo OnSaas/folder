@@ -45,7 +45,7 @@ export const useMountFiles = () => {
       else items.value = sortMountItems([...items.value, ...(res.items || [])]);
       cursor.value = res.cursor;
     } catch (e) {
-      if (currentRequest === request) error.value = actionErrorMessage(e, t("mount.listFailed"));
+      if (currentRequest === request) error.value = actionErrorMessage(e, t("mount.listFailed"), t("errors.serverBusy"));
     } finally {
       if (currentRequest === request) loading.value = false;
     }

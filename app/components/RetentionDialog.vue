@@ -29,7 +29,7 @@ onMounted(async () => {
     enabled.value = rule.value?.enabled ?? true;
     loaded.value = true;
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
   } finally {
     loading.value = false;
   }
@@ -59,7 +59,7 @@ async function act(action: "save" | "preview" | "run" | "remove") {
       toast.add({ title: t("feedback.retentionRemoved"), color: "success" });
     }
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     busy.value = undefined;

@@ -58,7 +58,7 @@ export const useFiles = (endpoint = "root", parentId = () => "root") => {
     } catch (err) {
       if (currentRequest !== request) return;
       retryReset = reset;
-      error.value = actionErrorMessage(err, t("errors.generic"));
+      error.value = actionErrorMessage(err, t("errors.generic"), t("errors.serverBusy"));
       toast.add({ title: error.value, color: "error" });
     } finally {
       if (currentRequest === request) loading.value = false;

@@ -403,6 +403,51 @@ describe("migration script helpers", () => {
 });
 
 describe("R2 sync store safeguards", () => {
+
+  it("uses run listing metadata before loading bodies or stats and supports legacy records", async (t) => {
+    const bucket = new MemoryFolderBucket();
+    const store = new R2SyncStore(bucket);
+    const task = job();
+    await store.saveJob(task);
+    const older = await store.saveRun(run({ id: "older", status: "success", startedAt: NOW - 1 }));
+    const current = await store.saveRun(run({ id: "current" }));
+    await store.incrementRunStats(current.id, { scanned: 4, copied: 2 });
+    const legacy = await store.saveRun(run({ id: "legacy", jobId: "other", startedAt: NOW + 2 }));
+    const legacyDoc = (await readJson<RunDocument>(bucket, runKey(legacy.id)))!.value;
+    await bucket.put(runKey(legacy.id), JSON.stringify(legacyDoc));
+    const immediate = await store.saveRun(run({ id: "immediate", trigger: "immediate", startedAt: NOW + 3 }));
+
+    const get = t.mock.method(bucket, "get");
+    const list = t.mock.method(bucket, "list");
+    assert.equal((await store.getActiveRun(task.id))?.id, immediate.id);
+    assert.deepEqual(get.mock.calls.map(call => call.arguments[0]), [runKey(legacy.id), runKey(immediate.id)]);
+    assert.equal(list.mock.calls.some(call => call.arguments[0]?.prefix?.endsWith("/stats/")), false);
+
+    get.mock.resetCalls();
+    const warmStore = new R2SyncStore(bucket);
+    assert.deepEqual((await warmStore.listRecentRunSummaries(2, true)).map(run => run.id), [legacy.id, current.id]);
+    assert.deepEqual(get.mock.calls, []);
+
+    const [listed] = await warmStore.listRuns(task.id, 1);
+    assert.equal(listed.id, immediate.id);
+    assert.equal(get.mock.calls.some(call => call.arguments[0] === runKey(older.id)), false);
+    assert.equal(get.mock.calls.some(call => call.arguments[0] === runKey(current.id)), false);
+
+    const syncRuns = await warmStore.listRecentRuns(2, true);
+    assert.deepEqual(syncRuns.map(run => run.id), [legacy.id, current.id]);
+    assert.equal(syncRuns[1].stats.copied, 2);
+
+    await store.requestStop(current.id, "cancel");
+    assert.equal((await store.getActiveRun(task.id))?.id, immediate.id);
+    await store.saveRun({ ...immediate, status: "success" });
+    assert.equal((await store.getActiveRun(task.id))?.stopRequested, "cancel");
+    await store.saveRun({ ...current, status: "success" });
+    assert.equal(await store.getActiveRun(task.id), null);
+
+    await bucket.put(runKey(legacy.id), JSON.stringify({ ...legacyDoc, status: "success" }));
+    assert.equal(await warmStore.getActiveRun(legacy.jobId), null);
+  });
+
   it("rejects a second live lock and lets one expired takeover win", async () => {
     const bucket = new MemoryFolderBucket();
     const store = new R2SyncStore(bucket);

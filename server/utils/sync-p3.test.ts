@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 };
 
 import { MemoryKv } from "../storage/memory";
-import { setKvOverride, getJson, setJson, delKey } from "../storage/kv";
+import { setKvOverride, getJson, setJson, delKey, useStorageKv } from "../storage/kv";
 import { MemoryDriver } from "../storage/drivers/memory";
 import { OPENLIST_HEAD_FALLBACK_MAX_PAGES } from "../storage/drivers/openlist";
 import type { StorageDriver } from "../storage/drivers/types";
@@ -40,6 +40,7 @@ import {
   scanRunStep,
   sourceVersionOf,
   startSyncRun,
+  validateStoredJob,
 } from "../sync/engine";
 import { listSyncSourceFolders } from "../sync/source-folders";
 import { MemorySyncStore } from "../sync/store";
@@ -1102,6 +1103,75 @@ describe("Sync run guards", () => {
     startedAt: 1,
     stats: { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 },
     errors: [],
+  });
+
+  it("validates the locked job once and returns the persisted queued-run response", async (t) => {
+    const { bucket, store, close } = await roundTwoBucket();
+    try {
+      await seedOwner();
+      const task = job({ sourcePrefix: "files/.folder" });
+      await store.saveJob(task);
+      const lock = store.tryLockJob.bind(store);
+      t.mock.method(store, "tryLockJob", async (...args: Parameters<typeof store.tryLockJob>) => {
+        const acquired = await lock(...args);
+        await store.saveJob({ ...task, sourcePrefix: "docs" });
+        return acquired;
+      });
+      const sent: SyncQueueMessage[] = [];
+      setSyncQueueOverride({ async send(message) { sent.push(message); } });
+      const getJob = t.mock.method(store, "getJob");
+      const listJobs = t.mock.method(store, "listJobs");
+      const getRun = t.mock.method(store, "getRun");
+      const putKv = t.mock.method(useStorageKv(), "set");
+      const result = await startSyncRun(task.id, "manual", { store });
+      if (result.skipped) assert.fail("Expected the locked job to start");
+      assert.equal(getJob.mock.callCount(), 2);
+      assert.equal(listJobs.mock.callCount(), 1);
+      assert.equal(getRun.mock.callCount(), 0);
+      assert.equal(putKv.mock.callCount(), 0);
+      assert.deepEqual(result.run, await store.getRun(result.run.id));
+      assert.equal(result.run.version, 1);
+      assert.equal(result.job.sourcePrefix, "docs");
+      assert.equal(result.job.lastRunAt, result.run.startedAt);
+      assert.deepEqual(sent, [{ type: "scan", runId: result.run.id }]);
+      assert.equal((await listAll(bucket, ".folder/sync/runs/")).length, 1);
+    } finally {
+      close();
+    }
+  });
+
+  it("rejects reserved prefixes without provisioning an owner or bucket", async () => {
+    const { store, close } = await roundTwoBucket();
+    try {
+      const kv = useStorageKv() as MemoryKv;
+      const task = job({ sourcePrefix: "files/.folder" });
+      await assert.rejects(() => validateStoredJob(task), /不能同步内部路径/);
+      assert.deepEqual(await kv.keys(), []);
+      await store.saveJob(task);
+      await assert.rejects(() => startSyncRun(task.id, "manual", { store }), /不能同步内部路径/);
+      const now = Date.now();
+      assert.equal(await store.tryLockJob(task.id, now + 5_000, now), true);
+    } finally {
+      close();
+    }
+  });
+
+  it("rejects a conflicting job written during lock acquisition", async (t) => {
+    const { store, close } = await roundTwoBucket();
+    try {
+      const task = job();
+      await store.saveJob(task);
+      const lock = store.tryLockJob.bind(store);
+      t.mock.method(store, "tryLockJob", async (...args: Parameters<typeof store.tryLockJob>) => {
+        const acquired = await lock(...args);
+        await store.saveJob({ ...task, id: "conflicting-job" });
+        return acquired;
+      });
+      await assert.rejects(() => startSyncRun(task.id, "manual", { store }), { statusCode: 409 });
+      assert.deepEqual(await store.listRuns(task.id), []);
+    } finally {
+      close();
+    }
   });
 
   it("refuses a duplicate manual trigger while the same job has an active run", async () => {

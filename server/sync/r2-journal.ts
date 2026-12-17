@@ -82,22 +82,38 @@ export async function listStoredEvents(bucket: FolderBucket, opts?: {
   limit?: number;
   newestFirst?: boolean;
 }): Promise<FileEvent[]> {
-  const objects = await listAll(bucket, ".folder/events/");
-  const events: StoredFileEvent[] = [];
-  for (const object of objects) {
-    if (!object.key || !EVENT_FILE.test(object.key)) continue;
-    const doc = await readJson<StoredFileEvent>(bucket, object.key);
-    if (doc) events.push(doc.value);
+  const limit = opts?.limit == null ? Infinity : Math.trunc(opts.limit);
+  if (limit === 0 || Number.isNaN(limit)) return [];
+  const objects = await listAll(bucket, ".folder/events/", { delimiter: "/" });
+  const ordered: { key: string; id: string; event?: StoredFileEvent }[] = [];
+  for (const { key } of objects) {
+    if (!key || !EVENT_FILE.test(key)) continue;
+    const id = key.slice(".folder/events/".length, -".json".length);
+    if (/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
+      ordered.push({ key, id });
+    } else {
+      // A migrated event can have an ID that safeObjectId encoded in the key.
+      const doc = await readJson<StoredFileEvent>(bucket, key);
+      if (doc) ordered.push({ key, id: doc.value.id, event: doc.value });
+    }
   }
+  ordered.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  if (opts?.newestFirst) ordered.reverse();
+
   const now = Date.now();
-  let selected = events.filter(event => {
-    if (opts?.pending) return (event.status === "pending" || event.status === "failed") && event.retryAt <= now;
-    return !opts?.status || event.status === opts.status;
-  });
-  selected.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  if (opts?.newestFirst) selected.reverse();
-  if (opts?.limit != null) selected = selected.slice(0, opts.limit);
-  return selected.map(toEvent);
+  const selected: FileEvent[] = [];
+  for (const { key, event: legacy } of ordered) {
+    const event = legacy ?? (await readJson<StoredFileEvent>(bucket, key))?.value;
+    if (!event) continue;
+    if (opts?.pending) {
+      if ((event.status !== "pending" && event.status !== "failed") || !(event.retryAt <= now)) continue;
+    } else if (opts?.status && event.status !== opts.status) {
+      continue;
+    }
+    selected.push(toEvent(event));
+    if (selected.length === limit) break;
+  }
+  return limit < 0 ? selected.slice(0, limit) : selected;
 }
 
 export async function updateStoredEvent(

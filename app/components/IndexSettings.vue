@@ -35,7 +35,7 @@ async function refresh() {
     index.value = await $fetch<Status>("/api/settings/file-index");
   } catch (error) {
     index.value = undefined;
-    failed.value = actionErrorMessage(error, t("indexSettings.unavailable"));
+    failed.value = actionErrorMessage(error, t("indexSettings.unavailable"), t("errors.serverBusy"));
   } finally {
     loading.value = false;
   }
@@ -98,7 +98,7 @@ async function maintain(mode: "rebuild" | "update") {
       await refresh();
     }
   } catch (error) {
-    failed.value = actionErrorMessage(error, t("indexSettings.failed"));
+    failed.value = actionErrorMessage(error, t("indexSettings.failed"), t("errors.serverBusy"));
   } finally {
     if (failed.value) toast.add({ title: failed.value, color: "error" });
     progress.value = undefined;
