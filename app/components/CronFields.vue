@@ -33,6 +33,7 @@ function issueText(issue: CronFieldIssue, index: number) {
 }
 
 const messages = computed(() => issues.value.flatMap((issue, index) => issue ? [issueText(issue, index)] : []));
+const description = computed(() => describeCron(fields.value, t as unknown as Parameters<typeof describeCron>[1]));
 
 let emitted = joinCron(fields.value);
 
@@ -77,5 +78,6 @@ onMounted(() => {
     <ul v-if="messages.length" role="alert" class="mt-1 space-y-0.5 text-xs text-error">
       <li v-for="message in messages" :key="message">{{ message }}</li>
     </ul>
+    <p v-if="description" data-testid="cron-description" class="mt-1 text-xs text-muted">{{ description }}</p>
   </div>
 </template>
