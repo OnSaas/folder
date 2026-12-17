@@ -75,7 +75,11 @@ const groups = computed(() => [
         :loading="status === 'pending'"
         :groups="groups"
         class="flex-1"
-      />
+      >
+        <template #empty="{ searchTerm: query }">
+          {{ query ? $t("search.noMatch", { q: query }) : $t("search.noData") }}
+        </template>
+      </UCommandPalette>
     </template>
   </AppPopover>
 </template>
