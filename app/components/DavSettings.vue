@@ -4,7 +4,7 @@ import { useClipboard } from "@vueuse/core";
 type DavCredentialView = {
   id: string;
   note: string;
-  createdAt: number;
+  lastUsedAt: number | null;
   enabled: boolean;
   legacy: boolean;
   viewable: boolean;
@@ -249,8 +249,8 @@ const saveUsername = async () => {
         <pre class="font-mono text-xs whitespace-pre-wrap break-all">{{ rcloneSnippet }}</pre>
       </InfoHint>
     </div>
-    <CopyField :label="t('settings.davPrimary')" :value="davUrl" />
-    <CopyField :label="t('settings.davAlias')" :value="webdavUrl" />
+    <CopyField :label="t('settings.davPrimary')" :value="davUrl" :display-value="formatDavAddress(davUrl)" wrap />
+    <CopyField :label="t('settings.davAlias')" :value="webdavUrl" :display-value="formatDavAddress(webdavUrl)" wrap />
     <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
     <template v-if="dav">
       <form class="flex min-w-0 flex-col gap-2" @submit.prevent="saveUsername">
@@ -285,7 +285,10 @@ const saveUsername = async () => {
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium">{{ credential.note || t("settings.davDefault") }}</p>
             <p class="truncate text-xs text-muted">
-              <time :datetime="new Date(credential.createdAt).toISOString()">{{ formatRelative(credential.createdAt, t, locale) }}</time>
+              <time v-if="credential.lastUsedAt !== null" :datetime="new Date(credential.lastUsedAt).toISOString()">
+                {{ formatRelative(credential.lastUsedAt, t, locale, Date.now(), { alwaysRelative: true }) }}
+              </time>
+              <span v-else>{{ t("settings.davNeverUsed") }}</span>
             </p>
           </div>
           <template v-if="credential.password">

@@ -9,13 +9,13 @@ export type WhenKind =
   | { kind: "relative"; unit: "minute" | "hour" | "day"; value: number; future: boolean }
   | { kind: "date"; time: number };
 
-export function classifyWhen(value: unknown, now = Date.now()): WhenKind {
+export function classifyWhen(value: unknown, now = Date.now(), { alwaysRelative = false } = {}): WhenKind {
   if (value == null || value === "") return { kind: "empty" };
   const time = typeof value === "number" ? value : Date.parse(String(value));
   if (!Number.isFinite(time)) return { kind: "empty" };
   const delta = time - now;
   const abs = Math.abs(delta);
-  if (abs >= WEEK) return { kind: "date", time };
+  if (!alwaysRelative && abs >= WEEK) return { kind: "date", time };
   if (abs < 45_000) return { kind: "now" };
   const future = delta > 0;
   if (abs < HOUR) return { kind: "relative", unit: "minute", value: Math.max(1, Math.round(abs / MINUTE)), future };
@@ -31,8 +31,14 @@ const relativeKey = {
   day: ["time.daysAgo", "time.inDays"],
 } as const;
 
-export function formatRelative(value: unknown, t: Translate, locale: string, now = Date.now()): string {
-  const when = classifyWhen(value, now);
+export function formatRelative(
+  value: unknown,
+  t: Translate,
+  locale: string,
+  now = Date.now(),
+  options?: { alwaysRelative?: boolean },
+): string {
+  const when = classifyWhen(value, now, options);
   if (when.kind === "empty") return "";
   if (when.kind === "now") return t("time.now");
   if (when.kind === "date") {

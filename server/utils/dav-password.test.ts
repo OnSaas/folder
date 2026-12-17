@@ -104,9 +104,14 @@ function davEvent(credentials: string) {
 }
 
 async function dav(credentials: string) {
-  const event = davEvent(credentials);
+  const background: Promise<void>[] = [];
+  const event = {
+    ...davEvent(credentials),
+    context: { waitUntil: (task: Promise<void>) => background.push(task) },
+  };
   try {
     const body = await handleDav(event);
+    await Promise.all(background);
     return { status: event.status, body };
   } catch (err: any) {
     return { status: err.statusCode ?? err.status ?? 500, body: undefined as unknown };
@@ -293,8 +298,8 @@ describe("WebDAV passwords", () => {
   it("accepts any username with a valid password and keeps the old username working", async () => {
     await call(postPassword, apiEvent("POST", { note: "主", password: "valid-pass" }));
     const first = await call(getDav, apiEvent("GET"));
-    assert.equal(first.body.username, "owner");
-    assert.equal(await getJson(keys.davDisplayName()), "owner");
+    assert.equal(first.body.username, "folder");
+    assert.equal(await getJson(keys.davDisplayName()), null);
     for (const name of ["owner", "ada", "not-a-user"]) {
       assert.equal((await dav(`${name}:valid-pass`)).status, 207);
     }
@@ -303,10 +308,92 @@ describe("WebDAV passwords", () => {
     const renamed = await call(patchDav, apiEvent("PATCH", { username: "hint-name" }));
     assert.equal(renamed.status, 200);
     assert.equal(renamed.body.username, "hint-name");
-    assert.equal(await getJson(keys.davDisplayName()), "hint-name");
+    assert.deepEqual(await getJson(keys.davDisplayName()), { username: "hint-name" });
     assert.equal((await dav("owner:valid-pass")).status, 207);
     assert.equal((await dav("hint-name:valid-pass")).status, 207);
     assert.equal((await dav("hint-name:wrong-pass")).status, 401);
+  });
+
+  it("displays the friendly name for a legacy UUID default and preserves explicit names", async () => {
+    const uuid = "26a92897-7521-4a2d-b73e-8ee52f11edad";
+    const customUuid = "184a544d-603d-4c6a-92e9-dadb8a946abd";
+    await userRepository.create({ id: uuid, name: "Legacy owner", createdAt: 1 });
+    const legacyEvent = { ...apiEvent("GET"), _session: { user: { id: uuid, name: "Legacy owner" } } };
+
+    await setJson(keys.davDisplayName(), uuid);
+    assert.equal((await call(getDav, legacyEvent)).body.username, "folder");
+    for (const custom of ["my-dav-client", customUuid]) {
+      await setJson(keys.davDisplayName(), custom);
+      assert.equal((await call(getDav, legacyEvent)).body.username, custom);
+    }
+
+    assert.equal((await call(patchDav, apiEvent("PATCH", { username: uuid }))).status, 200);
+    assert.equal((await call(getDav, legacyEvent)).body.username, uuid);
+  });
+
+  it("records only the matched password and skips writes for one hour", async (t) => {
+    const first = await call(postPassword, apiEvent("POST", { note: "Used", password: "track-me" }));
+    await call(postPassword, apiEvent("POST", { note: "Unused", password: "unused" }));
+    const id = first.body.settings.credentials[0].id as string;
+    const writes = t.mock.method(kv, "set");
+    const countWrites = () => writes.mock.calls.filter(({ arguments: [key] }) => key.startsWith("dav:usage:")).length;
+    const now = Date.now();
+    const clock = t.mock.method(Date, "now", () => now);
+    const lastUsed = async () => (await call(getDav, apiEvent("GET"))).body.credentials
+      .map((credential: { lastUsedAt: number | null }) => credential.lastUsedAt);
+
+    assert.deepEqual(await lastUsed(), [null, null]);
+    assert.equal((await dav("any:wrong")).status, 401);
+    assert.equal(countWrites(), 0);
+
+    assert.equal((await dav("any:track-me")).status, 207);
+    assert.deepEqual(await lastUsed(), [now, null]);
+    assert.equal(countWrites(), 1);
+    clock.mock.mockImplementation(() => now + 3_600_000);
+    assert.equal((await dav("any:track-me")).status, 207);
+    assert.deepEqual(await lastUsed(), [now, null]);
+    assert.equal(countWrites(), 1);
+    clock.mock.mockImplementation(() => now + 3_600_001);
+    assert.equal((await dav("any:track-me")).status, 207);
+    assert.deepEqual(await lastUsed(), [now + 3_600_001, null]);
+    assert.equal(countWrites(), 2);
+
+    await call(patchPassword, apiEvent("PATCH", { password: "replacement" }, { id }));
+    assert.deepEqual(await lastUsed(), [null, null]);
+    assert.equal((await dav("any:replacement")).status, 207);
+    assert.deepEqual(await lastUsed(), [now + 3_600_001, null]);
+    assert.equal(countWrites(), 3);
+  });
+
+  it("returns DAV success while a usage write is pending and tolerates its failure", { timeout: 3000 }, async (t) => {
+    await call(postPassword, apiEvent("POST", { note: "Used", password: "track-me" }));
+    const originalSet = kv.set.bind(kv);
+    let failWrite!: (error: Error) => void;
+    let startWrite!: () => void;
+    const writeStarted = new Promise<void>((resolve) => { startWrite = resolve; });
+    const writes = t.mock.method(kv, "set", async (key: string, value: unknown, opts?: { ttl?: number }) => {
+      if (key.startsWith("dav:usage:")) {
+        return new Promise<void>((_, reject) => {
+          failWrite = reject;
+          startWrite();
+        });
+      }
+      return originalSet(key, value, opts);
+    });
+    const background: Promise<void>[] = [];
+    const event = {
+      ...davEvent("any:track-me"),
+      context: { waitUntil: (task: Promise<void>) => background.push(task) },
+    };
+
+    await handleDav(event);
+    assert.equal(event.status, 207);
+    assert.equal(background.length, 1);
+    await writeStarted;
+    failWrite(new Error("usage write failed"));
+    await Promise.all(background);
+    assert.equal(writes.mock.calls.some(({ arguments: [key] }) => key.startsWith("dav:usage:")), true);
+    assert.equal((await call(getDav, apiEvent("GET"))).body.credentials[0].lastUsedAt, null);
   });
 
   it("keeps the DAV username when the admin account changes", async () => {
@@ -315,7 +402,7 @@ describe("WebDAV passwords", () => {
     assert.ok(user);
     await userRepository.update({ ...user, name: "Renamed Admin", davUsername: "renamed-admin" });
     process.env.NUXT_ADMIN_PASSWORD_HASH = await hashPassword("brand-new-admin");
-    assert.equal(await getJson(keys.davDisplayName()), "hint-name");
+    assert.deepEqual(await getJson(keys.davDisplayName()), { username: "hint-name" });
     const again = await call(getDav, apiEvent("GET"));
     assert.equal(again.body.username, "hint-name");
     const stored = await userRepository.get("owner");

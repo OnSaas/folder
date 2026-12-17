@@ -4,6 +4,7 @@ import { useClipboard } from "@vueuse/core";
 const props = defineProps<{
   label: string;
   value: string;
+  displayValue?: string;
   hint?: string;
   wrap?: boolean;
 }>();
@@ -48,10 +49,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-14 min-w-0 items-center gap-2 rounded-md border border-default px-3">
+  <div class="flex min-w-0 items-center gap-2 rounded-md border border-default px-3" :class="wrap ? 'min-h-14 py-2' : 'h-14'">
     <Icon name="lucide:link" class="size-4 shrink-0 text-muted" />
-    <span class="w-16 shrink-0 truncate text-xs text-muted">{{ label }}</span>
-    <span class="min-w-0 flex-1 select-all font-mono text-sm" :class="wrap ? 'break-all' : 'truncate'" :title="value">{{ value }}</span>
+    <span class="w-16 shrink-0 text-xs text-muted" :class="{ truncate: !wrap }">{{ label }}</span>
+    <span class="min-w-0 flex-1 select-all font-mono" :class="wrap ? 'break-all text-xs sm:text-sm' : 'truncate text-sm'" :title="value">{{ displayValue ?? value }}</span>
     <UButton
       :icon="copied ? 'lucide:check' : 'lucide:copy'"
       color="neutral"
