@@ -271,9 +271,12 @@ export class GDriveDriver implements StorageDriver {
     const res = await this.api("GET", "https://www.googleapis.com/drive/v3/about?fields=storageQuota");
     if (!res.ok) return null;
     const json = (await res.json()) as { storageQuota?: { usage?: string; limit?: string } };
-    if (!json.storageQuota || !json.storageQuota.usage) return null;
-    const total = Number(json.storageQuota.limit || 0);
-    return { usedBytes: Number(json.storageQuota.usage), totalBytes: total > 0 ? total : undefined };
+    const { usage, limit } = json.storageQuota ?? {};
+    if (typeof usage !== "string" || !usage.trim()) return null;
+    const used = Number(usage);
+    if (!Number.isFinite(used) || used < 0) return null;
+    const total = typeof limit === "string" ? Number(limit) : NaN;
+    return { usedBytes: used, totalBytes: Number.isFinite(total) && total > 0 ? total : undefined };
   }
 
   async test() {

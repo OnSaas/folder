@@ -1,7 +1,8 @@
 import { ulid } from "ulidx";
 import type { StorageRecord } from "../storage/types";
 import { SCHEMA_VERSION } from "../storage/types";
-import type { DriverType } from "../storage/drivers/types";
+import { publicStorageQuota } from "./storage-quota";
+import type { DriverType, QuotaInfo } from "../storage/drivers/types";
 import { storageRepository } from "../repositories/storage";
 import { decryptSecret, encryptSecret } from "./storage-secret";
 import { assertMountPath } from "./object-path";
@@ -23,7 +24,8 @@ function scrubConfig(config: Record<string, unknown>) {
   return out;
 }
 
-export function toPublicStorage(rec: StorageRecord) {
+export function toPublicStorage(rec: StorageRecord, liveQuota?: QuotaInfo | null) {
+  const quota = publicStorageQuota(rec, liveQuota);
   return {
     id: rec.id,
     name: rec.name,
@@ -34,7 +36,9 @@ export function toPublicStorage(rec: StorageRecord) {
     config: scrubConfig(rec.config),
     status: rec.status,
     lastCheckedAt: rec.lastCheckedAt,
-    usedBytes: rec.usedBytes,
+    quota,
+    usedBytes: quota?.used ?? rec.usedBytes,
+    totalBytes: quota ? quota.total ?? undefined : rec.totalBytes,
     lastError: rec.lastError,
     createdAt: rec.createdAt,
     updatedAt: rec.updatedAt,
@@ -212,6 +216,7 @@ export async function saveStorageFromBody(body: any, existing?: StorageRecord | 
     secret,
     status: existing?.status || "unknown",
     usedBytes: existing?.usedBytes,
+    totalBytes: existing?.totalBytes,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };

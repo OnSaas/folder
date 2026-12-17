@@ -26,6 +26,7 @@ export type DriverCaps = {
 
 export type QuotaInfo = {
   usedBytes: number;
+  remainingBytes?: number;
   totalBytes?: number;
 };
 
