@@ -94,7 +94,7 @@ async function save() {
     form.logKeepDays = String(saved.logKeepDays);
     form.trashEnabled = saved.trashEnabled;
     form.trashDays = String(saved.trashDays);
-    toast.add({ title: t("common.success"), color: "success" });
+    toast.add({ title: t("autoclean.saved"), color: "success" });
   } catch {
     error.value = t("autoclean.invalid");
   } finally {

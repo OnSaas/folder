@@ -1,6 +1,6 @@
-import { TOAST_DURATION_MS } from "../utils/toast";
+import { TOAST_DURATION_MS, type ToastColor } from "../utils/toast";
 
-export type ToastColor = "primary" | "secondary" | "success" | "info" | "warning" | "error" | "neutral";
+export type { ToastColor } from "../utils/toast";
 
 export type ToastAction = {
   label: string;

@@ -53,7 +53,7 @@ async function save() {
   try {
     await $fetch("/api/user/sync-defaults", { method: "PUT", body: editing.value });
     formOpen.value = false;
-    toast.add({ title: t("common.success"), color: "success" });
+    toast.add({ title: t("settings.syncDefaultsSaved"), color: "success" });
     await refresh();
   } catch (error: any) {
     toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });

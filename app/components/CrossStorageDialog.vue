@@ -35,7 +35,10 @@ async function submit() {
       },
     });
     open.value = false;
-    toast.add(result.warning ? { title: result.warning, color: "warning" } : { title: t("common.success"), color: "success" });
+    toast.add(result.warning ? { title: result.warning, color: "warning" } : {
+      title: t(props.action === "move" ? "operations.moveAcrossDone" : "operations.copyAcrossDone"),
+      color: "success",
+    });
     emit("changed");
   } catch (error: any) {
     toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });

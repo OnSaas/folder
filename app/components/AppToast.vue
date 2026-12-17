@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { ToastColor } from "~/utils/toast";
+
 const { t } = useI18n();
 const { toasts, remove } = useToast();
 const current = computed(() => toasts.value[0] || null);
@@ -11,55 +13,49 @@ const runAction = async (id: string, action?: { onClick: () => void | Promise<vo
     // The action reports its own failure through the toast channel.
   }
 };
-const dotClass = computed(() => {
-  switch (current.value?.color) {
-    case "success":
-      return "bg-success";
-    case "error":
-      return "bg-error";
-    case "warning":
-      return "bg-warning";
-    case "info":
-      return "bg-info";
-    case "secondary":
-      return "bg-secondary";
-    case "neutral":
-      return "bg-inverted";
-    default:
-      return "bg-primary";
-  }
-});
+const a11y = computed(() => toastA11y(current.value?.color as ToastColor | undefined));
 </script>
 
 <template>
-  <div class="pointer-events-none fixed inset-x-0 bottom-3 z-[100] flex justify-center px-4 max-sm:bottom-[calc(0.75rem_+_env(safe-area-inset-bottom))]">
+  <div class="pointer-events-none fixed inset-x-0 bottom-[calc(1.5rem_+_var(--folder-viewport-bottom,0px))] z-[100] flex justify-center px-4 max-sm:bottom-[calc(5rem_+_env(safe-area-inset-bottom)_+_var(--folder-viewport-bottom,0px))]">
     <div
       v-if="current"
-      role="status"
-      aria-live="polite"
+      :role="a11y.role"
+      :aria-live="a11y.live"
+      aria-atomic="true"
       data-toast-bar
-      class="pointer-events-auto flex h-9 max-w-full items-center gap-2 rounded-full border border-default bg-elevated pl-3 pr-1.5 text-xs shadow-md max-sm:h-auto max-sm:min-h-11">
+      class="pointer-events-auto flex w-fit max-w-[min(28rem,100%)] items-start gap-2.5 rounded-xl border border-default bg-elevated py-2 pl-3 pr-1.5 text-sm text-highlighted shadow-md max-sm:min-h-11 max-sm:py-2.5"
     >
-      <span class="size-1.5 shrink-0 rounded-full" :class="dotClass" />
-      <span class="min-w-0 truncate font-medium text-highlighted">{{ current.title }}</span>
-      <span v-if="current.description" class="hidden min-w-0 truncate text-muted sm:inline">
-        {{ current.description }}
-      </span>
+      <Icon
+        :name="toastIcon(current.color)"
+        class="mt-0.5 size-4 shrink-0"
+        :class="toastIconClass(current.color)"
+        aria-hidden="true"
+      />
+      <div class="min-w-0 flex-1 self-center">
+        <p class="font-medium leading-5 break-words [overflow-wrap:anywhere]">{{ current.title }}</p>
+        <p
+          v-if="current.description"
+          class="mt-0.5 text-xs leading-4 text-muted break-words [overflow-wrap:anywhere]"
+        >
+          {{ current.description }}
+        </p>
+      </div>
       <button
         v-if="current.action"
         type="button"
-        class="inline-flex h-6 shrink-0 items-center rounded-full px-2 font-medium text-primary hover:bg-muted max-sm:min-h-11 max-sm:min-w-11"
+        class="inline-flex h-7 shrink-0 items-center self-center rounded-lg px-2 font-medium text-primary hover:bg-muted max-sm:min-h-11 max-sm:min-w-11"
         @click="runAction(current.id, current.action)"
       >
         {{ current.action.label }}
       </button>
       <button
         type="button"
-        class="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted hover:bg-muted hover:text-default max-sm:min-h-11 max-sm:min-w-11"
+        class="inline-flex size-8 shrink-0 items-center justify-center self-center rounded-lg text-muted hover:bg-muted hover:text-default max-sm:min-h-11 max-sm:min-w-11"
         :aria-label="t('common.close')"
         @click="remove(current.id)"
       >
-        <Icon name="lucide:x" class="size-3" />
+        <Icon name="lucide:x" class="size-3.5" />
       </button>
     </div>
   </div>
