@@ -265,19 +265,14 @@ export async function listSourcePage(
   const sourceStorageId = job.sourceStorageId || "primary";
   if (sourceStorageId === "primary") {
     const { user, bucket } = await ensureOwnerAndBucket();
-    const files = await fileRepository.listByUser(user.id);
     const prefix = job.sourcePrefix ? sanitizeObjectPath(job.sourcePrefix) : "";
-    const logical = files
-      .filter((file) => !file.deletedAt && file.type !== "folder" && !isStateEntry(file.path, bucket.name))
-      .map((file) => ({
-        path: withoutBucket(file.path, bucket.name),
-        size: file.size,
-        contentType: file.contentType,
-        updatedAt: file.updatedAt,
-      }))
-      .filter((item) => !prefix || item.path === prefix || item.path.startsWith(`${prefix}/`))
-      .filter((item) => !isStateEntry(item.path, prefix))
-      .sort((a, b) => a.path.localeCompare(b.path));
+    const logical = await fileRepository.selectByUser(user.id, file => {
+      if (file.deletedAt || file.type === "folder" || isStateEntry(file.path, bucket.name)) return;
+      const path = withoutBucket(file.path, bucket.name);
+      if ((prefix && path !== prefix && !path.startsWith(`${prefix}/`)) || isStateEntry(path, prefix)) return;
+      return { path, size: file.size, contentType: file.contentType, updatedAt: file.updatedAt };
+    });
+    logical.sort((a, b) => a.path.localeCompare(b.path));
     const offset = cursor ? Math.max(0, Number(cursor) || 0) : 0;
     const slice = logical.slice(offset, offset + SYNC_SCAN_PAGE);
     const nextCursor = offset + slice.length < logical.length ? String(offset + slice.length) : undefined;
@@ -444,7 +439,7 @@ async function runInline(store: SyncStore, run: SyncRun, deadline: number) {
       continue;
     }
     if (current.phase === "transfer") {
-      const items = await store.listItems(current.id, "pending");
+      const items = await store.listPendingItems(current.id);
       if (items.length === 0) {
         current = await finalizeRun(store, current.id);
         continue;
@@ -542,7 +537,7 @@ export async function scanRunStep(
     }
     let destMeta: ObjectMeta | null = null;
     try {
-      destMeta = await targetDriver.head(await driverPathFor(job.targetStorageId, targetPath, bucketName));
+      destMeta = await targetDriver.head(driverPathFor(job.targetStorageId, targetPath, bucketName));
     } catch (err) {
       const message = errorMessage(err);
       if (isAuthError(message)) {
@@ -563,7 +558,7 @@ export async function scanRunStep(
       continue;
     }
 
-    const previous = await store.getSnapshot(job.id, meta.path);
+    const previous = run.mode === "incremental" && destMeta ? await store.getSnapshot(job.id, meta.path) : null;
     if ((run.mode === "incremental" && destMeta && previous?.targetPath === targetPath
       && previous.version === version && previous.targetVersion === sourceVersionOf(destMeta))
       || !shouldCopy(job.conflict, meta, destMeta)) {
@@ -591,7 +586,7 @@ export async function scanRunStep(
   await store.saveRun(run);
 
   if (getSyncQueue()) {
-    const allItems = await store.listItems(run.id, "pending");
+    const allItems = await store.listPendingItems(run.id);
     if (allItems.length) {
       const ids = allItems.slice(0, SYNC_BATCH_SIZE).map(item => item.id);
       await sendSyncMessage({ type: "batch", runId: run.id, itemIds: ids });
@@ -647,7 +642,7 @@ async function pauseForAuth(
   await store.unlockJob(job.id, now, run.id);
 }
 
-async function driverPathFor(storageId: string, logicalPath: string, bucketName: string) {
+function driverPathFor(storageId: string, logicalPath: string, bucketName: string) {
   return (storageId || "primary") === "primary"
     ? toObjectPath(bucketName, logicalPath)
     : logicalPath;
@@ -660,10 +655,11 @@ async function processItem(
   src: StorageDriver,
   dst: StorageDriver,
   now: number,
-  bucketName: string
+  bucketName: string,
+  userId: string
 ) {
-  const sourceDriverPath = await driverPathFor(job.sourceStorageId || "primary", item.sourcePath, bucketName);
-  const targetDriverPath = await driverPathFor(job.targetStorageId, item.targetPath, bucketName);
+  const sourceDriverPath = driverPathFor(job.sourceStorageId || "primary", item.sourcePath, bucketName);
+  const targetDriverPath = driverPathFor(job.targetStorageId, item.targetPath, bucketName);
   if (item.op === "delete") throw new Error("已阻止：待人工确认的历史删除请求");
   const got = await src.get(sourceDriverPath);
   if (!got) throw new Error("Source object missing");
@@ -676,7 +672,7 @@ async function processItem(
   const assertLease = store instanceof R2SyncStore ? () => store.assertWorkerLease() : undefined;
   const commit = job.targetStorageId === "primary"
     ? await prepareSystemWrite({
-      bucketName, path: targetDriverPath, userId: (await ensureOwnerAndBucket()).user.id,
+      bucketName, path: targetDriverPath, userId,
       id: item.id, source: "sync", activityOnly: true,
     }, assertLease)
     : null;
@@ -734,20 +730,18 @@ export async function processItemBatch(
     return (await store.getRun(run.id)) || run;
   }
 
-  let bucketName = "";
-  if ((job.sourceStorageId || "primary") === "primary" || job.targetStorageId === "primary") {
-    bucketName = (await ensureOwnerAndBucket()).bucket.name;
-  }
+  const owner = (job.sourceStorageId || "primary") === "primary" || job.targetStorageId === "primary"
+    ? await ensureOwnerAndBucket() : null;
   for (const id of itemIds) {
     if (await stopAtCheckpoint(store, run, job)) return run;
-    const item = await store.getItem(id);
+    const item = await store.getItem(id, runId);
     if (!item || item.runId !== run.id || item.status !== "pending") continue;
     if (item.nextAttemptAt && item.nextAttemptAt > now) {
       continue;
     }
     await store.setCurrentPath(run.id, item.sourcePath);
     try {
-      const result = await processItem(store, item, job, src, dst, now, bucketName);
+      const result = await processItem(store, item, job, src, dst, now, owner?.bucket.name ?? "", owner?.user.id ?? "");
       await addRunStats(store, run, { copied: 1, bytes: result.bytes });
       if (result.warning && run.errors.length < MAX_RUN_ERRORS) {
         run.errors.push({ path: item.sourcePath, message: result.warning });
@@ -786,14 +780,14 @@ export async function processItemBatch(
 
   if (await stopAtCheckpoint(store, run, job)) return run;
 
-  const remaining = await store.listItems(runId, "pending");
+  const remaining = await store.listPendingItems(runId);
   if (remaining.length === 0) return finalizeRun(store, runId);
   if (!getSyncQueue()) return run;
 
   const ready = remaining.filter(item => !item.nextAttemptAt || item.nextAttemptAt <= now);
   const items = (ready.length ? ready : remaining)
     .slice(0, SYNC_BATCH_SIZE).map(item => item.id);
-  const nextAt = Math.min(...remaining.map(item => item.nextAttemptAt ?? now));
+  const nextAt = remaining.reduce((earliest, item) => Math.min(earliest, item.nextAttemptAt ?? now), Infinity);
   const delaySeconds = Math.max(1, Math.ceil((nextAt - Date.now()) / 1000));
   if (!ready.length) await extendLease(store, run, nextAt);
   await sendSyncMessage({ type: "batch", runId, itemIds: items }, ready.length ? undefined : { delaySeconds });
@@ -852,7 +846,7 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
         verifiedFolders.add(folder);
       }
       checks += 1;
-      const target = await dst.head(await driverPathFor(job.targetStorageId, snapshot.targetPath, bucket));
+      const target = await dst.head(driverPathFor(job.targetStorageId, snapshot.targetPath, bucket));
       if (target && !target.isDir) candidates.push(snapshot.targetPath);
     }
   }
@@ -878,11 +872,10 @@ export async function finalizeRun(
   if (!job) return run;
 
   if (await stopAtCheckpoint(store, run, job)) return run;
-  const pending = await store.listItems(run.id, "pending");
+  const pending = await store.listPendingItems(run.id);
   if (pending.length > 0) {
-    const next = Math.min(
-      ...pending.map((item) => item.nextAttemptAt ?? now + SYNC_TICK_MIN_SECONDS * 1000)
-    );
+    const fallback = now + SYNC_TICK_MIN_SECONDS * 1000;
+    const next = pending.reduce((earliest, item) => Math.min(earliest, item.nextAttemptAt ?? fallback), Infinity);
     if (getSyncQueue()) {
       await sendSyncMessage(
         {
@@ -918,7 +911,7 @@ export async function finalizeRun(
           (job.sourceFolders?.length && !scopedSnapshotFolder(job, snapshot.sourcePath, snapshot.targetPath))) continue;
         if (await stopAtCheckpoint(store, run, job)) return run;
         try {
-          const sourcePath = await driverPathFor(job.sourceStorageId || "primary", snapshot.sourcePath, bucket);
+          const sourcePath = driverPathFor(job.sourceStorageId || "primary", snapshot.sourcePath, bucket);
           const target = await dst.head(snapshot.targetPath);
           if (!target?.etag || sourceVersionOf(target) !== snapshot.targetVersion ||
               await src.head(sourcePath) || await stopAtCheckpoint(store, run, job) ||

@@ -21,9 +21,10 @@ export class MemoryFolderBucket implements FolderBucket {
     return httpEtag;
   }
 
-  async get(key: string): Promise<FolderBody | null> {
+  async get(key: string, options?: { onlyIf: { etagDoesNotMatch: string } }): Promise<FolderBody | null> {
     const entry = this.objects.get(key);
     if (!entry) return null;
+    if (options?.onlyIf.etagDoesNotMatch === entry.etag) return this.metadata(key, entry);
     const body = entry.body;
     return {
       key,

@@ -75,8 +75,18 @@ function chooseFolder(path: string) {
 const modes: Record<string, string> = {
   incremental: "settings.syncIncremental", full: "settings.syncFull", transfer: "operations.transferMode",
 };
+let idleTicks = 0;
 let poll: ReturnType<typeof setInterval>;
-onMounted(() => { poll = setInterval(() => { if (!document.hidden && !busy.value) void refresh(); }, 5000); });
+onMounted(() => {
+  poll = setInterval(() => {
+    if (document.hidden || busy.value) return;
+    idleTicks++;
+    if (jobs.value?.some(job => job.runStatus === "running" || job.runStatus === "queued") || idleTicks >= 3) {
+      idleTicks = 0;
+      void refresh();
+    }
+  }, 5000);
+});
 onBeforeUnmount(() => clearInterval(poll));
 const choices = computed(() => (storages.value || []).map(item => ({ label: displayName(item.name), value: item.id })));
 const targets = computed(() => choices.value.filter(item =>

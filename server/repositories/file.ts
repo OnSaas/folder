@@ -101,6 +101,21 @@ export const fileRepository = {
     return records((await readFileIndex(bucket)).byUser.get(userId));
   },
 
+  async selectByUser<T>(userId: string, select: (file: Readonly<FileRecord>) => T | undefined, limit = Infinity) {
+    const bucket = getBlobBinding();
+    const rows = bucket
+      ? (await readFileIndex(bucket)).byUser.get(userId) ?? []
+      : await legacyFileRepository.listByUser(userId);
+    const found: T[] = [];
+    for (const file of rows) {
+      const value = select(file);
+      if (value === undefined) continue;
+      found.push(value);
+      if (found.length === limit) break;
+    }
+    return found;
+  },
+
   async listTrash(userId: string): Promise<FileRecord[]> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.listTrash(userId);

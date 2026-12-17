@@ -1,4 +1,4 @@
-import { mutateJson, readJson, type FolderBucket } from "../sync/r2-bucket";
+import { mutateJson, quotedEtag, readJson, readText, type FolderBucket } from "../sync/r2-bucket";
 import type { FileRecord } from "./types";
 import { isHiddenUserPath } from "../utils/state-folder";
 
@@ -22,7 +22,8 @@ type Lookup = {
 };
 
 export const indexKey = (bucket: string, value: string) => JSON.stringify([bucket, value]);
-const cache = new WeakMap<FolderBucket, { expires: number; read: Promise<Lookup> }>();
+type Snapshot = { expires: number; etag: string; lookup: Lookup };
+const cache = new WeakMap<FolderBucket, { snapshot?: Snapshot }>();
 
 function append(map: Map<string, FileRecord[]>, key: string, record: FileRecord) {
   const rows = map.get(key);
@@ -54,19 +55,27 @@ function lookup(document: FileIndex | null): Lookup {
 
 export async function readFileIndex(bucket: FolderBucket, fresh = false) {
   if (fresh) return lookup((await readJson<FileIndex>(bucket, FILE_INDEX_KEY))?.value ?? null);
-  const cached = cache.get(bucket);
-  if (cached && cached.expires > Date.now()) return cached.read;
-  const entry = {
-    expires: Date.now() + FILE_INDEX_TTL_MS,
-    read: readJson<FileIndex>(bucket, FILE_INDEX_KEY).then(row => lookup(row?.value ?? null)),
-  };
-  cache.set(bucket, entry);
-  try {
-    return await entry.read;
-  } catch (error) {
-    if (cache.get(bucket) === entry) cache.delete(bucket);
-    throw error;
+  let entry = cache.get(bucket);
+  if (!entry) {
+    entry = {};
+    cache.set(bucket, entry);
   }
+  const previous = entry.snapshot;
+  const now = Date.now();
+  if (previous && previous.expires > now) return previous.lookup;
+  // R2 returns metadata without a body when the conditional GET matches.
+  const object = await bucket.get(FILE_INDEX_KEY, previous?.etag
+    ? { onlyIf: { etagDoesNotMatch: previous.etag.replace(/^"|"$/g, "") } }
+    : undefined);
+  const etag = quotedEtag(object);
+  const unchanged = object && etag && etag === previous?.etag &&
+    !object.body && !object.text && !object.arrayBuffer;
+  const text = object && !unchanged ? await readText(object) : "";
+  const result = unchanged ? previous.lookup : lookup(text ? JSON.parse(text) as FileIndex : null);
+  if (cache.get(bucket) === entry && entry.snapshot === previous) {
+    entry.snapshot = { expires: now + FILE_INDEX_TTL_MS, etag, lookup: result };
+  }
+  return result;
 }
 
 export function invalidateFileIndex(bucket: FolderBucket) {

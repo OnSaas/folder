@@ -25,7 +25,7 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
   if (message.type === "scan" || message.type === "batch") {
     if (message.type === "scan" && message.replayId &&
         (await eligibleReplayRun(message.replayId))?.run_id !== message.runId) return;
-    const run = await store.getRun(message.runId);
+    const run = await store.getRunState(message.runId);
     if (!run || run.trigger === "immediate" || !["running", "queued"].includes(run.status)) return;
     const token = crypto.randomUUID();
     const now = Date.now();
@@ -37,10 +37,10 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
     }
     try {
       const worker = store instanceof R2SyncStore ? store.withLease(run.id, token) : store;
-      const current = await worker.getRun(run.id);
+      const current = await worker.getRunState(run.id);
       if (current?.phase === "scan") await scanRunStep(worker, run.id);
       if (current?.phase === "transfer") {
-        const pending = await worker.listItems(run.id, "pending");
+        const pending = await worker.listPendingItems(run.id);
         const ready = pending.filter(item => (item.nextAttemptAt ?? 0) <= now);
         await processItemBatch(worker, run.id, ready.slice(0, SYNC_BATCH_SIZE).map(item => item.id));
       }

@@ -10,6 +10,7 @@ import {
   type ClearResult,
   type DeleteRunResult,
   type SyncStatsDelta,
+  type PendingSyncItem,
   type SyncRunSummary,
   type SyncStore,
 } from "./store";
@@ -44,7 +45,6 @@ import {
   snapshotsPrefix,
   statsKey,
   statsPrefix,
-  sumStats,
   syntheticStatsId,
 } from "./r2-layout";
 
@@ -55,6 +55,19 @@ type ListedRun = { key: string; summary: SyncRunSummary; doc?: RunDocument };
 function runMetadata(run: RunDocument): Record<string, string> {
   const { id, jobId, trigger, status, startedAt } = run;
   return { id, jobId, trigger, status, startedAt: String(startedAt) };
+}
+
+function itemMetadata(item: TransferItem): Record<string, string> {
+  const { status, id, sourcePath, nextAttemptAt } = item;
+  // Leave room under R2's metadata size limit for UTF-8 paths and IDs.
+  if (status !== "pending" || id.length + sourcePath.length > 450) return { status };
+  return { status, id, sourcePath, nextAttemptAt: nextAttemptAt == null ? "none" : String(nextAttemptAt) };
+}
+
+const statFields = ["scanned", "copied", "skipped", "deleted", "failed", "bytes"] as const;
+
+function statsMetadata(stats: StatsEvent): Record<string, string> {
+  return Object.fromEntries(statFields.map(field => [field, String(stats[field])]));
 }
 
 function listedSummary(object: FolderHead): SyncRunSummary | null {
@@ -174,14 +187,20 @@ export class R2SyncStore implements SyncStore {
   }
 
   private async statsFor(runId: string) {
-    const objects = await listAll(this.bucket, statsPrefix(runId));
-    const events: StatsEvent[] = [];
-    for (const object of objects) {
-      if (!object.key?.endsWith(".json")) continue;
-      const event = await readJson<StatsEvent>(this.bucket, object.key);
-      if (event) events.push(event.value);
+    const objects = await listAll(this.bucket, statsPrefix(runId), { include: ["customMetadata"] });
+    const total = emptyStats();
+    for (const { key, customMetadata } of objects) {
+      if (!key?.endsWith(".json")) continue;
+      if (customMetadata && statFields.every(field =>
+        customMetadata[field] && Number.isFinite(Number(customMetadata[field]))
+      )) {
+        for (const field of statFields) total[field] += Number(customMetadata[field]);
+      } else {
+        const event = await readJson<StatsEvent>(this.bucket, key);
+        if (event) for (const field of statFields) total[field] += event.value[field] ?? 0;
+      }
     }
-    return sumStats(events);
+    return total;
   }
 
   private async keysContaining(fragment: string): Promise<string[]> {
@@ -318,6 +337,13 @@ export class R2SyncStore implements SyncStore {
     return false;
   }
 
+  async getRunState(id: string) {
+    const run = (await readJson<RunDocument>(this.bucket, runKey(id)))?.value;
+    if (!run) return null;
+    const { trigger, status, phase, stopRequested } = run;
+    return { id: run.id, trigger, status, phase, stopRequested };
+  }
+
   async getRun(id: string) {
     const doc = await readJson<RunDocument>(this.bucket, runKey(id));
     return doc ? this.hydrate(doc.value) : null;
@@ -438,9 +464,8 @@ export class R2SyncStore implements SyncStore {
     const stats = run.stats ?? emptyStats();
     if (!Object.values(stats).some(value => value !== 0)) return;
     const id = syntheticStatsId(run.id);
-    await putJson(this.bucket, statsKey(run.id, id), {
-      id, ...stats, at: Date.now(), synthetic: true,
-    } satisfies StatsEvent, "*");
+    const event: StatsEvent = { id, ...stats, at: Date.now(), synthetic: true };
+    await putJson(this.bucket, statsKey(run.id, id), event, "*", statsMetadata(event));
   }
 
   async incrementRunStats(id: string, delta: SyncStatsDelta) {
@@ -458,7 +483,7 @@ export class R2SyncStore implements SyncStore {
         bytes: delta.bytes ?? 0,
         at: Date.now(),
       };
-      const written = await putJson(this.bucket, statsKey(id, eventId), event, "*");
+      const written = await putJson(this.bucket, statsKey(id, eventId), event, "*", statsMetadata(event));
       if (written) return this.statsFor(id);
       await pause(attempt);
     }
@@ -551,7 +576,8 @@ export class R2SyncStore implements SyncStore {
     return (await readJson<TransferItem>(this.bucket, key))?.value ?? null;
   }
 
-  async getItem(id: string) {
+  async getItem(id: string, runId?: string) {
+    if (runId !== undefined) return this.readItem(itemKey(runId, id));
     const suffix = `/${safeObjectId(id)}.json`;
     const live = await listAll(this.bucket, ".folder/sync/items/");
     const found = live.find(object => object.key?.endsWith(suffix));
@@ -574,17 +600,45 @@ export class R2SyncStore implements SyncStore {
     return items.sort((a, b) => a.sourcePath.localeCompare(b.sourcePath));
   }
 
+  /** Active runs have live items. Historical reads still use listItems. */
+  async listPendingItems(runId: string) {
+    const items: PendingSyncItem[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.bucket.list({
+        prefix: itemsPrefix(runId), cursor, limit: 1000, include: ["customMetadata"],
+      });
+      for (const { key, customMetadata } of page.objects) {
+        if (!key?.endsWith(".json")) continue;
+        const status = customMetadata?.status;
+        if (status === "done" || status === "skipped" || status === "failed") continue;
+        const nextAttemptAt = customMetadata?.nextAttemptAt === "none" ? null : Number(customMetadata?.nextAttemptAt);
+        if (status === "pending" && customMetadata?.id && customMetadata.sourcePath !== undefined &&
+            (nextAttemptAt === null || Number.isFinite(nextAttemptAt))) {
+          items.push({ id: customMetadata.id, sourcePath: customMetadata.sourcePath, nextAttemptAt });
+        } else {
+          const item = await this.readItem(key);
+          if (item?.status === "pending") items.push(item);
+        }
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    return items.sort((a, b) => a.sourcePath.localeCompare(b.sourcePath));
+  }
+
   async upsertItems(items: TransferItem[]) {
     await this.guard();
     for (const item of items) {
-      await mutateJson<TransferItem>(this.bucket, itemKey(item.runId, item.id), current => {
+      const key = itemKey(item.runId, item.id);
+      if (await putJson(this.bucket, key, item, "*", itemMetadata(item))) continue;
+      await mutateJson<TransferItem>(this.bucket, key, current => {
         if (!current) return { create: true, value: item };
         if (current.value.status === "done") return "skip";
         return {
           create: false,
           value: { ...current.value, targetPath: item.targetPath, updatedAt: item.updatedAt },
         };
-      });
+      }, itemMetadata);
     }
   }
 
@@ -605,7 +659,7 @@ export class R2SyncStore implements SyncStore {
           updatedAt: item.updatedAt,
         },
       };
-    });
+    }, itemMetadata);
   }
 
   async getSnapshot(jobId: string, sourcePath: string) {

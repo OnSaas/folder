@@ -2,7 +2,7 @@ import type { SyncJob, SyncRun } from "../storage/types";
 import type { SyncStore } from "./store";
 
 export async function stopAtCheckpoint(store: SyncStore, run: SyncRun, job: SyncJob) {
-  const operation = (await store.getRun(run.id))?.stopRequested;
+  const operation = (await store.getRunState(run.id))?.stopRequested;
   if (!operation) return false;
   const now = Date.now();
   run.status = operation === "pause" ? "paused" : "cancelled";
