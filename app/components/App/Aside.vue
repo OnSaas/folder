@@ -6,7 +6,7 @@ const route = useRoute();
 const { aside } = useAside();
 const { t } = useI18n();
 
-const { data: storages } = await useFetch("/api/storages", { key: "storages" });
+const { data: storages } = useStorages({ poll: true });
 
 const statusColor = (status?: string) =>
   status === "ok" ? "bg-success" : status === "error" ? "bg-error" : "bg-(--ui-text-muted)";

@@ -1,6 +1,6 @@
 import { ulid } from "ulidx";
 import { getContentType, getFileType } from "../../shared/utils/helper";
-import { FILE_INDEX_KEY, invalidateFileIndex, type FileIndex } from "../storage/file-index";
+import { FILE_INDEX_KEY, invalidateFileIndex, resetDirectoryIndexes, type FileIndex } from "../storage/file-index";
 import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
 import { pause, putJson, quotedEtag, readJson, readText, type FolderBucket, type FolderHead } from "../sync/r2-bucket";
 import { ETAG_RETRY_LIMIT } from "../sync/r2-layout";
@@ -185,6 +185,7 @@ export async function reconcileFileIndex(
     const next = { ...index, records, favorites, updatedAt: Date.now() };
     if (await putJson(bucket, FILE_INDEX_KEY, next, current?.etag ?? "*")) {
       invalidateFileIndex(bucket);
+      await resetDirectoryIndexes(bucket);
       return { ...result, durationMs: Date.now() - started };
     }
     if (attempt < ETAG_RETRY_LIMIT) await pause(attempt);

@@ -26,7 +26,7 @@ const busy = ref(false);
 
 const crossOpen = ref(false);
 const crossAction = ref<"copy" | "move">("copy");
-const { data: storages } = await useFetch("/api/storages");
+const { data: storages } = useStorages();
 const mountStorage = computed(() => storages.value?.find(storage => storage.mountPath === props.mountPath));
 const sizeLabel = computed(() =>
   folderSizeText(props.item, formatBytes, (count) => t("file.itemCount", { count }))

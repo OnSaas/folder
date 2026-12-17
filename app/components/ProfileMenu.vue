@@ -36,6 +36,8 @@ const signOut = async () => {
   signingOut.value = true;
   try {
     await $fetch("/api/auth/logout", { method: "POST" });
+    clearNuxtData("storages");
+    clearNuxtState(["storages-fetched-at", "file-list-cache", "mount-list-cache", "file-location-cache", "files"]);
     session.value = null;
     await navigateTo("/auth/signin");
     toast.add({ title: t("feedback.signedOut"), color: "success" });

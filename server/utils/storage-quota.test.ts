@@ -68,3 +68,40 @@ it("preserves unknown totals and validates remaining bytes", () => {
     used: 11, total: 10, remaining: 0,
   });
 });
+
+it("returns cold and stale quota immediately, deduplicates refreshes and retries failures after 30 seconds", async () => {
+  let now = 0;
+  let calls = 0;
+  let finish!: (quota: { usedBytes: number } | null) => void;
+  const tasks: Promise<unknown>[] = [];
+  const schedule = (task: Promise<unknown>) => tasks.push(task);
+  const refresh = createStorageQuotaRefresher({
+    now: () => now,
+    fetchQuota: () => {
+      calls++;
+      return new Promise(resolve => { finish = resolve; });
+    },
+  });
+  assert.equal(refresh(record, schedule), null);
+  assert.equal(refresh(record, schedule), null);
+  assert.equal(tasks[0], tasks[1]);
+  assert.equal(calls, 1);
+  finish({ usedBytes: 9 });
+  await tasks[0];
+  now = 299_999;
+  assert.equal(refresh(record, schedule)?.usedBytes, 9);
+  assert.equal(calls, 1);
+  now++;
+  assert.equal(refresh(record, schedule)?.usedBytes, 9);
+  finish(null);
+  await tasks[2];
+  now += 29_999;
+  assert.equal(refresh(record, schedule)?.usedBytes, 9);
+  assert.equal(calls, 2);
+  now++;
+  assert.equal(refresh(record, schedule)?.usedBytes, 9);
+  assert.equal(calls, 3);
+  finish({ usedBytes: 10 });
+  await tasks[3];
+  assert.equal(refresh(record, schedule)?.usedBytes, 10);
+});

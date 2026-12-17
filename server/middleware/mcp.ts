@@ -1,3 +1,4 @@
+import { backgroundTask } from "../utils/background";
 import { getRequestWebStream } from "h3";
 import { acceptsMcpKey, MCP_KEY_PATTERN } from "../mcp/keys";
 import { operations } from "../mcp/operations";
@@ -101,7 +102,7 @@ export default defineEventHandler(async event => {
     if (!bucket) throw createError({ status: 503, message: "Owner storage is unavailable" });
     // Migrate old single-password records only when a WebDAV tool needs them.
     const current = name.startsWith("webdav_") ? await userRepository.migrateDav(user) : user;
-    return operations[name]({ user: current ?? user, bucket, origin }, args);
+    return operations[name]({ user: current ?? user, bucket, origin, schedule: backgroundTask(event) }, args);
   }, version);
 
   if (response === null) {

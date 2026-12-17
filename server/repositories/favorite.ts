@@ -2,12 +2,13 @@ import { keys } from "../storage/keys";
 import { addToList, getList, removeFromList } from "../storage/kv";
 import { changeFileIndex, readFileIndex } from "../storage/file-index";
 import { getBlobBinding } from "../sync/runtime";
+import type { BackgroundTask } from "../utils/background";
 
 export const favoriteRepository = {
-  async list(userId: string): Promise<string[]> {
+  async list(userId: string, schedule?: BackgroundTask): Promise<string[]> {
     const bucket = getBlobBinding();
     if (!bucket) return getList(keys.favorites(userId));
-    const favorites = (await readFileIndex(bucket)).document?.favorites ?? {};
+    const favorites = (await readFileIndex(bucket, false, schedule)).document?.favorites ?? {};
     const ids = favorites[userId];
     return ids ? [...ids] : [];
   },

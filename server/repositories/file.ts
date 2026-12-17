@@ -1,3 +1,4 @@
+import type { BackgroundTask } from "../utils/background";
 import { stageFileMutation } from "../utils/file-event-outbox";
 import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
 import { changeFileIndex, indexKey, putIndexRecord, readFileIndex } from "../storage/file-index";
@@ -20,16 +21,16 @@ function selectRecords<T>(rows: FileRecord[], select: (file: Readonly<FileRecord
 }
 
 export const fileRepository = {
-  async get(id: string): Promise<FileRecord | null> {
+  async get(id: string, schedule?: BackgroundTask): Promise<FileRecord | null> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.get(id);
-    return structuredClone((await readFileIndex(bucket)).byId.get(id) ?? null);
+    return structuredClone((await readFileIndex(bucket, false, schedule)).byId.get(id) ?? null);
   },
 
-  async getByPath(bucketName: string, path: string): Promise<FileRecord | null> {
+  async getByPath(bucketName: string, path: string, schedule?: BackgroundTask): Promise<FileRecord | null> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.getByPath(bucketName, path);
-    return structuredClone((await readFileIndex(bucket)).byPath.get(indexKey(bucketName, path)) ?? null);
+    return structuredClone((await readFileIndex(bucket, false, schedule)).byPath.get(indexKey(bucketName, path)) ?? null);
   },
 
   async create(data: Omit<FileRecord, "schemaVersion">): Promise<FileRecord> {
@@ -100,44 +101,44 @@ export const fileRepository = {
     return { committed, failed };
   },
 
-  async listChildren(bucketName: string, parentId: string): Promise<FileRecord[]> {
+  async listChildren(bucketName: string, parentId: string, schedule?: BackgroundTask): Promise<FileRecord[]> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.listChildren(bucketName, parentId);
-    return records((await readFileIndex(bucket)).children.get(indexKey(bucketName, parentId)));
+    return records((await readFileIndex(bucket, false, schedule)).children.get(indexKey(bucketName, parentId)));
   },
 
-  async selectChildren<T>(bucketName: string, parentId: string, select: (file: Readonly<FileRecord>) => T | undefined, limit: number) {
+  async selectChildren<T>(bucketName: string, parentId: string, select: (file: Readonly<FileRecord>) => T | undefined, limit: number, schedule?: BackgroundTask) {
     const bucket = getBlobBinding();
     const rows = bucket
-      ? (await readFileIndex(bucket)).children.get(indexKey(bucketName, parentId)) ?? []
+      ? (await readFileIndex(bucket, false, schedule)).children.get(indexKey(bucketName, parentId)) ?? []
       : await legacyFileRepository.listChildren(bucketName, parentId);
     return selectRecords(rows, select, limit);
   },
 
-  async listByUser(userId: string): Promise<FileRecord[]> {
+  async listByUser(userId: string, schedule?: BackgroundTask): Promise<FileRecord[]> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.listByUser(userId);
-    return records((await readFileIndex(bucket)).byUser.get(userId));
+    return records((await readFileIndex(bucket, false, schedule)).byUser.get(userId));
   },
 
-  async selectByUser<T>(userId: string, select: (file: Readonly<FileRecord>) => T | undefined, limit = Infinity) {
+  async selectByUser<T>(userId: string, select: (file: Readonly<FileRecord>) => T | undefined, limit = Infinity, schedule?: BackgroundTask) {
     const bucket = getBlobBinding();
     const rows = bucket
-      ? (await readFileIndex(bucket)).byUser.get(userId) ?? []
+      ? (await readFileIndex(bucket, false, schedule)).byUser.get(userId) ?? []
       : await legacyFileRepository.listByUser(userId);
     return selectRecords(rows, select, limit);
   },
 
-  async listTrash(userId: string): Promise<FileRecord[]> {
+  async listTrash(userId: string, schedule?: BackgroundTask): Promise<FileRecord[]> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.listTrash(userId);
-    return records((await readFileIndex(bucket)).trash.get(userId));
+    return records((await readFileIndex(bucket, false, schedule)).trash.get(userId));
   },
 
-  async getMany(ids: string[]): Promise<FileRecord[]> {
+  async getMany(ids: string[], schedule?: BackgroundTask): Promise<FileRecord[]> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.getMany(ids);
-    const { byId } = await readFileIndex(bucket);
+    const { byId } = await readFileIndex(bucket, false, schedule);
     return records(ids.flatMap(id => {
       const file = byId.get(id);
       return file ? [file] : [];

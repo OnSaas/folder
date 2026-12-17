@@ -8,7 +8,7 @@ const props = defineProps<{
   folder?: IFile;
 }>();
 const router = useRouter();
-const { files, isEnd, loadMore, loading, error, onSort, onFilter, refresh, retry } = useFiles(
+const { files, isEnd, loadMore, loading, ready, error, onSort, onFilter, refresh, retry } = useFiles(
   props.endpoint, () => props.folder?.id ?? "root"
 );
 const { selected, toggleSelected, selectRange, resetSelected } = useSelected();
@@ -195,17 +195,16 @@ watch(filesTick, () => refresh());
         <span aria-hidden="true" class="w-8 max-sm:w-11 [@media(pointer:coarse)]:w-11" />
       </div>
     </div>
-    <p v-if="loading && files.length" role="status" class="text-sm text-muted">{{ t("common.loading") }}</p>
     <div v-if="error" class="flex flex-wrap items-center gap-2">
       <p role="alert" class="text-sm text-error">{{ error }}</p>
       <UButton size="sm" color="neutral" variant="outline" @click="retry">{{ t("operations.retry") }}</UButton>
     </div>
     <AppView
-      v-if="files.length || loading"
+      v-if="files.length || (loading && !ready)"
       :name="view"
       :class="isList && files.length ? '@min-[36rem]/content:rounded-t-none @min-[36rem]/content:border-t-0' : ''"
       v-slot="{ dir }"
-      :loading="loading && files.length === 0"
+      :loading="loading && !ready"
     >
       <template v-for="group in groups" :key="group.key">
         <h3
@@ -233,7 +232,7 @@ watch(filesTick, () => refresh());
         </DropTarget>
       </template>
     </AppView>
-    <EmptyState v-if="!loading && !error && files.length === 0" :icon="emptyCopy.icon" :text="emptyCopy.text" />
+    <EmptyState v-if="(!loading || ready) && !error && files.length === 0" :icon="emptyCopy.icon" :text="emptyCopy.text" />
     <UButton
       v-if="!isEnd && !error"
       :loading="loading"

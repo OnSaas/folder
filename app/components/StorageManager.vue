@@ -5,7 +5,7 @@ const { t } = useI18n();
 const toast = useAppToast();
 const config = useRuntimeConfig();
 const quota = computed(() => Number(config.public.storageLimitGb || 0) * 1_000_000_000);
-const { data: storages, error: loadError, refresh } = await useFetch("/api/storages", { key: "storages" });
+const { data: storages, error: loadError, refresh, pending } = useStorages();
 const defaults = () => ({
   name: "",
   mountPath: "",
@@ -37,7 +37,7 @@ const editingId = ref("");
 const rowBusy = ref("");
 const deleting = ref("");
 const deleteOpen = ref(false);
-const { data: bucket } = await useFetch("/api/bucket");
+const { data: bucket } = useFetch("/api/bucket", { lazy: true });
 type Row = NonNullable<typeof storages.value>[number];
 function usedBytes(item: Row) {
   const bytes = item.id === "primary" ? bucket.value?.size : item.quota?.used ?? item.usedBytes;
@@ -283,6 +283,7 @@ function status(item: Row) {
       <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("settings.addStorage") }}</UButton>
     </div>
 
+    <USkeleton v-if="pending && !storages" class="h-24 w-full rounded-md" />
     <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <ul class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2">
       <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-md border border-default px-3 py-3">

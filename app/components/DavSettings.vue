@@ -48,7 +48,7 @@ const rcloneSnippet = computed(
 const windowsHint = computed(() => t("settings.davExampleWindows", { url: davUrl.value }));
 const macHint = computed(() => t("settings.davExampleMac", { url: davUrl.value }));
 
-const { data: dav, error: davLoadError } = await useFetch<DavSettingsView>("/api/user/dav");
+const { data: dav, error: davLoadError } = useFetch<DavSettingsView>("/api/user/dav", { lazy: true });
 usernameDraft.value = dav.value?.username ?? "";
 watch(() => dav.value?.username, (name) => {
   if (typeof name === "string") usernameDraft.value = name;

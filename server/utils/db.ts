@@ -1,3 +1,5 @@
+import { backgroundTask, type BackgroundTask } from "./background";
+import { readDirectory } from "../storage/file-index";
 import { filePreview } from "../../shared/utils/file-preview";
 import { cleanPath } from "../../shared/utils/helper";
 import { ulid } from "ulidx";
@@ -78,10 +80,10 @@ function paginate<T>(list: T[], queryString: QueryString) {
   return paginateList(list, page);
 }
 
-export const getBucketSize = async (bucketName: string) => {
+export const getBucketSize = async (bucketName: string, schedule?: BackgroundTask) => {
   const bucket = await bucketRepository.getByName(bucketName);
   if (!bucket) return 0;
-  const files = await fileRepository.listByUser(bucket.userId);
+  const files = await fileRepository.listByUser(bucket.userId, schedule);
   return files
     .filter((file) => file.bucketName === bucketName && file.type !== "folder" && !file.deletedAt)
     .reduce((sum, file) => sum + (file.size || 0), 0);
@@ -99,22 +101,25 @@ export const getUserBucket = async (userId: string) => {
   }
 };
 
-async function withFavorite(userId: string, files: FileRecord[]) {
-  const favs = await favoriteRepository.list(userId);
+async function withFavorite(userId: string, files: FileRecord[], favoriteIds?: readonly string[], schedule?: BackgroundTask) {
+  const favs = favoriteIds ?? await favoriteRepository.list(userId, schedule);
   const set = new Set(favs);
   return files.map((file) =>
     toApiFile(file, { isFavorite: set.has(file.id) ? new Date() : null })
   );
 }
 
-async function folderExtras(bucketName: string, files: FileRecord[]) {
+async function folderExtras(bucketName: string, files: FileRecord[],
+  children = (id: string, schedule?: BackgroundTask): readonly FileRecord[] | Promise<FileRecord[]> => fileRepository.listChildren(bucketName, id, schedule),
+  schedule?: BackgroundTask,
+) {
   const extras = new Map<string, FolderMeasure>();
   for (const file of files) {
     if (file.type !== "folder" || file.deletedAt) continue;
     extras.set(
       file.id,
       await measureFolderTree(file.id, async (id) => {
-        const kids = await fileRepository.listChildren(bucketName, id);
+        const kids = await children(id, schedule);
         return kids.map((kid) => ({
           id: kid.id,
           type: kid.type,
@@ -137,10 +142,12 @@ function applyFolderExtras<T extends { id: string }>(
   });
 }
 
-async function presentFiles(userId: string, bucketName: string, files: FileRecord[]) {
+async function presentFiles(userId: string, bucketName: string, files: FileRecord[],
+  children?: Parameters<typeof folderExtras>[2], favoriteIds?: readonly string[], schedule?: BackgroundTask,
+) {
   const [rows, extras] = await Promise.all([
-    withFavorite(userId, files),
-    folderExtras(bucketName, files),
+    withFavorite(userId, files, favoriteIds, schedule),
+    folderExtras(bucketName, files, children, schedule),
   ]);
   return applyFolderExtras(rows, extras);
 }
@@ -160,11 +167,18 @@ export const getFiles = async (event, bucketName: string, userId: string) => {
   const queryString = getQuery(event) as QueryString;
   const params = getRouterParams(event);
   const parentId = (params.id as string) || "root";
-  let list = await fileRepository.listChildren(bucketName, parentId);
+  const blob = getBlobBinding();
+  const directory = blob ? await readDirectory(blob, bucketName, parentId, backgroundTask(event)) : null;
+  let list = directory ? directory.records : await fileRepository.listChildren(bucketName, parentId);
   list = list.filter((file) => file.userId === userId && !isHiddenUserPath(bucketName, file.path));
   list = applyFileFilters(list, queryString);
   const sorted = sortFiles(list, queryString);
   const page = paginate(sorted, queryString);
+  if (directory) {
+    const rows = await withFavorite(userId, page.data, directory.favorites[userId] ?? []);
+    const extras = new Map<string, FolderMeasure>(Object.entries(directory.measures));
+    return { data: applyFolderExtras(rows, extras), nextPage: page.nextPage };
+  }
   return {
     data: await presentFiles(userId, bucketName, page.data),
     nextPage: page.nextPage,
@@ -309,7 +323,7 @@ export const getParent = async (bucketName: string, id: string) => {
   return parent;
 };
 
-export const searchFiles = async (bucketName: string, query: string, requestedLimit = 50, userId?: string) => {
+export const searchFiles = async (bucketName: string, query: string, requestedLimit = 50, userId?: string, schedule?: BackgroundTask) => {
   const ownerId = userId ?? (await bucketRepository.getByName(bucketName))?.userId;
   const q = query.trim().toLowerCase();
   if (!ownerId || !q) return [];
@@ -318,7 +332,7 @@ export const searchFiles = async (bucketName: string, query: string, requestedLi
     if (file.bucketName !== bucketName || file.deletedAt || isHiddenUserPath(bucketName, file.path) ||
         !file.name.toLowerCase().includes(q)) return;
     return { id: file.id, name: file.name, path: toDisplayPath(bucketName, file.path), type: file.type };
-  }, limit);
+  }, limit, schedule);
 };
 
 export const setFavorite = async (userId: string, fileId: string) => {
@@ -362,34 +376,38 @@ export const getBreadcrumb = async (bucketName: string, path: string) => {
 
 export const getFavorites = async (event: any, bucketName: string, userId: string) => {
   const queryString = getQuery(event) as QueryString;
-  const ids = await favoriteRepository.list(userId);
-  const files = (await fileRepository.getMany(ids)).filter(
+  const schedule = backgroundTask(event);
+  const ids = await favoriteRepository.list(userId, schedule);
+  const files = (await fileRepository.getMany(ids, schedule)).filter(
     (file) => file.bucketName === bucketName && !file.deletedAt && !isHiddenUserPath(bucketName, file.path)
   );
   const sorted = sortFiles(files, queryString);
   const page = paginate(sorted, queryString);
   return {
-    data: await presentFiles(userId, bucketName, page.data),
+    data: await presentFiles(userId, bucketName, page.data, undefined, undefined, schedule),
     nextPage: page.nextPage,
   };
 };
 
 export const getRecent = async (event: any, userId: string) => {
   const queryString = getQuery(event) as QueryString;
-  const files = (await fileRepository.listByUser(userId)).filter(
+  const schedule = backgroundTask(event);
+  const files = (await fileRepository.listByUser(userId, schedule)).filter(
     (file) => !file.deletedAt && !isHiddenUserPath(file.bucketName, file.path)
   );
   const sorted = sortFiles(files, { ...queryString, sortBy: "updatedAt", order: "desc" });
   const page = paginate(sorted, queryString);
   const bucketName = page.data[0]?.bucketName || "";
   return {
-    data: bucketName ? await presentFiles(userId, bucketName, page.data) : await withFavorite(userId, page.data),
+    data: bucketName
+      ? await presentFiles(userId, bucketName, page.data, undefined, undefined, schedule)
+      : await withFavorite(userId, page.data, undefined, schedule),
     nextPage: page.nextPage,
   };
 };
 
-export const getNestedFolders = async (bucketName: string, userId: string) => {
-  const folders = (await fileRepository.listByUser(userId)).filter(
+export const getNestedFolders = async (bucketName: string, userId: string, schedule?: BackgroundTask) => {
+  const folders = (await fileRepository.listByUser(userId, schedule)).filter(
     (file) =>
       file.bucketName === bucketName && file.type === "folder" && !file.deletedAt &&
       !isHiddenUserPath(bucketName, file.path)
@@ -569,7 +587,7 @@ export const restoreFiles = async (bucketName: string, ids: string[]) => {
 
 export const getTrashed = async (event: any, userId: string) => {
   const queryString = getQuery(event) as QueryString;
-  const files = (await fileRepository.listTrash(userId)).filter(file => !isHiddenUserPath(file.bucketName, file.path));
+  const files = (await fileRepository.listTrash(userId, backgroundTask(event))).filter(file => !isHiddenUserPath(file.bucketName, file.path));
   const sorted = [...files].sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
   const page = paginate(sorted, queryString);
   const extras = new Map<string, FolderMeasure>();

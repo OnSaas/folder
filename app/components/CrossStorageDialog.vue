@@ -8,7 +8,7 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
 const toast = useAppToast();
-const { data: storages, error: storageError, pending } = useFetch("/api/storages");
+const { data: storages, error: storageError, pending } = useStorages();
 const targets = computed(() => selectableStorageTargets(storages.value || [], props.source)
   .map(item => ({
     label: item.type && item.type !== "r2" ? `${displayName(item.name)} · ${item.type}` : displayName(item.name),

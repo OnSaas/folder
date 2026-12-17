@@ -1,3 +1,4 @@
+import { rememberNavigationResult } from "../utils/navigation-cache";
 import { DEFAULT_SORT_BY, DEFAULT_SORT_ORDER } from "../utils/file-sort";
 
 export const useFiles = (endpoint = "root", parentId = () => "root") => {
@@ -7,15 +8,33 @@ export const useFiles = (endpoint = "root", parentId = () => "root") => {
   const order = ref(DEFAULT_SORT_ORDER);
   const filters = ref<any>(null);
   const files = useState<IFile[]>("files", () => []);
-  const loading = ref(false);
+  const cache = useState<Record<string, FilesFetchResponse>>("file-list-cache", () => ({}));
+  const loading = ref(true);
+  const ready = ref(false);
   const error = ref("");
   const isEnd = ref<boolean>(true);
 
   const page = ref(1);
   let request = 0;
   let retryReset = true;
+  const endpointUrl = () =>
+    endpoint === "favorites" ? "/api/files/favorites"
+      : endpoint === "recent" ? "/api/files/recent"
+      : endpoint === "trash" ? "/api/files/trash"
+      : `/api/files/list/${parentId()}`;
+  const initialKey = JSON.stringify([endpointUrl(), { sortBy: sortBy.value, order: order.value }]);
+  const initial = cache.value[initialKey];
+  if (initial) {
+    files.value = initial.data;
+    isEnd.value = !initial.nextPage;
+    ready.value = true;
+  } else {
+    files.value = [];
+    isEnd.value = true;
+    ready.value = false;
+  }
   onScopeDispose(() => { request++; });
-  const fetchFiles = async (reset: boolean) => {
+  const fetchFiles = async (reset: boolean, keepVisible = false) => {
     if (!reset && loading.value) return;
     const currentRequest = ++request;
     loading.value = true;
@@ -31,23 +50,20 @@ export const useFiles = (endpoint = "root", parentId = () => "root") => {
         }
       });
     }
-    const endpoints = {
-      root: `/api/files/list/${parentId()}`,
-      favorites: `/api/files/favorites`,
-      recent: `/api/files/recent`,
-      trash: `/api/files/trash`,
-    };
+    const url = endpointUrl();
+    const query = { sortBy: sortBy.value, order: order.value, ...filterQuery };
+    const cacheKey = JSON.stringify([url, query]);
+    if (reset && !keepVisible) {
+      const cached = cache.value[cacheKey];
+      ready.value = Boolean(cached);
+      files.value = cached?.data ?? [];
+      isEnd.value = !cached?.nextPage;
+      page.value = 1;
+    }
     try {
       const data = await $fetch<FilesFetchResponse>(
-        endpoints[endpoint as keyof typeof endpoints] as string,
-        {
-          query: {
-            page: requestedPage,
-            sortBy: sortBy.value,
-            order: order.value,
-            ...filterQuery,
-          },
-        }
+        url,
+        { query: { page: requestedPage, ...query } },
       );
       if (currentRequest !== request) return;
       if (!data?.data) throw new Error();
@@ -55,6 +71,8 @@ export const useFiles = (endpoint = "root", parentId = () => "root") => {
       const merged = reset ? data.data : [...files.value, ...data.data];
       files.value = dedupeFiles(merged, { keepSamePath: endpoint === "trash" });
       isEnd.value = !data.nextPage;
+      ready.value = true;
+      if (reset) rememberNavigationResult(cache.value, cacheKey, { ...data, data: files.value });
     } catch (err) {
       if (currentRequest !== request) return;
       retryReset = reset;
@@ -67,11 +85,15 @@ export const useFiles = (endpoint = "root", parentId = () => "root") => {
   const loadMore = () => {
     if (!isEnd.value) return fetchFiles(false);
   };
-  const refresh = () => fetchFiles(true);
+  const refresh = () => {
+    // A user mutation can also affect other folders and the special lists.
+    cache.value = {};
+    return fetchFiles(true, true);
+  };
   watch(
     [sortBy, order, filters],
     () => {
-      refresh();
+      fetchFiles(true);
     },
     { deep: true }
   );
@@ -90,6 +112,7 @@ export const useFiles = (endpoint = "root", parentId = () => "root") => {
     isEnd,
     loadMore,
     loading,
+    ready,
     error,
     fetchFiles,
     onSort,
