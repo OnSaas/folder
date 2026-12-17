@@ -10,6 +10,7 @@ import { copyBlob, moveBlob } from "./blob";
 import { toDisplayPath } from "./namespace";
 import { planRestore } from "./restore-plan";
 import { paginateList } from "./pagination";
+import { sortFiles } from "./file-sort";
 import {
   measureFolderTree,
   measureTrashFolder,
@@ -66,20 +67,6 @@ function toDisplayPreview(bucketName: string, preview?: string | null) {
     // single path
   }
   return toDisplayPath(bucketName, preview);
-}
-
-function sortFiles(list: FileRecord[], queryString: QueryString) {
-  const sortBy = (queryString.sortBy as string) || "createdAt";
-  const order = (queryString.order as string) || "desc";
-  const dir = order === "asc" ? 1 : -1;
-  return [...list].sort((a, b) => {
-    if (sortBy === "name") return a.name.localeCompare(b.name) * dir;
-    const av = (a as unknown as Record<string, unknown>)[sortBy];
-    const bv = (b as unknown as Record<string, unknown>)[sortBy];
-    const an = typeof av === "number" ? av : 0;
-    const bn = typeof bv === "number" ? bv : 0;
-    return (an - bn) * dir;
-  });
 }
 
 function paginate<T>(list: T[], queryString: QueryString) {

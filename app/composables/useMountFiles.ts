@@ -1,3 +1,5 @@
+import { sortMountItems } from "../utils/file-sort";
+
 export type MountItem = {
   id: string;
   name: string;
@@ -39,8 +41,8 @@ export const useMountFiles = () => {
         query: { path: restPath.value, cursor: cursor.value },
       });
       if (currentRequest !== request) return;
-      if (reset) items.value = res.items || [];
-      else items.value.push(...(res.items || []));
+      if (reset) items.value = sortMountItems(res.items || []);
+      else items.value = sortMountItems([...items.value, ...(res.items || [])]);
       cursor.value = res.cursor;
     } catch (e) {
       if (currentRequest === request) error.value = actionErrorMessage(e, t("mount.listFailed"));

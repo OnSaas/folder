@@ -1,3 +1,6 @@
+export const FILE_LIST_GRID =
+  "grid w-full min-w-0 items-center grid-cols-[minmax(0,1fr)_auto] gap-2 px-2 sm:grid-cols-[minmax(0,42fr)_minmax(0,18fr)_minmax(0,25fr)_2rem_2rem] sm:gap-3 sm:px-3";
+
 const kindKeys = new Set([
   "folder",
   "image",

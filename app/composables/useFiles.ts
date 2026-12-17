@@ -1,8 +1,10 @@
+import { DEFAULT_SORT_BY, DEFAULT_SORT_ORDER } from "../utils/file-sort";
+
 export const useFiles = (endpoint = "root", parentId = () => "root") => {
   const { t } = useI18n();
   const toast = useAppToast();
-  const sortBy = ref("name");
-  const order = ref("asc");
+  const sortBy = ref(DEFAULT_SORT_BY);
+  const order = ref(DEFAULT_SORT_ORDER);
   const filters = ref<any>(null);
   const files = useState<IFile[]>("files", () => []);
   const loading = ref(false);

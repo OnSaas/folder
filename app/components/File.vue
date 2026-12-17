@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RetentionRule } from "~~/shared/utils/retention";
+import { FILE_LIST_GRID } from "~/utils/file-list";
 
 const { file, dir, selected, retentionRule } = defineProps<{
   file: IFile;
@@ -62,7 +63,7 @@ const onDragStart = (event: DragEvent) => {
         'group w-full min-w-0 cursor-pointer overflow-hidden',
         file.deletedAt ? 'opacity-80' : '',
         dir === 'row'
-          ? 'flex w-full min-h-11 items-center gap-2 px-2 sm:gap-3 sm:px-3'
+          ? [FILE_LIST_GRID, 'min-h-11']
           : 'flex h-full flex-col rounded-lg border bg-elevated',
         dir === 'col' && (selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented'),
         dir === 'row' && (selected ? 'bg-primary/10' : 'hover:bg-muted'),
@@ -71,7 +72,7 @@ const onDragStart = (event: DragEvent) => {
       @dragstart="onDragStart"
       @dragend="clearDrag"
     >
-      <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 flex-1 items-center gap-2'">
+      <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 flex-1 items-center gap-2 sm:gap-3'">
         <div
           data-file-upper
           :class="[
@@ -143,9 +144,9 @@ const onDragStart = (event: DragEvent) => {
         </div>
       </div>
       <template v-if="dir === 'row'">
-        <span class="hidden w-24 shrink-0 truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel }}</span>
-        <span class="hidden w-36 shrink-0 truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
-        <span class="hidden w-8 shrink-0 items-center justify-center sm:flex" :title="typeLabel">
+        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel }}</span>
+        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
+        <span class="hidden min-w-0 items-center justify-center sm:flex" :title="typeLabel">
           <Icon :name="kindIcon" class="size-4" />
         </span>
         <FileMoreMenu :items="items" :busy="busy" :disabled="blocked" />

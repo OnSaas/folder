@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dedupeFiles, fileKindKey, folderSizeText, omitFileIds } from "./file-list";
+import { readFileSync } from "node:fs";
+import { FILE_LIST_GRID, dedupeFiles, fileKindKey, folderSizeText, omitFileIds } from "./file-list";
 
 describe("folderSizeText", () => {
   const format = (bytes: number) => `${bytes} B`;
@@ -43,6 +44,30 @@ describe("omitFileIds", () => {
     assert.deepEqual(omitFileIds(files, ["b", "missing"]).map((file) => file.id), ["a", "c"]);
     assert.equal(omitFileIds(files, []), files);
     assert.equal(omitFileIds(files, ["nope"]), files);
+  });
+});
+
+describe("FILE_LIST_GRID", () => {
+  it("keeps mobile rows as name plus menu and shares proportional desktop tracks", () => {
+    assert.match(FILE_LIST_GRID, /grid-cols-\[minmax\(0,1fr\)_auto\]/);
+    assert.match(
+      FILE_LIST_GRID,
+      /sm:grid-cols-\[minmax\(0,42fr\)_minmax\(0,18fr\)_minmax\(0,25fr\)_2rem_2rem\]/
+    );
+  });
+
+  it("is reused by list headers and rows across system and mounted lists", () => {
+    for (const path of [
+      "../components/App/Files.vue",
+      "../components/File.vue",
+      "../components/MountFile.vue",
+      "../components/FileSkeleton.vue",
+      "../pages/mount/[...slug].vue",
+    ]) {
+      const source = readFileSync(new URL(path, import.meta.url), "utf8");
+      assert.match(source, /import \{ FILE_LIST_GRID \} from "~\/utils\/file-list"/);
+      assert.match(source, /FILE_LIST_GRID/);
+    }
   });
 });
 
