@@ -744,7 +744,26 @@
     "actions": "Actions for {name}",
     "testSent": "Test delivered",
     "testFailed": "Test failed",
-    "invalid": "Check the name, public HTTPS URL and selected events",
+    "payloadFormat": "Payload format",
+    "format": {
+      "event": "Event JSON",
+      "title-body": "Title and body (OnPush)"
+    },
+    "titleTemplate": "Title template",
+    "bodyTemplate": "Body template",
+    "templateHelp": "Placeholders for {field}",
+    "templateHint": "Up to {max} characters · Blank uses the default · Unknown placeholders stay as written",
+    "placeholder": {
+      "taskName": "Task name",
+      "event": "Event",
+      "status": "Status",
+      "time": "UTC time",
+      "copied": "Copied count",
+      "failed": "Failed count",
+      "skipped": "Skipped count",
+      "bytes": "Formatted size"
+    },
+    "invalid": "Check the name, public HTTPS URL, selected events and payload settings",
     "event": {
       "sync-completed": "Sync completed",
       "sync-failed": "Sync failed",

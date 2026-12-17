@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { DEFAULT_WEBHOOK_EVENTS } from "../../shared/webhooks";
+import { DEFAULT_WEBHOOK_EVENTS, DEFAULT_WEBHOOK_TEMPLATES, MAX_WEBHOOK_TEMPLATE_LENGTH } from "../../shared/webhooks";
+import { keys } from "../storage/keys";
 import { MemoryKv } from "../storage/memory";
 import { setKvOverride } from "../storage/kv";
 import type { SyncRun } from "../storage/types";
@@ -10,7 +11,7 @@ import {
   buildBody, deliver, FAILURE_THRESHOLD, notificationForRun, signBody, testNotification, validateWebhookUrl,
 } from "./delivery";
 import { dispatchNotification } from "./notify";
-import { editWebhooks, readWebhooks, recordDelivery, saveWebhook, webhookView } from "./store";
+import { editWebhooks, readWebhooks, recordDelivery, saveWebhook, webhookDetails, webhookView } from "./store";
 
 const lookup = async () => ["8.8.8.8"];
 
@@ -41,6 +42,8 @@ test("maps terminal states and builds the complete signed payload", async () => 
   const run = completedRun();
   const notice = notificationForRun(run, "Nightly backup")!;
   const body = buildBody(notice, "site-1");
+  assert.equal(body, '{"id":"sync:run-1","event":"sync.completed","time":"1970-01-01T00:00:00.010Z","task":{"id":"job-1","name":"Nightly backup","runId":"run-1"},"status":"success","stats":{"copied":2,"failed":0,"skipped":1,"bytes":2048,"scanned":3,"deleted":0},"siteId":"site-1"}');
+  assert.equal(buildBody(notice, "site-1", { payloadFormat: "event", titleTemplate: "Ignored" }), body);
   assert.deepEqual(JSON.parse(body), {
     id: "sync:run-1", event: "sync.completed", time: "1970-01-01T00:00:00.010Z",
     task: { id: "job-1", name: "Nightly backup", runId: "run-1" }, status: "success",
@@ -55,6 +58,59 @@ test("maps terminal states and builds the complete signed payload", async () => 
   assert.equal(notificationForRun({ ...run, status: "paused" }, "Job"), null);
   assert.equal(notificationForRun({ ...run, status: "paused" }, "Job", true)?.event, "sync.failed");
   assert.equal(notificationForRun({ ...run, trigger: "immediate" }, "Copy")?.event, "transfer.completed");
+});
+
+test("renders title and body with all supported fields and preserves unknown placeholders", () => {
+  const notice = notificationForRun(completedRun(), '备份 "{{event}}"')!;
+  const body = buildBody(notice, "site-1", {
+    payloadFormat: "title-body",
+    titleTemplate: "{{taskName}} · {{ status }}",
+    bodyTemplate: "{{event}}\n{{time}}: {{copied}}/{{failed}}/{{skipped}} · {{bytes}} · {{missing}} {{constructor}}",
+  });
+  assert.deepEqual(JSON.parse(body), {
+    title: '备份 "{{event}}" · success',
+    body: "sync.completed\n1970-01-01T00:00:00.010Z: 2/0/1 · 2.05 KB · {{missing}} {{constructor}}",
+  });
+});
+
+test("test delivery uses sample data, falls back for blank templates and signs the actual body", async () => {
+  const notice = testNotification("title-body");
+  const target = {
+    url: "https://example.com", secret: "密钥", payloadFormat: "title-body" as const,
+    titleTemplate: "", bodyTemplate: " \n ",
+  };
+  const expectedBody = JSON.stringify({
+    title: "Folder webhook test · test",
+    body: "Copied: 3 · Failed: 1 · Skipped: 2\nSize: 2.5 MB · Time: " + notice.time,
+  });
+  const result = await deliver(target, notice, "site-1", {
+    lookup, test: true,
+    fetcher: async (_, init) => {
+      assert.equal(init?.body, expectedBody);
+      const signature = createHmac("sha256", target.secret).update(expectedBody).digest("hex");
+      assert.equal(new Headers(init?.headers).get("X-Folder-Signature"), "sha256=" + signature);
+      return new Response(null, { status: 204 });
+    },
+  });
+  assert.equal(result.httpStatus, 204);
+});
+
+test("rejects invalid payload formats and template lengths", async context => {
+  const globals = globalThis as typeof globalThis & {
+    createError?: (options: { status: number; message: string }) => Error;
+  };
+  const oldCreateError = globals.createError;
+  globals.createError = options => Object.assign(new Error(options.message), options);
+  context.after(() => { globals.createError = oldCreateError; });
+  const base = { name: "Backup", url: "https://8.8.8.8", enabled: true, events: DEFAULT_WEBHOOK_EVENTS };
+  for (const invalid of [
+    { payloadFormat: "other" },
+    { titleTemplate: "x".repeat(MAX_WEBHOOK_TEMPLATE_LENGTH + 1) },
+    { bodyTemplate: " ".repeat(MAX_WEBHOOK_TEMPLATE_LENGTH + 1) },
+    { bodyTemplate: null },
+  ]) {
+    await assert.rejects(saveWebhook([], undefined, { ...base, ...invalid }), { status: 400 });
+  }
 });
 
 test("retries at most three times with increasing backoff and stable identity", async () => {
@@ -142,27 +198,51 @@ test("queue redelivery and concurrent handlers deduplicate, filter events and av
   });
   let requests = 0;
   let code = 204;
-  context.mock.method(globalThis, "fetch", async () => {
+  const bodies: string[] = [];
+  context.mock.method(globalThis, "fetch", async (_url, init) => {
     requests++;
+    bodies.push(String(init?.body));
     return new Response(null, { status: code });
   });
 
-  const settings = await editWebhooks(hooks => saveWebhook(hooks, undefined, {
+  const input = {
     name: "Backup", url: "https://8.8.8.8/webhook?token=private", enabled: true,
     events: DEFAULT_WEBHOOK_EVENTS, secret: "signing-key",
-  }));
-  const hook = settings.webhooks[0];
+  };
+  const settings = await editWebhooks(hooks => saveWebhook(hooks, undefined, input));
+  const { payloadFormat, titleTemplate, bodyTemplate, ...hook } = settings.webhooks[0];
+  assert.equal(payloadFormat, "event");
+  assert.equal(titleTemplate, undefined);
+  assert.equal(bodyTemplate, undefined);
+  await kv.set(keys.webhooks(), { ...settings, webhooks: [hook] });
+  const details = await webhookDetails((await readWebhooks()).webhooks[0]);
+  assert.equal(details.payloadFormat, "event");
+  assert.equal(details.titleTemplate, DEFAULT_WEBHOOK_TEMPLATES.titleTemplate);
+  assert.equal(details.bodyTemplate, DEFAULT_WEBHOOK_TEMPLATES.bodyTemplate);
   const recipients = [hook];
   assert.ok(settings.siteId);
   assert.doesNotMatch(JSON.stringify(await readWebhooks()), /private|signing-key|8\.8\.8\.8/);
-  assert.equal(writes, 1);
+  assert.equal(writes, 2);
   const notice = notificationForRun(completedRun(), "Backup")!;
   await dispatchNotification({ ...notice, event: "sync.cancelled" }, recipients);
   await dispatchNotification(notice, [{ ...hook, revision: "superseded" }]);
   assert.equal(requests, 0);
   await Promise.all([dispatchNotification(notice, recipients), dispatchNotification(notice, recipients)]);
   assert.equal(requests, 1);
+  assert.equal(bodies[0], JSON.stringify({ ...notice, siteId: settings.siteId }));
   assert.equal((await webhookView(hook)).lastDelivery?.ok, true);
+
+  const updated = await editWebhooks(hooks => saveWebhook(hooks, hook.id, {
+    ...input, payloadFormat: "title-body", titleTemplate: " ", bodyTemplate: "{{copied}} / {{unknown}}",
+  }));
+  const edited = updated.webhooks[0];
+  assert.equal(edited.titleTemplate, undefined);
+  assert.equal((await webhookDetails(edited)).titleTemplate, DEFAULT_WEBHOOK_TEMPLATES.titleTemplate);
+  assert.equal(edited.bodyTemplate, "{{copied}} / {{unknown}}");
+  assert.equal(edited.revision, hook.revision);
+  await dispatchNotification({ ...notice, id: "title-body-run" }, recipients);
+  assert.equal(requests, 2);
+  assert.deepEqual(JSON.parse(bodies[1]), { title: "Backup · success", body: "2 / {{unknown}}" });
 
   code = 400;
   for (let attempt = 1; attempt <= FAILURE_THRESHOLD; attempt++) {
@@ -172,6 +252,6 @@ test("queue redelivery and concurrent handlers deduplicate, filter events and av
   await dispatchNotification({ ...notice, id: "disabled" }, recipients);
   await recordDelivery(hook, { ok: true, httpStatus: 200, time: new Date().toISOString() }, true);
   assert.equal((await webhookView(hook)).autoDisabled, true);
-  assert.equal(requests, FAILURE_THRESHOLD + 1);
-  assert.equal(writes, 1);
+  assert.equal(requests, FAILURE_THRESHOLD + 2);
+  assert.equal(writes, 3);
 });

@@ -9,7 +9,8 @@ export default defineEventHandler(async event => {
   if (method === "POST") {
     const { siteId, webhooks } = await readWebhooks();
     const hook = requireWebhook(webhooks, id);
-    const status = await deliver(await decryptTarget(hook), testNotification(), siteId, { test: true });
+    const target = await decryptTarget(hook);
+    const status = await deliver(target, testNotification(target.payloadFormat), siteId, { test: true });
     await recordDelivery(hook, status, true);
     return status;
   }

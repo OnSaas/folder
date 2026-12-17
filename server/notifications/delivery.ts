@@ -1,4 +1,4 @@
-import type { DeliveryStatus, WebhookEvent } from "../../shared/webhooks";
+import { DEFAULT_WEBHOOK_TEMPLATES, type DeliveryStatus, type WebhookEvent, type WebhookPayloadFormat, type WebhookPayloadSettings, type WEBHOOK_TEMPLATE_FIELDS } from "../../shared/webhooks";
 import type { SyncRun } from "../storage/types";
 import { assertSafeUrl, type SafeUrlOptions, UnsafeUrlError } from "../utils/ssrf";
 
@@ -32,17 +32,37 @@ export function notificationForRun(run: SyncRun, name: string, authFailure = fal
   };
 }
 
-export function testNotification(): Notification {
+export function testNotification(format: WebhookPayloadFormat = "event"): Notification {
   const id = crypto.randomUUID();
   return {
     id: `test:${id}`, event: "webhook.test", time: new Date().toISOString(),
     task: { id, name: "Folder webhook test", runId: id }, status: "test",
-    stats: { copied: 0, failed: 0, skipped: 0, bytes: 0, scanned: 0, deleted: 0 },
+    stats: format === "title-body"
+      ? { copied: 3, failed: 1, skipped: 2, bytes: 2_500_000, scanned: 6, deleted: 0 }
+      : { copied: 0, failed: 0, skipped: 0, bytes: 0, scanned: 0, deleted: 0 },
   };
 }
 
-export function buildBody(notification: Notification, siteId: string) {
-  return JSON.stringify({ ...notification, siteId });
+function formatSize(bytes: number) {
+  if (bytes < 1_000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${Number((bytes / 1_000).toFixed(2))} KB`;
+  return `${Number((bytes / 1_000_000).toFixed(2))} MB`;
+}
+
+export function buildBody(notification: Notification, siteId: string, settings?: Partial<WebhookPayloadSettings>) {
+  if (settings?.payloadFormat !== "title-body") return JSON.stringify({ ...notification, siteId });
+
+  const { task, event, status, time, stats: { copied, failed, skipped, bytes } } = notification;
+  const values: Record<typeof WEBHOOK_TEMPLATE_FIELDS[number], string | number> = {
+    taskName: task.name, event, status, time, copied, failed, skipped, bytes: formatSize(bytes),
+  };
+  const render = (template: string) => template.replace(/\{\{\s*(\w+)\s*\}\}/g, (token, key: keyof typeof values) =>
+    Object.hasOwn(values, key) ? String(values[key]) : token,
+  );
+  return JSON.stringify({
+    title: render(settings.titleTemplate?.trim() ? settings.titleTemplate : DEFAULT_WEBHOOK_TEMPLATES.titleTemplate),
+    body: render(settings.bodyTemplate?.trim() ? settings.bodyTemplate : DEFAULT_WEBHOOK_TEMPLATES.bodyTemplate),
+  });
 }
 
 export async function validateWebhookUrl(raw: string, lookup?: SafeUrlOptions["lookup"]) {
@@ -67,10 +87,10 @@ type DeliveryOptions = {
 };
 
 export async function deliver(
-  target: { url: string; secret: string }, notification: Notification, siteId: string,
+  target: { url: string; secret: string } & Partial<WebhookPayloadSettings>, notification: Notification, siteId: string,
   { test = false, fetcher = fetch, lookup, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }: DeliveryOptions = {},
 ): Promise<DeliveryStatus> {
-  const body = buildBody(notification, siteId);
+  const body = buildBody(notification, siteId, target);
   const headers = new Headers({ "Content-Type": "application/json", "X-Folder-Delivery": notification.id });
   if (target.secret) headers.set("X-Folder-Signature", await signBody(body, target.secret));
 
