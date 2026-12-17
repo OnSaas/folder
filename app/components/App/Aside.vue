@@ -69,7 +69,7 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
       </div>
     </div>
 
-    <div class="mt-4 shrink-0">
+    <div class="mt-3 shrink-0 border-t border-default pt-3">
       <Usage />
     </div>
   </div>

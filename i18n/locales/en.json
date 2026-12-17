@@ -327,8 +327,9 @@
     "syncTimezone": "Timezone (e.g. Asia/Shanghai)"
   },
   "usage": {
-    "storage": "Storage Usage",
-    "usedOf": "{used} / {limit}"
+    "storage": "System storage",
+    "usedOf": "{used} of {limit} used",
+    "summary": "System storage: {used} of {limit} used · {percent}"
   },
   "errors": {
     "fileNotFound": "File not found",

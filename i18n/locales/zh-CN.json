@@ -327,8 +327,9 @@
     "syncTimezone": "时区（例如 Asia/Shanghai）"
   },
   "usage": {
-    "storage": "存储用量",
-    "usedOf": "{used} / {limit}"
+    "storage": "System 存储",
+    "usedOf": "已用 {used} / {limit}",
+    "summary": "System 存储：已用 {used} / {limit} · {percent}"
   },
   "errors": {
     "fileNotFound": "文件不存在",
