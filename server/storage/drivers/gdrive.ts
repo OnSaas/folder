@@ -272,7 +272,7 @@ export class GDriveDriver implements StorageDriver {
 
   async list(prefix: string) {
     const { file } = await this.resolve(prefix);
-    const folderId = prefix ? file?.id : this.rootId();
+    const folderId = file?.id;
     if (!folderId) return { items: [] as ObjectMeta[] };
     const { items } = await this.listFolderPage(prefix, folderId);
     return { items };

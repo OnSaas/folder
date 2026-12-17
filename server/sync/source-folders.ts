@@ -1,3 +1,4 @@
+import { pathPage } from "../storage/drivers/path-page";
 import { isFolderDescendant } from "../../shared/utils/sync-scope";
 import { fileRepository } from "../repositories/file";
 import { getStoredDriver } from "../storage/drivers";
@@ -5,6 +6,7 @@ import type { ObjectMeta } from "../storage/drivers/types";
 import type { SyncJob } from "../storage/types";
 import { toDisplayPath, toObjectPath } from "../utils/namespace";
 import { findOwnerBucket } from "../utils/owner";
+import { isStateEntry } from "../utils/state-folder";
 import { normalizeSyncFolder, scopeError } from "../utils/sync-scope";
 
 const SCOPED_SCAN_PAGE = 12;
@@ -35,17 +37,14 @@ async function listDirectory(storageId: string, path: string, cursor: string | u
     if (!directory) return { items: [] };
     const { bucket, parentId } = directory;
     const children = await fileRepository.listChildren(bucket.name, parentId);
-    const offset = Number(cursor ?? 0);
-    if (!Number.isSafeInteger(offset) || offset < 0) throw scopeError("Invalid folder page");
-    const files = children.slice(offset, offset + limit);
-    const items: ObjectMeta[] = files
+    const items: ObjectMeta[] = children
       .filter(file => !file.deletedAt && file.parentId === parentId && file.bucketName === bucket.name)
       .map(file => ({
         path: toDisplayPath(bucket.name, file.path), isDir: file.type === "folder",
         size: file.size, contentType: file.contentType, updatedAt: file.updatedAt,
       }));
-    const next = offset + limit;
-    return { items, cursor: next < children.length ? String(next) : undefined };
+    const page = pathPage(items, limit, cursor?.startsWith("path:") ? cursor.slice(5) : undefined);
+    return { items: page.items, cursor: page.after === undefined ? undefined : `path:${page.after}` };
   }
   const driver = await getStoredDriver(storageId, { requireEnabled: true });
   if (!driver.list) throw scopeError("This storage cannot list folders");
@@ -99,15 +98,18 @@ export async function checkSyncSourceFolder(storageId: string, path: string) {
   }
 }
 
-type DirectoryCursor = { path: string; cursor?: string; offset?: number };
+type DirectoryCursor = { path: string; cursor?: string; after?: string };
 
 export async function listScopedSourcePage(job: SyncJob, cursor?: string) {
+  return scanDirectoryTree(job.sourceStorageId || "primary", job.sourceFolders ?? [], cursor);
+}
+
+export async function scanDirectoryTree(storageId: string, roots: string[], cursor?: string, legacy = false) {
   const pending: DirectoryCursor[] = cursor
     ? JSON.parse(cursor)
-    : (job.sourceFolders ?? []).map(path => ({ path })).reverse();
+    : roots.map(path => ({ path })).reverse();
   const current = pending.pop();
   if (!current) return { items: [] };
-  const storageId = job.sourceStorageId || "primary";
   let page;
   try {
     page = await listDirectory(storageId, current.path, current.cursor, SCOPED_SCAN_PAGE);
@@ -116,11 +118,8 @@ export async function listScopedSourcePage(job: SyncJob, cursor?: string) {
     throw new Error(`Could not read source folder /${current.path}: ${cause}`, { cause: error });
   }
 
-  // Some drivers return the whole directory even when given a page size.
-  const offset = current.offset ?? 0;
-  const slice = page.items.slice(offset, offset + SCOPED_SCAN_PAGE);
-  const next = offset + slice.length;
-  if (next < page.items.length) pending.push({ ...current, offset: next });
+  const { items: slice, after } = pathPage(page.items, SCOPED_SCAN_PAGE, current.after);
+  if (after !== undefined) pending.push({ ...current, after });
   else if (page.cursor) {
     if (page.cursor === current.cursor) throw scopeError(`Could not continue listing source folder /${current.path}`, 502);
     pending.push({ path: current.path, cursor: page.cursor });
@@ -129,12 +128,12 @@ export async function listScopedSourcePage(job: SyncJob, cursor?: string) {
   const items: ObjectMeta[] = [];
   for (const raw of slice) {
     const item = cleanEntry(raw, current.path);
-    if (!item) continue;
+    if (!item || (legacy && isStateEntry(item.path, roots[0]))) continue;
     if (normalizeSyncFolder(item.path) !== item.path) {
       throw scopeError(`Invalid object path in source folder /${current.path}`, 502);
     }
     if (!item.isDir) items.push(item);
-    else if (!item.path.slice(current.path.length + 1).includes("/")) pending.push({ path: item.path });
+    else if (!item.path.slice(current.path ? current.path.length + 1 : 0).includes("/")) pending.push({ path: item.path });
     else throw scopeError(`Unexpected folder in source listing: /${item.path}`, 502);
   }
   return { items, nextCursor: pending.length ? JSON.stringify(pending) : undefined };

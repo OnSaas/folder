@@ -1,7 +1,8 @@
+import { pathPage } from "../storage/drivers/path-page";
 import { notifyRun } from "../notifications/notify";
 import { isFolderDescendant } from "../../shared/utils/sync-scope";
 import { normalizeSyncFolders } from "../utils/sync-scope";
-import { checkSyncSourceFolder, listScopedSourcePage } from "./source-folders";
+import { checkSyncSourceFolder, listScopedSourcePage, scanDirectoryTree } from "./source-folders";
 import { recoverDeadLetterReplays } from "./dead-letters";
 import { recoverFileEventOutbox } from "../utils/file-event-outbox";
 import { archiveOldRecords } from "./r2-archive";
@@ -25,11 +26,11 @@ import { configuredBucketName, ensureOwnerAndBucket, findOwnerBucket } from "../
 import { sanitizeObjectPath } from "../utils/object-path";
 import { isReservedSyncPrefix, isStateEntry, isStateRelPath, isTrashPath } from "../utils/state-folder";
 import { toObjectPath } from "../utils/namespace";
-import { isExcluded, isIncluded, nextRunAt, shouldCopy } from "../utils/sync-match";
+import { INVALID_CRON_SCHEDULE, isExcluded, isIncluded, nextRunAt, shouldCopy } from "../utils/sync-match";
 import { nudgeAutoclean } from "../autoclean/nudge";
 import { fileEventDelivery, listPendingFileEvents, markFileEventFailed, markFileEventProcessed } from "../utils/file-events";
-import { getJson, setJson, delKey } from "../storage/kv";
-import { keys } from "../storage/keys";
+import { ensureSchedulerTick, SYNC_TICK_MAX_SECONDS } from "./scheduler";
+export { getSchedulerState, SYNC_TICK_MIN_SECONDS } from "./scheduler";
 import { stopAtCheckpoint } from "./checkpoint";
 import type { SyncStatsDelta, SyncStore } from "./store";
 import { getSyncQueue, sendSyncMessage } from "./queue";
@@ -43,9 +44,10 @@ export const SYNC_SCAN_PAGE = 12;
 // verification fetches per item. Leave room for both logins and download redirects.
 export const SYNC_BATCH_SIZE = 2;
 const EXTERNAL_PREVIEW_HEAD_LIMIT = 5;
-const SCAN_OFFSET_PREFIX = "sync-offset:";
-export const SYNC_TICK_MIN_SECONDS = 300;
-export const SYNC_TICK_MAX_SECONDS = 6 * 60 * 60;
+const SCAN_PATH_PREFIX = "sync-path:";
+const SCAN_LEGACY_PATH_PREFIX = "sync-legacy-path:";
+const SCAN_TREE_PREFIX = "sync-tree:";
+const SCAN_S3_PREFIX = "sync-s3:";
 export const SYNC_EVENT_DEBOUNCE_MS = 10_000;
 const INLINE_BUDGET_MS = 15_000;
 const MAX_RUN_ERRORS = 50;
@@ -58,6 +60,8 @@ type EngineOptions = {
   now?: number;
   deadline?: number;
   retry?: boolean;
+  queuedTick?: boolean;
+  dueOnly?: boolean;
 };
 
 function httpError(status: number, message: string) {
@@ -306,11 +310,21 @@ export async function listSourcePage(
       if ((prefix && path !== prefix && !path.startsWith(`${prefix}/`)) || isStateEntry(path, prefix)) return;
       return { path, size: file.size, contentType: file.contentType, updatedAt: file.updatedAt };
     });
-    logical.sort((a, b) => a.path.localeCompare(b.path));
-    const offset = cursor ? Math.max(0, Number(cursor) || 0) : 0;
-    const slice = logical.slice(offset, offset + SYNC_SCAN_PAGE);
-    const nextCursor = offset + slice.length < logical.length ? String(offset + slice.length) : undefined;
-    return { items: slice, nextCursor };
+    // Existing numeric checkpoints retain their original ordering for the
+    // transition. All new checkpoints record the last emitted object path.
+    const legacyOffset = cursor && /^\d+$/.test(cursor) ? Number(cursor) : 0;
+    const legacyAfter = cursor?.startsWith(SCAN_LEGACY_PATH_PREFIX) ? cursor.slice(SCAN_LEGACY_PATH_PREFIX.length) : undefined;
+    if (legacyOffset || legacyAfter !== undefined) {
+      const remaining = logical.sort((a, b) => a.path.localeCompare(b.path) || (a.path < b.path ? -1 : 1))
+        .slice(legacyOffset).filter(item => legacyAfter === undefined || item.path.localeCompare(legacyAfter) > 0 ||
+          (item.path.localeCompare(legacyAfter) === 0 && item.path > legacyAfter));
+      const items = remaining.slice(0, SYNC_SCAN_PAGE);
+      return { items, nextCursor: remaining.length > items.length
+        ? SCAN_LEGACY_PATH_PREFIX + items.at(-1)!.path : undefined };
+    }
+    const page = pathPage(logical, SYNC_SCAN_PAGE, cursor?.startsWith(SCAN_PATH_PREFIX)
+      ? cursor.slice(SCAN_PATH_PREFIX.length) : undefined);
+    return { items: page.items, nextCursor: page.after === undefined ? undefined : SCAN_PATH_PREFIX + page.after };
   }
   const driver = await resolveDriver(sourceStorageId);
   if (!cursor && job.sourcePrefix && driver.type !== "webdav") {
@@ -318,21 +332,31 @@ export async function listSourcePage(
     if (exact && !exact.isDir) return { items: [exact] };
   }
   if (!driver.list) throw httpError(400, "Source storage does not support listing");
-  // Some drivers return an entire listing regardless of the requested limit.
-  const resume = cursor?.startsWith(SCAN_OFFSET_PREFIX)
-    ? JSON.parse(cursor.slice(SCAN_OFFSET_PREFIX.length)) as { cursor?: string; offset: number }
-    : { cursor, offset: 0 };
-  const options = { cursor: resume.cursor, limit: SYNC_SCAN_PAGE };
+  if (driver.listDirectory) {
+    const page = await scanDirectoryTree(sourceStorageId, [job.sourcePrefix],
+      cursor?.startsWith(SCAN_TREE_PREFIX) ? cursor.slice(SCAN_TREE_PREFIX.length) : undefined, true);
+    return { items: page.items, nextCursor: page.nextCursor && SCAN_TREE_PREFIX + page.nextCursor };
+  }
+  const s3Recursive = driver.type === "s3" && Boolean(driver.listRecursive);
+  const native = s3Recursive
+    ? (cursor?.startsWith(SCAN_S3_PREFIX) ? cursor.slice(SCAN_S3_PREFIX.length) : undefined)
+    : cursor;
+  const relisted = native?.startsWith(SCAN_PATH_PREFIX)
+    ? JSON.parse(native.slice(SCAN_PATH_PREFIX.length)) as { cursor?: string; after: string }
+    : native?.startsWith("sync-offset:")
+      ? JSON.parse(native.slice("sync-offset:".length)) as { cursor?: string; after?: string }
+      : { cursor: native, after: undefined };
+  const options = { cursor: relisted.cursor, limit: SYNC_SCAN_PAGE };
   const page = driver.listRecursive
     ? await driver.listRecursive(job.sourcePrefix, options)
     : await driver.list(job.sourcePrefix, options);
-  const files = page.items.filter((item) => !item.isDir && !isStateEntry(item.path, job.sourcePrefix));
-  const items = files.slice(resume.offset, resume.offset + SYNC_SCAN_PAGE);
-  const offset = resume.offset + items.length;
-  const nextCursor = offset < files.length
-    ? SCAN_OFFSET_PREFIX + JSON.stringify({ cursor: resume.cursor, offset })
-    : page.cursor;
-  return { items, nextCursor };
+  const files = page.items.filter(item => !item.isDir && !isStateEntry(item.path, job.sourcePrefix));
+  const { items, after } = pathPage(files, SYNC_SCAN_PAGE, relisted.after);
+  if (after === undefined && page.cursor && page.cursor === relisted.cursor) {
+    throw httpError(502, "Could not continue listing source storage");
+  }
+  const next = after === undefined ? page.cursor : SCAN_PATH_PREFIX + JSON.stringify({ cursor: relisted.cursor, after });
+  return { items, nextCursor: next && (s3Recursive ? SCAN_S3_PREFIX + next : next) };
 }
 
 async function extendLease(store: SyncStore, run: SyncRun, now: number) {
@@ -376,11 +400,16 @@ export async function startSyncRun(
     return { skipped: true as const, reason: "locked" as const };
   }
   let job: SyncJob;
+  let scheduledAt: number | undefined;
   try {
     const currentJob = await store.getJob(jobId);
     if (!currentJob?.enabled || currentJob.deletedAt || (currentJob.pausedReason && !opts.retry)) {
       await store.unlockJob(jobId, now);
       return { skipped: true as const, reason: "unavailable" };
+    }
+    if (opts.dueOnly && (currentJob.schedule.kind === "manual" || currentJob.nextRunAt == null || currentJob.nextRunAt > now)) {
+      await store.unlockJob(jobId, now);
+      return { skipped: true as const, reason: "not-due" };
     }
     const active = await store.getActiveRun(jobId);
     if (active) {
@@ -388,6 +417,12 @@ export async function startSyncRun(
       return { skipped: true as const, reason: "running" as const, run: active };
     }
     job = currentJob;
+    scheduledAt = nextRunAt(job.schedule, job.schedule.kind === "cron" ? now + 1 : now);
+    if (trigger === "schedule" && job.schedule.kind === "cron" && scheduledAt === undefined) {
+      await store.saveJob({ ...job, pausedReason: INVALID_CRON_SCHEDULE, nextRunAt: undefined, updatedAt: now });
+      await store.unlockJob(jobId, now);
+      return { skipped: true as const, reason: "paused" };
+    }
     await validateStoredJob(job);
     const [jobs, routes] = await Promise.all([store.listJobs(), syncStorageRoutes()]);
     assertNoJobConflicts(job, jobs, routes);
@@ -433,7 +468,7 @@ export async function startSyncRun(
     ...job,
     pausedReason: null,
     lastRunAt: run.startedAt,
-    nextRunAt: job.schedule.kind === "manual" ? undefined : nextRunAt(job.schedule, now),
+    nextRunAt: scheduledAt,
     updatedAt: now,
   });
 
@@ -474,16 +509,9 @@ async function runInline(store: SyncStore, run: SyncRun, deadline: number) {
       continue;
     }
     if (current.phase === "transfer") {
-      const items = await store.listPendingItems(current.id);
-      if (items.length === 0) {
-        current = await finalizeRun(store, current.id);
-        continue;
-      }
-      const now = Date.now();
-      const processable = items.filter((item) => !item.nextAttemptAt || item.nextAttemptAt <= now);
-      if (processable.length === 0) break;
-      const ids = processable.map((item) => item.id).slice(0, SYNC_BATCH_SIZE);
-      await processItemBatch(store, current.id, ids);
+      const pending = await nextPendingBatch(store, current, Date.now());
+      if (pending.items.length === 0 && pending.nextAt !== undefined) break;
+      await processItemBatch(store, current.id, pending.items.map(item => item.id));
       current = (await store.getRun(current.id)) || current;
       continue;
     }
@@ -524,8 +552,8 @@ export async function scanRunStep(
     targetDriver = await resolveDriver(job.targetStorageId, true);
   } catch (err) {
     const message = errorMessage(err);
-    const cause = job.sourceFolders?.length && err instanceof Error && err.cause ? err.cause : err;
-    const missingFolder = job.sourceFolders?.length && (cause as { statusCode?: number } | null)?.statusCode === 404;
+    const cause = err instanceof Error && err.cause ? err.cause : err;
+    const missingFolder = (cause as { statusCode?: number } | null)?.statusCode === 404;
     if (!missingFolder && isAuthError(errorMessage(cause))) {
       await pauseForAuth(store, job, run, message, now);
       return false;
@@ -629,14 +657,7 @@ export async function scanRunStep(
   run.cursor = undefined;
   await store.saveRun(run);
 
-  if (getSyncQueue()) {
-    const allItems = await store.listPendingItems(run.id);
-    if (allItems.length) {
-      const ids = allItems.slice(0, SYNC_BATCH_SIZE).map(item => item.id);
-      await sendSyncMessage({ type: "batch", runId: run.id, itemIds: ids });
-    }
-    if (allItems.length === 0) await finalizeRun(store, run.id);
-  }
+  if (getSyncQueue()) await sendSyncMessage({ type: "batch", runId: run.id, itemIds: [] });
   return false;
 }
 
@@ -736,27 +757,30 @@ async function processItem(
     else await assertCopiedContent(dst, { ...target, path: targetDriverPath }, digest);
   }
   const warning = job.mode === "transfer" && job.deleteSource ? SOURCE_RETAINED : null;
-  item.status = "done";
-  item.targetVersion = sourceVersionOf(target);
-  item.updatedAt = now;
-  item.error = warning;
-  await store.updateItem(item);
+  const targetVersion = sourceVersionOf(target);
   await store.saveSnapshot({
     jobId: job.id,
     sourcePath: item.sourcePath,
     targetPath: item.targetPath,
     version: item.sourceVersion,
-    targetVersion: item.targetVersion,
+    targetVersion,
     size: item.size,
     syncedAt: now,
   });
+  await store.updateItem({ ...item, status: "done", targetVersion, updatedAt: now, error: warning });
   return { bytes: item.size, warning };
+}
+
+async function nextPendingBatch(store: SyncStore, run: SyncRun, now: number, limit = SYNC_BATCH_SIZE) {
+  const page = await store.pendingBatch(run.id, limit, now, run.cursor);
+  if (!page.items.length && run.cursor !== undefined) return store.pendingBatch(run.id, limit, now);
+  return page;
 }
 
 export async function processItemBatch(
   store: SyncStore,
   runId: string,
-  itemIds: string[],
+  itemIds?: string[],
   now = Date.now()
 ) {
   const run = await store.getRun(runId);
@@ -764,6 +788,16 @@ export async function processItemBatch(
   const job = await store.getJob(run.jobId);
   if (!job) return run;
   if (!await extendLease(store, run, now) || job.pausedReason || await stopAtCheckpoint(store, run, job)) return run;
+
+  if (!itemIds?.length) {
+    const pending = await nextPendingBatch(store, run, now);
+    if (!pending.items.length) {
+      if (pending.nextAt === undefined) return finalizeRun(store, runId, now, true);
+      await queueTransfer(run, store, pending.nextAt);
+      return run;
+    }
+    itemIds = pending.items.map(item => item.id);
+  }
 
   let src: StorageDriver;
   let dst: StorageDriver;
@@ -785,12 +819,9 @@ export async function processItemBatch(
       continue;
     }
     await store.setCurrentPath(run.id, item.sourcePath);
+    let result: Awaited<ReturnType<typeof processItem>> | undefined;
     try {
-      const result = await processItem(store, item, job, src, dst, now, owner?.bucket.name ?? "", owner?.user.id ?? "");
-      await addRunStats(store, run, { copied: 1, bytes: result.bytes });
-      if (result.warning && run.errors.length < MAX_RUN_ERRORS) {
-        run.errors.push({ path: item.sourcePath, message: result.warning });
-      }
+      result = await processItem(store, item, job, src, dst, now, owner?.bucket.name ?? "", owner?.user.id ?? "");
     } catch (err) {
       const message = errorMessage(err);
       item.attempts += 1;
@@ -820,23 +851,30 @@ export async function processItemBatch(
     } finally {
       await store.setCurrentPath(run.id, null);
     }
+    if (result) {
+      await addRunStats(store, run, { copied: 1, bytes: result.bytes });
+      if (result.warning && run.errors.length < MAX_RUN_ERRORS) {
+        run.errors.push({ path: item.sourcePath, message: result.warning });
+      }
+    }
+    run.cursor = id;
     await store.saveRun(run);
   }
 
   if (await stopAtCheckpoint(store, run, job)) return run;
 
-  const remaining = await store.listPendingItems(runId);
-  if (remaining.length === 0) return finalizeRun(store, runId);
-  if (!getSyncQueue()) return run;
-
-  const ready = remaining.filter(item => !item.nextAttemptAt || item.nextAttemptAt <= now);
-  const items = (ready.length ? ready : remaining)
-    .slice(0, SYNC_BATCH_SIZE).map(item => item.id);
-  const nextAt = remaining.reduce((earliest, item) => Math.min(earliest, item.nextAttemptAt ?? now), Infinity);
-  const delaySeconds = Math.max(1, Math.ceil((nextAt - Date.now()) / 1000));
-  if (!ready.length) await extendLease(store, run, nextAt);
-  await sendSyncMessage({ type: "batch", runId, itemIds: items }, ready.length ? undefined : { delaySeconds });
+  const remaining = await nextPendingBatch(store, run, now);
+  if (!remaining.items.length && remaining.nextAt === undefined) return finalizeRun(store, runId, now, true);
+  await queueTransfer(run, store, remaining.items.length ? undefined : remaining.nextAt,
+    remaining.items.map(item => item.id));
   return run;
+}
+
+async function queueTransfer(run: SyncRun, store: SyncStore, nextAt?: number, itemIds: string[] = []) {
+  if (!getSyncQueue()) return;
+  if (nextAt !== undefined && !await extendLease(store, run, nextAt)) return;
+  const delaySeconds = nextAt === undefined ? undefined : Math.max(1, Math.ceil((nextAt - Date.now()) / 1000));
+  await sendSyncMessage({ type: "batch", runId: run.id, itemIds }, { delaySeconds });
 }
 
 function scopedSnapshotFolder(job: SyncJob, sourcePath: string, targetPath: string) {
@@ -909,7 +947,8 @@ export async function previewMirrorDeletes(jobId: string, store?: SyncStore, run
 export async function finalizeRun(
   store: SyncStore,
   runId: string,
-  now = Date.now()
+  now = Date.now(),
+  pendingChecked = false
 ): Promise<SyncRun> {
   const run = await store.getRun(runId);
   if (!run) throw httpError(404, "Run not found");
@@ -918,21 +957,12 @@ export async function finalizeRun(
   if (!job) return run;
 
   if (await stopAtCheckpoint(store, run, job)) return run;
-  const pending = await store.listPendingItems(run.id);
-  if (pending.length > 0) {
-    const fallback = now + SYNC_TICK_MIN_SECONDS * 1000;
-    const next = pending.reduce((earliest, item) => Math.min(earliest, item.nextAttemptAt ?? fallback), Infinity);
-    if (getSyncQueue()) {
-      await sendSyncMessage(
-        {
-          type: "batch",
-          runId: run.id,
-          itemIds: pending.slice(0, SYNC_BATCH_SIZE).map((item) => item.id),
-        },
-        { delaySeconds: Math.max(1, Math.ceil((next - now) / 1000)) }
-      );
+  if (!pendingChecked) {
+    const pending = await nextPendingBatch(store, run, now, 1);
+    if (pending.items.length || pending.nextAt !== undefined) {
+      await queueTransfer(run, store, pending.items.length ? undefined : pending.nextAt);
+      return run;
     }
-    return run;
   }
 
   let blocked = false;
@@ -994,7 +1024,7 @@ export async function finalizeRun(
     lastSuccessStartedAt:
       run.status === "success" ? now : job.lastSuccessStartedAt ?? undefined,
     failedPaths,
-    nextRunAt: job.schedule.kind === "manual" ? undefined : nextRunAt(job.schedule, now),
+    nextRunAt: job.schedule.kind === "manual" ? undefined : nextRunAt(job.schedule, job.schedule.kind === "cron" ? now + 1 : now),
     updatedAt: now,
   };
   await store.saveJob(updated);
@@ -1080,84 +1110,40 @@ export async function consumeFileEvents(
 
 // ---- scheduler tick ------------------------------------------------------
 
-type SchedulerState = { failures: number; nextAt: number; lastTickAt?: number };
-
-const SCHED_KEY = keys.syncScheduler();
-
-export async function getSchedulerState(): Promise<SchedulerState> {
-  return (await getJson<SchedulerState>(SCHED_KEY)) || { failures: 0, nextAt: 0 };
-}
-
-async function scheduleNextTick(store: SyncStore, now: number) {
-  const count = await store.countEnabledJobs();
-  if (count === 0) {
-    await delKey(SCHED_KEY);
-    return { scheduled: false, reason: "no-enabled-jobs" };
-  }
-  const state = await getSchedulerState();
-  if (state.nextAt > now) return { scheduled: false, reason: "already-scheduled" };
-  const delay = Math.min(
-    SYNC_TICK_MAX_SECONDS,
-    SYNC_TICK_MIN_SECONDS * 2 ** Math.min(10, state.failures)
-  );
-  const nextAt = now + delay * 1000;
-  const sent = await sendSyncMessage({ type: "tick", reason: "chain" }, { delaySeconds: delay });
-  if (sent) await setJson(SCHED_KEY, { ...state, nextAt });
-  return { scheduled: sent, delay };
-}
-
 export async function runSchedulerTick(opts: EngineOptions = {}) {
   const now = opts.now ?? Date.now();
   const store = opts.store ?? requireSyncStore();
-  try {
-    await recoverVerifiedSystemWrites();
-    await recoverFileEventOutbox();
-    await recoverDeadLetterReplays();
-    const events = await consumeFileEvents(store, now);
-    const bucket = getBlobBinding();
-    if (bucket) await archiveOldRecords(bucket, now);
-    const recovering = new Set<string>();
-    if (getSyncQueue()) {
-      const stalled = (await store.listRecentRuns(100, true))
-        .filter(run => runIsActive(run) && (run.leaseUntil ?? 0) <= now).slice(0, 10);
-      for (const run of stalled) {
-        const job = await store.getJob(run.jobId);
-        if (!job?.enabled || job.pausedReason || recovering.has(job.id)) continue;
-        if (await sendSyncMessage({ type: "scan", runId: run.id })) recovering.add(job.id);
-      }
+  await recoverVerifiedSystemWrites();
+  await recoverFileEventOutbox();
+  await recoverDeadLetterReplays();
+  const events = await consumeFileEvents(store, now);
+  const bucket = getBlobBinding();
+  if (bucket) await archiveOldRecords(bucket, now);
+  const recovering = new Set<string>();
+  if (getSyncQueue()) {
+    const stalled = (await store.listRecentRuns(100, true))
+      .filter(run => runIsActive(run) && (run.leaseUntil ?? 0) <= now).slice(0, 10);
+    for (const run of stalled) {
+      const job = await store.getJob(run.jobId);
+      if (!job?.enabled || job.pausedReason || recovering.has(job.id)) continue;
+      if (await sendSyncMessage({ type: "scan", runId: run.id })) recovering.add(job.id);
     }
-    const due = await store.listDueJobs(now);
-    const started: string[] = [];
-    for (const job of due.slice(0, 25)) {
-      if (recovering.has(job.id)) continue;
-      try {
-        const result = await startSyncRun(job.id, "schedule", { store, now, inline: opts.inline });
-        if (!result.skipped) started.push(result.run.id);
-      } catch {
-        // One broken job must not stop the tick chain or other due jobs.
-      }
-    }
-    await setJson(SCHED_KEY, { failures: 0, nextAt: 0, lastTickAt: now });
-    await scheduleNextTick(store, now);
-    return { started, events, due: due.length, recovering: recovering.size };
-  } catch (err) {
-    const state = await getSchedulerState();
-    const failures = state.failures + 1;
-    await setJson(SCHED_KEY, { failures, nextAt: 0, lastTickAt: now });
-    const delay = Math.min(
-      SYNC_TICK_MAX_SECONDS,
-      SYNC_TICK_MIN_SECONDS * 2 ** Math.min(10, failures)
-    );
-    await sendSyncMessage({ type: "tick", reason: "retry" }, { delaySeconds: delay });
-    throw err;
   }
+  const due = await store.listDueJobs(now);
+  const started: string[] = [];
+  for (const job of due.slice(0, 25)) {
+    if (recovering.has(job.id)) continue;
+    try {
+      const result = await startSyncRun(job.id, "schedule", { store, now, inline: opts.inline, dueOnly: true });
+      if (!result.skipped) started.push(result.run.id);
+    } catch {
+      // One broken job must not stop the tick chain or other due jobs.
+    }
+  }
+  if (!opts.queuedTick) await ensureSchedulerTick(store, now);
+  return { started, events, due: due.length, recovering: recovering.size };
 }
 
-/** Manual runs restart the tick chain after it may have been broken. */
-export async function ensureTickChain(store?: SyncStore, now = Date.now()) {
-  const s = store ?? getSyncStore();
-  if (!s || !getSyncQueue()) return;
-  const state = await getSchedulerState();
-  if (state.nextAt > now) return;
-  await scheduleNextTick(s, now);
+export async function ensureTickChain(store = getSyncStore(), now = Date.now()) {
+  if (store) await ensureSchedulerTick(store, now);
 }

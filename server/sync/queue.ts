@@ -2,11 +2,11 @@ import type { Notification } from "../notifications/delivery";
 import { cloudflareEnv } from "./runtime";
 
 export type SyncQueueMessage =
-  | { type: "tick"; reason?: string }
+  | { type: "tick"; reason?: string; token?: string }
   | { type: "event"; reason?: string }
   | { type: "webhook"; notification: Notification; recipients: { id: string; revision: string }[]; telegram?: string }
   | { type: "scan"; runId: string; replayId?: string }
-  | { type: "batch"; runId: string; itemIds: string[] };
+  | { type: "batch"; runId: string; itemIds: string[]; replayId?: string };
 
 export type SyncQueueProducer = {
   send(message: SyncQueueMessage, opts?: { delaySeconds?: number }): Promise<void>;

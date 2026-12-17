@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 };
 
 import { MemoryKv } from "../storage/memory";
-import { setKvOverride, getJson, setJson, delKey, useStorageKv } from "../storage/kv";
+import { setKvOverride, getJson, setJson, useStorageKv } from "../storage/kv";
 import { MemoryDriver } from "../storage/drivers/memory";
 import { OPENLIST_HEAD_FALLBACK_MAX_PAGES, OpenListDriver } from "../storage/drivers/openlist";
 import type { StorageDriver } from "../storage/drivers/types";
@@ -34,6 +34,7 @@ import {
   SYNC_SCAN_PAGE,
   consumeFileEvents,
   finalizeRun,
+  listSourcePage,
   previewMirrorDeletes,
   processItemBatch,
   runSchedulerTick,
@@ -43,6 +44,8 @@ import {
   targetPathForJob,
   validateStoredJob,
 } from "../sync/engine";
+import { createSyncJob, updateSyncJob } from "../services/sync-jobs";
+import { getSchedulerState, runQueuedTick } from "../sync/scheduler";
 import { listSyncSourceFolders } from "../sync/source-folders";
 import { MemorySyncStore } from "../sync/store";
 import { R2SyncStore } from "../sync/r2";
@@ -389,10 +392,11 @@ describe("P3 sync engine", () => {
     await scanRunStep(store, activeRunId);
     const ids = (await store.listItems(activeRunId)).map(item => item.id);
     // Duplicate deliveries can happen while the first worker is still writing.
-    await Promise.all([
-      handleSyncMessage({ type: "batch", runId: activeRunId, itemIds: ids }),
-      handleSyncMessage({ type: "batch", runId: activeRunId, itemIds: ids }),
-    ]);
+    const message = { type: "batch", runId: activeRunId, itemIds: ids };
+    const deliveries = await Promise.all([1, 2].map(() => handleSyncQueueBatch({
+      messages: [{ body: message, ack() {}, retry() {} }],
+    })));
+    assert.equal(deliveries.reduce((total, result) => total + result.retried, 0), 1);
     const paused = await store.getRun(activeRunId);
     assert.equal(paused?.status, "paused");
     assert.equal(paused?.currentPath, undefined);
@@ -737,27 +741,10 @@ describe("P3 sync engine", () => {
   });
 
   it("does not schedule a tick when no jobs are enabled", async () => {
-    await delKey(keys.syncScheduler());
     const empty = new MemorySyncStore();
     queueMessages = [];
     await runSchedulerTick({ store: empty, now: Date.now() });
     assert.equal(queueMessages.filter((m) => m.message.type === "tick").length, 0);
-  });
-
-  it("backs off tick retries after consecutive failures", async () => {
-    await delKey(keys.syncScheduler());
-    await store.saveJob(job({ id: "healthy", enabled: true, schedule: { kind: "interval", everyMinutes: 60 } }));
-    const broken = Object.create(store) as MemorySyncStore;
-    (broken as any).listDueJobs = async () => {
-      throw new Error("429 rate limited");
-    };
-    queueMessages = [];
-    await assert.rejects(() => runSchedulerTick({ store: broken, now: Date.now() }));
-    const tick = queueMessages.find((m) => m.message.type === "tick");
-    assert.ok(tick);
-    assert.ok((tick?.delaySeconds ?? 0) >= 600);
-    const state = await getJson<{ failures: number }>(keys.syncScheduler());
-    assert.equal(state?.failures, 1);
   });
 
   it("keeps job ids and paths in the sync store", async () => {
@@ -798,6 +785,69 @@ describe("P3 sync engine", () => {
     assert.equal(run?.stats.copied, 1);
   });
 
+  it("rejects malformed or impossible cron schedules at save time", () => {
+    for (const [expr, tz] of [["0 24 * * *", "UTC"], ["0 0 * * *", "Mars/Olympus"], ["0 0 31 2 *", "UTC"]]) {
+      assert.throws(() => parseJobBody({ targetStorageId: "dest", schedule: { kind: "cron", expr, tz } }),
+        { statusCode: 400 });
+    }
+  });
+
+  it("pauses a previously stored invalid cron instead of starting it", async () => {
+    const task = job({ id: "invalid-legacy-cron", schedule: { kind: "cron", expr: "0 0 * * *", tz: "invalid" },
+      nextRunAt: 1 });
+    await store.saveJob(task);
+    const result = await startSyncRun(task.id, "schedule", { store });
+    assert.equal(result.skipped, true);
+    assert.match((await store.getJob(task.id))?.pausedReason ?? "", /Invalid cron/);
+    assert.equal((await store.listRuns(task.id)).length, 0);
+  });
+
+  it("resumes a primary scan after earlier entries disappear", async () => {
+    const prefix = "keyset";
+    const names = Array.from({ length: SYNC_SCAN_PAGE + 2 }, (_, index) => String(index).padStart(2, "0"));
+    for (const name of names) {
+      await addFile(primary, `keyset-${name}`, `files/${prefix}/${name}`, new Uint8Array([1]));
+    }
+    const task = job({ sourcePrefix: prefix });
+    const first = await listSourcePage(task, undefined);
+    const removed = (await fileRepository.getByPath("files", "files/keyset/00"))!;
+    await fileRepository.update({ ...removed, deletedAt: Date.now() }, removed);
+    const rest = await listSourcePage(task, first.nextCursor);
+    assert.deepEqual(rest.items.map(item => item.path), names.slice(SYNC_SCAN_PAGE).map(name => `keyset/${name}`));
+    const legacy = await listSourcePage(task, String(SYNC_SCAN_PAGE));
+    assert.equal(legacy.items[0]?.path, "keyset/13");
+  });
+
+  it("leaves a transfer pending if its snapshot write fails and completes it on retry", async (t) => {
+    const task = job({
+      id: "snapshot-order", sourcePrefix: "docs/a.txt", targetPrefix: "snapshot-order",
+      conflict: "overwrite", retries: 1,
+    });
+    await store.saveJob(task);
+    const started = await startSyncRun(task.id, "manual", { store, inline: false });
+    if (started.skipped) assert.fail("Expected a run");
+    await scanRunStep(store, started.run.id);
+    const [item] = await store.listItems(started.run.id);
+    const original = store.saveSnapshot.bind(store);
+    let firstWrite = true;
+    t.mock.method(store, "saveSnapshot", async (snapshot) => {
+      assert.equal((await store.getItem(item.id, item.runId))?.status, "pending");
+      if (firstWrite) {
+        firstWrite = false;
+        throw Object.assign(new Error("Snapshot unavailable"), { statusCode: 503 });
+      }
+      await original(snapshot);
+    });
+    await processItemBatch(store, item.runId, [item.id]);
+    const pending = await store.getItem(item.id, item.runId);
+    assert.equal(pending?.status, "pending");
+    assert.ok(pending?.nextAttemptAt);
+    assert.equal(await store.getSnapshot(task.id, item.sourcePath), null);
+    await processItemBatch(store, item.runId, [item.id], pending.nextAttemptAt);
+    assert.equal((await store.getItem(item.id, item.runId))?.status, "done");
+    assert.ok(await store.getSnapshot(task.id, item.sourcePath));
+  });
+
   it("isolates a poisoned destination head and finishes the run as partial", async () => {
     const names = Array.from({ length: SYNC_SCAN_PAGE + 1 }, (_, index) => `p${String(index).padStart(2, "0")}.txt`);
     const poison = "p06.txt";
@@ -829,7 +879,7 @@ describe("P3 sync engine", () => {
     assert.equal(await scanRunStep(store, started.run.id), true);
     const scanned = await store.getRun(started.run.id);
     assert.equal(scanned?.status, "running");
-    assert.equal(scanned?.cursor, String(SYNC_SCAN_PAGE));
+    assert.equal(scanned?.cursor, "sync-path:poison/p11.txt");
     assert.equal(scanned?.stats.failed, 1);
     assert.equal(scanned?.stats.scanned, SYNC_SCAN_PAGE);
     assert.ok(scanned?.errors.some((error) => error.path === `poison/${poison}` && /Internal server error/.test(error.message)));
@@ -1065,6 +1115,60 @@ async function roundTwoBucket() {
 }
 
 describe("Round 2 recovery", () => {
+  it("starts one scheduler chain on job creation and restarts it on re-enable", async (t) => {
+    const { bucket, store, close } = await roundTwoBucket();
+    t.after(close);
+    const messages: { message: SyncQueueMessage; delay?: number }[] = [];
+    setSyncQueueOverride({ async send(message, opts) { messages.push({ message, delay: opts?.delaySeconds }); } });
+    setDriverOverride("primary", new MemoryDriver("primary"));
+    setDriverOverride("scheduler-dest", new MemoryDriver("scheduler-dest"));
+    t.after(() => setDriverOverride("scheduler-dest", null));
+    await seedOwner();
+    await storageRepository.create({
+      schemaVersion: SCHEMA_VERSION, id: "scheduler-dest", name: "Scheduled destination", type: "s3",
+      mountPath: "scheduler-dest", readOnly: false, config: {}, secret: null, status: "ok", createdAt: 1, updatedAt: 1,
+    });
+    const saved = await createSyncJob({ name: "Scheduled", targetStorageId: "scheduler-dest",
+      schedule: { kind: "interval", everyMinutes: 5 } });
+    assert.equal(messages.length, 1);
+    const first = messages[0].message;
+    assert.equal(first.type, "tick");
+    if (first.type !== "tick" || !first.token) assert.fail("Expected scheduler token");
+    const writes = t.mock.method(useStorageKv(), "set");
+    await updateSyncJob(saved.id, { enabled: false });
+    await runQueuedTick(store, first.token, async () => {});
+    assert.equal((await getSchedulerState()).nextAt, 0);
+    await updateSyncJob(saved.id, { enabled: true });
+    assert.equal(messages.length, 2);
+    const second = messages[1].message;
+    if (second.type !== "tick" || !second.token) assert.fail("Expected scheduler token");
+    const work = t.mock.fn(async () => { throw new Error("mock tick failure"); });
+    await runQueuedTick(store, second.token, work);
+    await runQueuedTick(store, second.token, work);
+    assert.equal(work.mock.callCount(), 1);
+    assert.equal(messages[2].delay, 600);
+    assert.equal((await getSchedulerState()).failures, 1);
+    const third = messages[2].message;
+    if (third.type !== "tick" || !third.token) assert.fail("Expected retry token");
+    await runQueuedTick(store, third.token, work);
+    assert.equal(messages[3].delay, 1200);
+    assert.equal(writes.mock.callCount(), 0);
+    assert.ok(await bucket.head(".folder/sync/scheduler.json"));
+  });
+
+  it("releases a scheduler reservation when publishing fails", async (t) => {
+    const { store, close } = await roundTwoBucket();
+    t.after(close);
+    await store.saveJob(job());
+    const { ensureSchedulerTick } = await import("../sync/scheduler");
+    const send = t.mock.fn(async () => {});
+    setSyncQueueOverride({ async send() { throw new Error("mock queue unavailable"); } });
+    await assert.rejects(ensureSchedulerTick(store), /mock queue unavailable/);
+    setSyncQueueOverride({ send });
+    await Promise.all([ensureSchedulerTick(store), ensureSchedulerTick(store)]);
+    assert.equal(send.mock.callCount(), 1);
+  });
+
   it("retains the old System bytes and resumes verification after an interrupted overwrite", async () => {
     const { bucket, close } = await roundTwoBucket();
     const path = "files/recover.txt";
@@ -1157,6 +1261,18 @@ describe("Round 2 recovery", () => {
       assert.equal(await requestDeadLetterReplay("dead"), "sent");
       assert.deepEqual(sent, [{ type: "scan", runId: run.id, replayId: "dead" }]);
       assert.equal((await eligibleReplayRun("dead"))?.run_id, run.id);
+      await saveDeadLetter({
+        id: "batch-dead", attempts: 5, body: { type: "batch", runId: run.id, itemIds: ["one", "two"] },
+        ack() {}, retry() {},
+      }, "folder-sync-dlq");
+      assert.equal(await requestDeadLetterReplay("batch-dead"), "sent");
+      assert.deepEqual(sent.at(-1), { type: "batch", runId: run.id, itemIds: ["one", "two"], replayId: "batch-dead" });
+      await saveDeadLetter({ id: "event-dead", body: { type: "event", reason: "outbox" }, ack() {}, retry() {} });
+      assert.equal(await requestDeadLetterReplay("event-dead"), "sent");
+      assert.deepEqual(sent.at(-1), { type: "event", reason: "outbox" });
+      await saveDeadLetter({ id: "tick-dead", body: { type: "tick", token: "scheduler-token" }, ack() {}, retry() {} });
+      assert.equal(await requestDeadLetterReplay("tick-dead"), "sent");
+      assert.deepEqual(sent.at(-1), { type: "tick", token: "scheduler-token" });
       await dead("stale");
       await store.saveJob({ ...currentJob, targetPrefix: "changed" });
       assert.equal(await eligibleReplayRun("dead") ?? null, null);
@@ -1679,6 +1795,70 @@ describe("sync folder selection", () => {
     ]);
     assert.ok(await dest.head("backup/docs/nested/inside.txt"));
     assert.ok(calls.every(call => !call.includes("other")));
+  });
+
+  it("walks nested and later pages for legacy OneDrive and Google Drive jobs", async (t) => {
+    for (const type of ["onedrive", "gdrive"] as const) {
+      const calls: string[] = [];
+      class DirectoryDriver extends MemoryDriver {
+        override readonly type = type;
+        override async list(): Promise<never> {
+          assert.fail("Legacy scan must use the pagated directory API");
+        }
+        async listDirectory(path: string, opts: { cursor?: string; limit: number }) {
+          calls.push(`${path}:${opts.cursor ?? ""}`);
+          if (path === "nested") return { items: [{ path: "nested/inside.txt", size: 1, updatedAt: 1 }] };
+          if (opts.cursor) return { items: [{ path: "last.txt", size: 1, updatedAt: 1 }] };
+          return {
+            items: [{ path: "nested", size: 0, updatedAt: 1, isDir: true }], cursor: "next",
+          };
+        }
+      }
+      const id = `legacy-${type}`;
+      setDriverOverride(id, new DirectoryDriver(id));
+      t.after(() => setDriverOverride(id, null));
+      const task = job({ sourceStorageId: id });
+      const first = await listSourcePage(task, undefined);
+      assert.deepEqual(first.items, []);
+      assert.ok(first.nextCursor);
+      const second = await listSourcePage(task, first.nextCursor);
+      assert.deepEqual(second.items.map(item => item.path), ["nested/inside.txt"]);
+      assert.ok(second.nextCursor);
+      const last = await listSourcePage(task, second.nextCursor);
+      assert.deepEqual(last.items.map(item => item.path), ["last.txt"]);
+      assert.equal(last.nextCursor, undefined);
+      assert.deepEqual(calls, [":", "nested:", ":next"]);
+    }
+  });
+
+  it("streams both pages of a legacy S3 prefix including nested objects", async (t) => {
+    const { dest, run } = await fixture(t);
+    const cursors: (string | null)[] = [];
+    const fetchImpl: typeof fetch = async input => {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url);
+      if (url.searchParams.has("list-type")) {
+        assert.equal(url.searchParams.get("delimiter"), null);
+        assert.equal(url.searchParams.get("prefix"), "mount.v1/docs/");
+        const cursor = url.searchParams.get("continuation-token");
+        cursors.push(cursor);
+        const key = cursor ? "docs/nested/inside.txt" : "docs/first&amp;file.txt";
+        const more = cursor ? "" : "<IsTruncated>true</IsTruncated><NextContinuationToken>opaque&amp;next</NextContinuationToken>";
+        return new Response(`<ListBucketResult><Contents><Key>mount.v1/${key}</Key><Size>1</Size></Contents>${more}</ListBucketResult>`);
+      }
+      if (req.method === "HEAD") return new Response(null, { status: 404 });
+      return new Response("x", { headers: { "content-length": "1" } });
+    };
+    setDriverOverride("legacy-s3", new S3Driver("legacy-s3", {
+      endpoint: "https://s3.example.test", bucket: "bucket", region: "auto",
+      rootPrefix: "mount.v1", accessKeyId: "fake", secretAccessKey: "fake",
+    }, fetchImpl));
+    t.after(() => setDriverOverride("legacy-s3", null));
+    const result = await run(job({ sourceStorageId: "legacy-s3", sourcePrefix: "docs" }));
+    assert.equal(result.status, "success", JSON.stringify(result.errors));
+    assert.deepEqual(cursors, [null, "opaque&next"]);
+    assert.ok(await dest.head("backup/docs/nested/inside.txt"));
+    assert.ok(await dest.head("backup/docs/first&file.txt"));
   });
 
   it("fails the whole run when a later folder is missing, before copying or trashing anything", async (t) => {

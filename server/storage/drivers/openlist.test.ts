@@ -364,7 +364,7 @@ test("resumes legacy OpenList page numbers and bounds files per scan step", asyn
   assert.equal(first.items.length, 12);
   assert.ok(first.cursor);
   const second = await driver.listRecursive("", { cursor: first.cursor, limit: 12 });
-  assert.deepEqual([...first.items, ...second.items].map(({ path }) => path), entries.map(({ name }) => name));
+  assert.deepEqual([...first.items, ...second.items].map(({ path }) => path), entries.map(({ name }) => name).sort());
   assert.equal(second.cursor, undefined);
 });
 

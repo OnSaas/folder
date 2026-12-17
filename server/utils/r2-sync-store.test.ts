@@ -725,3 +725,22 @@ it("reads run state without stats and sums both metadata and legacy contribution
   assert.equal(hydrated?.stats.bytes, 18);
   assert.deepEqual(reads, [runKey(active.id), legacyKey]);
 });
+
+it("stops a pending batch at its requested size and resumes after its last item key", async (t) => {
+  const blob = new MemoryFolderBucket();
+  const store = new R2SyncStore(blob);
+  await store.upsertItems([
+    item({ id: "00", status: "done" }), item({ id: "01", nextAttemptAt: NOW + 100 }),
+    item({ id: "02" }), item({ id: "03" }), item({ id: "04" }),
+  ]);
+  const list = blob.list.bind(blob);
+  const calls = t.mock.method(blob, "list", options => list({ ...options, limit: 1 }));
+  const first = await store.pendingBatch("run-1", 1, NOW);
+  assert.deepEqual(first.items.map(row => row.id), ["02"]);
+  assert.equal(first.nextAt, NOW + 100);
+  assert.equal(calls.mock.callCount(), 3);
+  const next = await store.pendingBatch("run-1", 1, NOW, first.items[0].id);
+  assert.deepEqual(next.items.map(row => row.id), ["03"]);
+  assert.equal(calls.mock.callCount(), 4);
+  assert.equal(calls.mock.calls[3].arguments[0]?.startAfter, itemKey("run-1", "02"));
+});

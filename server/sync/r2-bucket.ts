@@ -34,7 +34,7 @@ export type FolderBucket = {
   head(key: string): Promise<FolderHead | null>;
   put(key: string, value: string | ArrayBuffer | Uint8Array, options?: FolderPutOptions): Promise<FolderPutResult | null>;
   delete(key: string | string[]): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string; limit?: number; include?: string[]; delimiter?: string }): Promise<{
+  list(options?: { prefix?: string; cursor?: string; startAfter?: string; limit?: number; include?: string[]; delimiter?: string }): Promise<{
     objects: FolderHead[];
     truncated?: boolean;
     cursor?: string;

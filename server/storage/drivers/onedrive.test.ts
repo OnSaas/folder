@@ -256,3 +256,22 @@ for (const persisted of [credentials.refreshToken, "mock-rotated", "mock-newer"]
     assert.equal(await getStoredDriver(rec.id), driver);
   });
 }
+
+test("pages through a mounted OneDrive directory using Graph's continuation token", async () => {
+  const calls: string[] = [];
+  const driver = driverFor(req => {
+    if (!isGraph(req)) return Response.json({ access_token: "mock-access", expires_in: 300 });
+    const url = new URL(req.url);
+    assert.match(url.pathname, /\/root:\/mounted:\/children$/);
+    const page = url.searchParams.get("$skiptoken");
+    calls.push(page ?? "first");
+    return Response.json(page
+      ? { value: [{ name: "b", size: 1 }] }
+      : { value: [{ name: "a", size: 1 }], "@odata.nextLink": `${url.origin}${url.pathname}?%24skiptoken=page2` });
+  }, { ...online, rootPrefix: "mounted" });
+  const first = await driver.listDirectory("", { limit: 1 });
+  assert.deepEqual(first.items.map(item => item.path), ["a"]);
+  assert.equal(first.cursor, "page2");
+  assert.deepEqual((await driver.listDirectory("", { limit: 1, cursor: first.cursor })).items.map(item => item.path), ["b"]);
+  assert.deepEqual(calls, ["first", "page2"]);
+});

@@ -11,6 +11,8 @@ export type SyncRunSummary = Pick<SyncRun, "id" | "jobId" | "trigger" | "status"
 export type SyncRunState = Pick<SyncRun, "id" | "trigger" | "status" | "phase" | "stopRequested">;
 export type PendingSyncItem = Pick<TransferItem, "id" | "sourcePath" | "nextAttemptAt">;
 
+export type PendingBatch = { items: PendingSyncItem[]; nextAt?: number };
+
 export type SyncStatsDelta = Partial<SyncRun["stats"]>;
 
 export type DeleteRunResult = "deleted" | "not-found" | "active";
@@ -56,6 +58,7 @@ export type SyncStore = {
   getItem(id: string, runId?: string): Promise<TransferItem | null>;
   listItems(runId: string, status?: TransferItem["status"]): Promise<TransferItem[]>;
   listPendingItems(runId: string): Promise<PendingSyncItem[]>;
+  pendingBatch(runId: string, limit: number, now: number, after?: string): Promise<PendingBatch>;
   upsertItems(items: TransferItem[]): Promise<void>;
   updateItem(item: TransferItem): Promise<void>;
 
@@ -278,6 +281,20 @@ export class MemorySyncStore implements SyncStore {
 
   async listPendingItems(runId: string) {
     return this.listItems(runId, "pending");
+  }
+
+  async pendingBatch(runId: string, limit: number, now: number, after?: string): Promise<PendingBatch> {
+    const items: PendingSyncItem[] = [];
+    let nextAt: number | undefined;
+    for (const id of [...this.items.keys()].sort()) {
+      if (after !== undefined && id <= after) continue;
+      const item = this.items.get(id)!;
+      if (item.runId !== runId || item.status !== "pending") continue;
+      if ((item.nextAttemptAt ?? 0) <= now) items.push(clone(item));
+      else nextAt = Math.min(nextAt ?? Infinity, item.nextAttemptAt!);
+      if (items.length >= limit) break;
+    }
+    return { items, nextAt };
   }
 
   async upsertItems(items: TransferItem[]) {

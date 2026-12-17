@@ -1,7 +1,7 @@
 import type { SyncJob, SyncRun } from "../storage/types";
 import { storageRepository } from "../repositories/storage";
 import { sanitizeObjectPath } from "./object-path";
-import { nextRunAt, shouldCopy } from "./sync-match";
+import { INVALID_CRON_SCHEDULE, nextRunAt, shouldCopy } from "./sync-match";
 import { normalizeSyncFolders, scopeError } from "./sync-scope";
 import { requireSyncStore } from "../sync/runtime";
 import { startSyncRun } from "../sync/engine";
@@ -60,15 +60,13 @@ export function parseJobBody(
       ),
     };
   } else if (scheduleKind === "cron") {
-    const expr = String(
-      body.schedule?.expr ||
-        (existing?.schedule.kind === "cron" ? existing.schedule.expr : "") ||
-        "0 * * * *"
-    );
-    if (expr.trim().split(/\s+/).length !== 5) {
-      throw createError({ status: 400, message: "Invalid cron expression" });
+    const previous = existing?.schedule.kind === "cron" ? existing.schedule : undefined;
+    const expr = String(body.schedule?.expr ?? previous?.expr ?? "0 * * * *").trim();
+    const tz = String(body.schedule?.tz ?? previous?.tz ?? "UTC").trim();
+    schedule = { kind: "cron", expr, tz };
+    if (nextRunAt(schedule, Date.now()) === undefined) {
+      throw createError({ status: 400, message: INVALID_CRON_SCHEDULE });
     }
-    schedule = { kind: "cron", expr, tz: String(body.schedule?.tz || "UTC") };
   }
   const sourcePrefix = sanitizeObjectPath(body.sourcePrefix ?? existing?.sourcePrefix ?? "");
   const sourceFolders = normalizeSyncFolders(
@@ -131,7 +129,7 @@ export function parseJobBody(
     deleteThreshold,
     deleteSource: Boolean(body.deleteSource ?? existing?.deleteSource ?? false),
     weeklyFullVerify: Boolean(body.weeklyFullVerify ?? existing?.weeklyFullVerify ?? false),
-    pausedReason: existing?.pausedReason ?? null,
+    pausedReason: existing?.pausedReason === INVALID_CRON_SCHEDULE ? null : existing?.pausedReason ?? null,
     lastRunAt: existing?.lastRunAt,
     lastSuccessStartedAt: existing?.lastSuccessStartedAt,
     nextRunAt: existing?.nextRunAt ?? nextRunAt(schedule, Date.now()),

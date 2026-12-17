@@ -11,6 +11,7 @@ import {
   type DeleteRunResult,
   type SyncStatsDelta,
   type PendingSyncItem,
+  type PendingBatch,
   type SyncRunSummary,
   type SyncStore,
 } from "./store";
@@ -621,22 +622,50 @@ export class R2SyncStore implements SyncStore {
       const page = await this.bucket.list({
         prefix: itemsPrefix(runId), cursor, limit: 1000, include: ["customMetadata"],
       });
-      for (const { key, customMetadata } of page.objects) {
-        if (!key?.endsWith(".json")) continue;
-        const status = customMetadata?.status;
-        if (status === "done" || status === "skipped" || status === "failed") continue;
-        const nextAttemptAt = customMetadata?.nextAttemptAt === "none" ? null : Number(customMetadata?.nextAttemptAt);
-        if (status === "pending" && customMetadata?.id && customMetadata.sourcePath !== undefined &&
-            (nextAttemptAt === null || Number.isFinite(nextAttemptAt))) {
-          items.push({ id: customMetadata.id, sourcePath: customMetadata.sourcePath, nextAttemptAt });
-        } else {
-          const item = await this.readItem(key);
-          if (item?.status === "pending") items.push(item);
-        }
+      for (const object of page.objects) {
+        const item = await this.pendingItem(object);
+        if (item) items.push(item);
       }
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
     return items.sort((a, b) => a.sourcePath.localeCompare(b.sourcePath));
+  }
+
+  private async pendingItem({ key, customMetadata }: FolderHead): Promise<PendingSyncItem | undefined> {
+    if (!key?.endsWith(".json")) return;
+    const status = customMetadata?.status;
+    if (status === "done" || status === "skipped" || status === "failed") return;
+    const nextAttemptAt = customMetadata?.nextAttemptAt === "none" ? null : Number(customMetadata?.nextAttemptAt);
+    if (status === "pending" && customMetadata?.id && customMetadata.sourcePath !== undefined &&
+        (nextAttemptAt === null || Number.isFinite(nextAttemptAt))) {
+      return { id: customMetadata.id, sourcePath: customMetadata.sourcePath, nextAttemptAt };
+    }
+    const item = await this.readItem(key);
+    if (item?.status === "pending") return item;
+  }
+
+  async pendingBatch(runId: string, limit: number, now: number, after?: string): Promise<PendingBatch> {
+    const items: PendingSyncItem[] = [];
+    let nextAt: number | undefined;
+    let cursor: string | undefined;
+    do {
+      const page = await this.bucket.list({
+        prefix: itemsPrefix(runId), cursor, limit: 128, include: ["customMetadata"],
+        startAfter: !cursor && after !== undefined ? itemKey(runId, after) : undefined,
+      });
+      for (const object of page.objects) {
+        const item = await this.pendingItem(object);
+        if (!item) continue;
+        if ((item.nextAttemptAt ?? 0) <= now) items.push(item);
+        else nextAt = Math.min(nextAt ?? Infinity, item.nextAttemptAt!);
+        if (items.length >= limit) return { items, nextAt };
+      }
+      if (page.truncated && (!page.cursor || page.cursor === cursor)) {
+        throw new Error("Could not continue listing pending sync items");
+      }
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    return { items, nextAt };
   }
 
   async upsertItems(items: TransferItem[]) {

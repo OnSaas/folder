@@ -1,3 +1,4 @@
+import { runQueuedTick } from "./scheduler";
 import { dispatchNotification } from "../notifications/notify";
 import { eligibleReplayRun, isDeadLetterQueue, saveDeadLetter } from "./dead-letters";
 import { R2SyncStore } from "./r2";
@@ -11,7 +12,7 @@ import {
 } from "./engine";
 import { requireSyncStore } from "./runtime";
 import type { SyncQueueBatchLike, SyncQueueMessage } from "./queue";
-import { retryDelaySeconds, sendSyncMessage } from "./queue";
+import { retryDelaySeconds } from "./queue";
 
 export async function handleSyncMessage(message: SyncQueueMessage): Promise<void> {
   if (message.type === "webhook") {
@@ -20,7 +21,8 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
   }
   const store = requireSyncStore();
   if (message.type === "tick") {
-    await runSchedulerTick({ store });
+    if (message.token) await runQueuedTick(store, message.token, () => runSchedulerTick({ store, queuedTick: true }));
+    else await runSchedulerTick({ store });
     return;
   }
   if (message.type === "event") {
@@ -28,26 +30,20 @@ export async function handleSyncMessage(message: SyncQueueMessage): Promise<void
     return;
   }
   if (message.type === "scan" || message.type === "batch") {
-    if (message.type === "scan" && message.replayId &&
-        (await eligibleReplayRun(message.replayId))?.run_id !== message.runId) return;
     const run = await store.getRunState(message.runId);
     if (!run || run.trigger === "immediate" || !["running", "queued"].includes(run.status)) return;
     const token = crypto.randomUUID();
     const now = Date.now();
     if (!await store.tryClaimRun(run.id, token, now, now + 15 * 60_000)) {
-      if (!await sendSyncMessage(message, { delaySeconds: 10 })) {
-        throw new Error("Run is already being processed");
-      }
-      return;
+      throw new Error("Run is already being processed");
     }
     try {
+      if (message.replayId && (await eligibleReplayRun(message.replayId))?.run_id !== message.runId) return;
       const worker = store instanceof R2SyncStore ? store.withLease(run.id, token) : store;
       const current = await worker.getRunState(run.id);
       if (current?.phase === "scan") await scanRunStep(worker, run.id);
       if (current?.phase === "transfer") {
-        const pending = await worker.listPendingItems(run.id);
-        const ready = pending.filter(item => (item.nextAttemptAt ?? 0) <= now);
-        await processItemBatch(worker, run.id, ready.slice(0, SYNC_BATCH_SIZE).map(item => item.id));
+        await processItemBatch(worker, run.id, message.type === "batch" ? message.itemIds.slice(0, SYNC_BATCH_SIZE) : undefined, now);
       }
       if (current?.phase === "cleanup") await finalizeRun(worker, run.id);
     } finally {
@@ -66,7 +62,7 @@ export async function handleSyncQueueBatch(batch: SyncQueueBatchLike): Promise<{
   let retried = 0;
   for (const message of batch.messages) {
     try {
-      if (isDeadLetterQueue(batch.queue)) await saveDeadLetter(message);
+      if (isDeadLetterQueue(batch.queue)) await saveDeadLetter(message, batch.queue);
       else await handleSyncMessage(message.body as SyncQueueMessage);
       message.ack();
       acked += 1;

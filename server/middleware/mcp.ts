@@ -7,7 +7,7 @@ import { bucketRepository } from "../repositories/bucket";
 import { userRepository } from "../repositories/user";
 import { getJson } from "../storage/kv";
 import { keys } from "../storage/keys";
-import { clientIp, getAuthFailureState, recordAuthFailure, AUTH_WINDOW_MS } from "../utils/rate-limit";
+import { clientIp, getAuthFailureState, recordAuthFailure, authRetryAfter } from "../utils/rate-limit";
 
 const MAX_REQUEST_BYTES = 1536 * 1024;
 
@@ -66,18 +66,20 @@ export default defineEventHandler(async event => {
   };
   if (!credential) return unauthorized();
 
+  const throttled = (start: number) => {
+    setResponseHeader(event, "Retry-After", authRetryAfter(start));
+    return error(429, -32001, "Too many attempts");
+  };
+
   let user;
   try {
     const failure = await getAuthFailureState("mcp", ip);
-    if (failure.limited) {
-      setResponseHeader(event, "Retry-After", Math.max(1,
-        Math.ceil((failure.start + AUTH_WINDOW_MS - Date.now()) / 1000)));
-      return unauthorized();
-    }
+    if (failure.limited) return throttled(failure.start);
     const ownerId = MCP_KEY_PATTERN.test(credential) ? (await getJson<string>(keys.owner())) || "owner" : null;
     user = ownerId ? await userRepository.get(ownerId) : null;
     if (!user || !acceptsMcpKey(user.mcpKeys ?? [], credential)) {
-      await recordAuthFailure("mcp", ip).catch(() => {});
+      const next = await recordAuthFailure("mcp", ip);
+      if (next.limited) return throttled(next.start);
       return unauthorized();
     }
   } catch {

@@ -6,6 +6,7 @@ import {
 } from "~~/server/utils/password";
 import {
   assertNotRateLimited,
+  authRetryAfter,
   clearAuthFailures,
   clientIp,
   recordAuthFailure,
@@ -16,6 +17,7 @@ export default defineEventHandler(async (event) => {
   const ip = clientIp(event);
   const limited = await assertNotRateLimited("web", ip);
   if (limited.limited) {
+    setResponseHeader(event, "Retry-After", authRetryAfter(limited.start));
     throw createError({
       status: 429,
       message: tError(event, "errors.tooManyAttempts"),
@@ -36,6 +38,7 @@ export default defineEventHandler(async (event) => {
   if (!ok) {
     const next = await recordAuthFailure("web", ip);
     if (next.limited) {
+      setResponseHeader(event, "Retry-After", authRetryAfter(next.start));
       throw createError({
         status: 429,
         message: tError(event, "errors.tooManyAttempts"),

@@ -4,7 +4,7 @@ export default defineTask({
     description: "Run due sync jobs",
   },
   async run() {
-    const { tickDueJobs } = await import("../utils/sync");
+    const { tickDueJobs } = await import("../../utils/sync");
     return { result: await tickDueJobs() };
   },
 });

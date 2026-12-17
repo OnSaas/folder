@@ -1,4 +1,4 @@
-import { describe, it, before, after } from "node:test";
+import { describe, it, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 
 (globalThis as any).createError = (opts: { status?: number; message?: string }) => {
@@ -215,4 +215,33 @@ describe("sync engine", () => {
     assert.ok(await dest.head("backup/keep.pdf"));
     assert.equal(result.run.status, "success");
   });
+});
+
+test("validates cron ranges, steps and time zones", () => {
+  const from = Date.UTC(2026, 0, 1);
+  for (const expr of ["60 * * * *", "0 23-5 * * *", "0 0 */0 * *", "0 0 * 13 *", "0 0 * * 8"]) {
+    assert.equal(nextRunAt({ kind: "cron", expr }, from), undefined, expr);
+  }
+  assert.equal(nextRunAt({ kind: "cron", expr: "0 0 * * *", tz: "Mars/Olympus" }, from), undefined);
+  assert.equal(cronMatches("5/15 * * * *", new Date(Date.UTC(2026, 0, 1, 0, 35))), true);
+  assert.equal(cronMatches("0 0 */2 * *", new Date(Date.UTC(2026, 0, 1))), true);
+});
+
+test("matches the day-of-month or weekday and accepts Sunday as 7", () => {
+  const expression = "0 0 15 * 7";
+  assert.equal(cronMatches(expression, new Date("2026-01-15T00:00:00Z")), true);
+  assert.equal(cronMatches(expression, new Date("2026-01-18T00:00:00Z")), true);
+  assert.equal(cronMatches(expression, new Date("2026-01-16T00:00:00Z")), false);
+});
+
+test("handles skipped and repeated wall-clock times and finds sparse cron dates", (t) => {
+  const schedule = { kind: "cron", expr: "30 2 * * *", tz: "America/New_York" };
+  assert.equal(nextRunAt(schedule, Date.parse("2026-03-08T05:00:00Z")), Date.parse("2026-03-09T06:30:00Z"));
+  schedule.expr = "30 1 * * *";
+  assert.equal(nextRunAt(schedule, Date.parse("2026-11-01T04:00:00Z")), Date.parse("2026-11-01T05:30:00Z"));
+  assert.equal(nextRunAt(schedule, Date.parse("2026-11-01T05:31:00Z")), Date.parse("2026-11-01T06:30:00Z"));
+  const formats = t.mock.method(Intl.DateTimeFormat.prototype, "formatToParts");
+  assert.equal(nextRunAt({ kind: "cron", expr: "0 0 29 2 *", tz: "Asia/Kathmandu" },
+    Date.parse("2026-03-01T00:00:00Z")), Date.parse("2028-02-28T18:15:00Z"));
+  assert.ok(formats.mock.callCount() < 20);
 });
