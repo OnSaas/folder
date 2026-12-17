@@ -181,6 +181,7 @@ const formError = computed(() => {
   if (!String(editing.value.name || "").trim()) return t("create.nameRequired");
   return "";
 });
+const selectBelow = { side: "bottom", avoidCollisions: false } as const;
 const scopeOptions = computed(() => [
   { label: t("operations.allFiles"), value: "all" },
   { label: t("operations.selectedFolders"), value: "folders" },
@@ -380,67 +381,89 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
       </template>
     </UModal>
     <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'operations.addSync')"
-      :ui="{ header: 'px-4 py-3 sm:px-5 sm:py-3', body: 'p-4 sm:p-5', footer: 'justify-end px-4 py-3 sm:px-5 sm:py-3' }">
+      :description="t('operations.syncDirection')"
+      :ui="{ content: 'bg-(--ui-bg)! sm:max-w-2xl', description: 'sr-only', header: 'px-4 py-3 sm:px-5 sm:py-3', body: 'p-4 sm:p-5', footer: 'justify-end px-4 py-3 sm:px-5 sm:py-3' }">
       <template #body>
-        <form id="sync-job-form" class="grid gap-2.5" @submit.prevent="save">
-          <UFormField :label="t('operations.name')" :error="formError">
+        <form id="sync-job-form" class="grid gap-3" @submit.prevent="save">
+          <UFormField :label="t('operations.name')" :error="formError || undefined">
             <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />
           </UFormField>
-          <UFormField :label="t('operations.sourcePath')">
-            <div class="grid grid-cols-2 gap-2">
-              <USelect v-model="editing.sourceStorageId" :items="choices" class="min-w-0 w-full"
-                :aria-label="t('operations.sourceStorage')" @update:model-value="changeSource" />
-              <UButton type="button" icon="lucide:folder" color="neutral" variant="outline"
-                class="min-w-0 justify-start" :title="syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot'))"
-                :aria-label="t('operations.chooseSourceFolder', { path: syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot')) })"
-                @click="openFolderDialog('source')">
-                <span class="truncate">{{ syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot')) }}</span>
-              </UButton>
-            </div>
-          </UFormField>
-          <UFormField :label="t('operations.syncScope')" :error="scopeError">
+          <div class="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+            <fieldset class="min-w-0 rounded-lg border border-default bg-muted/40 px-3 pb-3">
+              <legend class="px-1 text-sm font-medium text-highlighted">
+                <span class="flex items-center gap-1.5">
+                  <Icon name="lucide:folder-up" class="size-4 text-primary" aria-hidden="true" />
+                  {{ t("operations.source") }}
+                </span>
+              </legend>
+              <div class="mt-1 grid min-w-0 gap-2">
+                <USelect v-model="editing.sourceStorageId" :items="choices" class="min-w-0 w-full" :content="selectBelow"
+                  :aria-label="t('operations.sourceStorage')" @update:model-value="changeSource" />
+                <UButton type="button" icon="lucide:folder" color="neutral" variant="outline"
+                  class="min-w-0 justify-start bg-default" :title="syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot'))"
+                  :aria-label="t('operations.chooseSourceFolder', { path: syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot')) })"
+                  @click="openFolderDialog('source')">
+                  <span class="truncate">{{ syncFolderLabel(editing.sourcePrefix, t('operations.folderRoot')) }}</span>
+                </UButton>
+              </div>
+            </fieldset>
+            <span class="grid size-8 place-items-center justify-self-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
+              <Icon name="lucide:arrow-right" class="size-4 rotate-90 sm:rotate-0" />
+            </span>
+            <fieldset class="min-w-0 rounded-lg border border-default bg-muted/40 px-3 pb-3">
+              <legend class="px-1 text-sm font-medium text-highlighted">
+                <span class="flex items-center gap-1.5">
+                  <Icon name="lucide:folder-down" class="size-4 text-primary" aria-hidden="true" />
+                  {{ t("operations.destination") }}
+                </span>
+              </legend>
+              <div class="mt-1 grid min-w-0 gap-2">
+                <USelect v-model="editing.targetStorageId" :items="targets" class="min-w-0 w-full" :content="selectBelow"
+                  :placeholder="t('operations.selectStorage')" :aria-label="t('operations.targetStorage')"
+                  @update:model-value="editing.targetPrefix = ''" />
+                <UButton type="button" icon="lucide:folder" color="neutral" variant="outline"
+                  class="min-w-0 justify-start bg-default" :disabled="!editing.targetStorageId"
+                  :title="syncFolderLabel(editing.targetPrefix, t('operations.folderRoot'))"
+                  :aria-label="t('operations.chooseTargetFolder', { path: syncFolderLabel(editing.targetPrefix, t('operations.folderRoot')) })"
+                  @click="openFolderDialog('target')">
+                  <span class="truncate">{{ syncFolderLabel(editing.targetPrefix, t('operations.folderRoot')) }}</span>
+                </UButton>
+              </div>
+            </fieldset>
+          </div>
+          <UFormField :label="t('operations.syncScope')" :error="scopeError || undefined">
             <URadioGroup :model-value="folderScope ? 'folders' : 'all'" :items="scopeOptions" orientation="horizontal"
-              @update:model-value="changeScope($event === 'folders')" />
+              :aria-label="t('operations.syncScope')" @update:model-value="changeScope($event === 'folders')" />
             <SyncFolderPicker v-if="folderScope" class="mt-2" :model-value="editing.sourceFolders"
               :storage-id="editing.sourceStorageId" :source-prefix="editing.sourcePrefix" @update:model-value="updateFolders" />
           </UFormField>
-          <UFormField :label="t('operations.targetPath')">
-            <div class="grid grid-cols-2 gap-2">
-              <USelect v-model="editing.targetStorageId" :items="targets" class="min-w-0 w-full"
-                :placeholder="t('operations.selectStorage')" :aria-label="t('operations.targetStorage')"
-                @update:model-value="editing.targetPrefix = ''" />
-              <UButton type="button" icon="lucide:folder" color="neutral" variant="outline"
-                class="min-w-0 justify-start" :disabled="!editing.targetStorageId"
-                :title="syncFolderLabel(editing.targetPrefix, t('operations.folderRoot'))"
-                :aria-label="t('operations.chooseTargetFolder', { path: syncFolderLabel(editing.targetPrefix, t('operations.folderRoot')) })"
-                @click="openFolderDialog('target')">
-                <span class="truncate">{{ syncFolderLabel(editing.targetPrefix, t('operations.folderRoot')) }}</span>
-              </UButton>
-            </div>
-          </UFormField>
           <div class="grid grid-cols-2 gap-2">
-            <UFormField :label="t('operations.mode')">
-              <USelect
-                v-model="editing.mode"
-                class="w-full"
-                :items="[
-                  { label: t('settings.syncIncremental'), value: 'incremental' },
-                  { label: t('settings.syncFull'), value: 'full' },
-                  { label: t('operations.transferMode'), value: 'transfer' },
-                ]"
-              />
-            </UFormField>
-            <UFormField :label="t('operations.schedule')">
-              <USelect
-                v-model="editing.scheduleKind"
-                class="w-full"
-                :items="[
-                  { label: t('settings.syncManual'), value: 'manual' },
-                  { label: t('settings.syncInterval'), value: 'interval' },
-                  { label: t('settings.syncCron'), value: 'cron' },
-                ]"
-              />
-            </UFormField>
+            <USelect
+              v-model="editing.mode"
+              class="min-w-0 w-full"
+              icon="lucide:sliders-horizontal"
+              :aria-label="t('operations.mode')"
+              :title="t('operations.mode')"
+              :content="selectBelow"
+              :items="[
+                { label: t('settings.syncIncremental'), value: 'incremental' },
+                { label: t('settings.syncFull'), value: 'full' },
+                { label: t('operations.transferMode'), value: 'transfer' },
+              ]"
+            />
+            <USelect
+              v-model="editing.scheduleKind"
+              class="min-w-0 w-full"
+              icon="lucide:calendar-clock"
+              :aria-label="t('operations.schedule')"
+              :title="t('operations.schedule')"
+              :content="selectBelow"
+              :items="[
+                { label: t('settings.syncManual'), value: 'manual' },
+                { label: t('settings.syncInterval'), value: 'interval' },
+                { label: t('settings.syncCron'), value: 'cron' },
+              ]"
+            />
           </div>
           <UFormField v-if="editing.scheduleKind === 'interval'" :label="t('settings.syncEveryMinutes')">
             <UInput v-model="editing.everyMinutes" type="number" class="w-full" />
@@ -453,15 +476,17 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
               <UInput v-model="editing.tz" class="w-full" />
             </UFormField>
           </template>
-          <details class="rounded-md border border-default px-3 py-2">
-            <summary class="cursor-pointer text-sm font-medium">
-              {{ t("operations.advanced") }}
-              <span v-if="advancedChanged" class="ml-1 text-xs text-muted">{{ t("operations.advancedCustomized") }}</span>
+          <details class="group rounded-md border border-default px-3 py-2">
+            <summary class="flex list-none cursor-pointer items-center gap-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <Icon name="lucide:chevron-right" class="size-4 shrink-0 text-muted group-open:rotate-90" aria-hidden="true" />
+              <span>{{ t("operations.advanced") }}</span>
+              <span v-if="advancedChanged" class="text-xs text-muted">{{ t("operations.advancedCustomized") }}</span>
             </summary>
             <div class="mt-3 grid gap-3">
               <UFormField :label="t('operations.deletePolicy')">
                 <USelect
                   v-model="editing.deletePolicy"
+                  :content="selectBelow"
                   class="w-full"
                   :items="[
                     { label: t('settings.syncKeep'), value: 'keep' },
@@ -473,6 +498,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
               <UFormField :label="t('operations.conflict')">
                 <USelect
                   v-model="editing.conflict"
+                  :content="selectBelow"
                   class="w-full"
                   :items="[
                     { label: t('settings.syncNewer'), value: 'newer' },
