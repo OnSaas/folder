@@ -84,6 +84,11 @@
     "logout": "退出"
   },
   "file": {
+    "previewLoading": "正在加载预览",
+    "previewUnavailable": "无法预览此文件",
+    "previewTooLarge": "此文件超出 512 KB 预览上限",
+    "downloadStarted": "已开始下载",
+    "downloadFailed": "无法开始下载",
     "download": "下载",
     "rename": "重命名",
     "delete": "删除文件",
@@ -122,6 +127,7 @@
     "emptied": "回收站已清空"
   },
   "kinds": {
+    "powerpoint": "演示文稿",
     "folder": "文件夹",
     "image": "图片",
     "video": "视频",

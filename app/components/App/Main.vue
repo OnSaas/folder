@@ -3,6 +3,7 @@ const props = defineProps<{
   title?: string;
   parent?: { label: string; to: string } | null;
   badge?: string;
+  hideTitle?: boolean;
 }>();
 
 const { t } = useI18n();
@@ -25,9 +26,9 @@ useHead({
       <span class="truncate">{{ parent.label }}</span>
     </NuxtLink>
     <div class="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-      <div v-if="title || badge" class="flex min-w-0 max-w-full items-center gap-2">
+      <div v-if="(title && !hideTitle) || badge" class="flex min-w-0 max-w-full items-center gap-2">
         <h1
-          v-if="title"
+          v-if="title && !hideTitle"
           :title="title"
           class="min-w-0 truncate text-lg leading-6 font-semibold tracking-tight text-highlighted sm:text-[22px] sm:leading-7"
         >

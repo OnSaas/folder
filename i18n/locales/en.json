@@ -84,6 +84,11 @@
     "logout": "Logout"
   },
   "file": {
+    "previewLoading": "Loading preview",
+    "previewUnavailable": "Preview unavailable",
+    "previewTooLarge": "This file exceeds the 512 KB preview limit",
+    "downloadStarted": "Download started",
+    "downloadFailed": "Could not start download",
     "download": "Download",
     "rename": "Rename",
     "delete": "Delete file",
@@ -122,6 +127,7 @@
     "emptied": "Trash emptied"
   },
   "kinds": {
+    "powerpoint": "Presentation",
     "folder": "Folder",
     "image": "Image",
     "video": "Video",
