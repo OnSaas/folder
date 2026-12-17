@@ -6,7 +6,7 @@ const current = computed(() => location.value?.path === route.path ? location.va
 
 <template>
   <AppFiles v-if="current?.file?.type === 'folder'" :key="current.file.id" :folder="current.file" />
-  <AppFile v-else-if="current?.file" :file="current.file" />
+  <AppFile v-else-if="current?.file" :key="current.file.id" :file="current.file" />
   <AppMain v-else-if="current?.error" :title="$t('feedback.fileDetails')">
     <p role="alert" class="text-sm text-error">{{ current.error }}</p>
   </AppMain>

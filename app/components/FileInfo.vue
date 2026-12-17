@@ -1,31 +1,32 @@
 <script setup lang="ts">
-const props = defineProps<{
-  file: IFile;
-}>();
+const props = defineProps<{ file: IFile; kind: string }>();
 const { t, locale } = useI18n();
-const rows = computed(() => {
-  const items = [
-    { icon: "lucide:folder-tree", label: t("file.path"), value: props.file?.path || "" },
-    { icon: "lucide:hard-drive", label: t("file.size"), value: formatBytes(props.file?.size ?? 0) },
-    { icon: "lucide:shapes", label: t("file.type"), value: t(`kinds.${fileKindKey(props.file?.type || "")}`) },
-    { icon: "lucide:calendar-plus", label: t("file.addedOn"), value: formatRelative(props.file?.createdAt, t, locale.value) },
-  ];
-  if (props.file?.updatedAt && props.file.updatedAt !== props.file.createdAt) {
-    items.push({
-      icon: "lucide:calendar-clock",
-      label: t("file.modifiedOn"),
-      value: formatRelative(props.file.updatedAt, t, locale.value),
-    });
-  }
-  return items.filter((item) => item.value);
-});
+
+function dateLabel(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : new Intl.DateTimeFormat(locale.value, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+}
+
+const rows = computed(() => [
+  { icon: "lucide:hard-drive", label: t("file.size"), value: formatBytes(props.file.size ?? 0) },
+  { icon: "lucide:shapes", label: t("file.type"), value: t(`kinds.${props.kind === "powerpoint" ? "powerpoint" : fileKindKey(props.kind)}`) },
+  { icon: "lucide:folder-tree", label: t("file.path"), value: props.file.path },
+  { icon: "lucide:calendar-plus", label: t("file.addedOn"), value: dateLabel(props.file.createdAt) },
+  { icon: "lucide:calendar-clock", label: t("file.modifiedOn"), value: dateLabel(props.file.updatedAt) },
+]);
 </script>
+
 <template>
-  <ul class="flex flex-col">
-    <li v-for="row in rows" :key="row.label" class="flex h-11 min-w-0 items-center gap-3 px-4">
-      <Icon :name="row.icon" class="size-4 shrink-0 text-muted" />
-      <span class="w-14 shrink-0 text-xs text-muted">{{ row.label }}</span>
-      <span class="min-w-0 flex-1 truncate text-sm" :title="row.value">{{ row.value }}</span>
-    </li>
-  </ul>
+  <dl class="divide-y divide-default">
+    <div v-for="row in rows" :key="row.label" class="flex min-w-0 items-start gap-2.5 py-3">
+      <dt class="flex shrink-0 items-center gap-2 text-xs leading-5 text-muted">
+        <Icon :name="row.icon" class="size-4 shrink-0" />
+        {{ row.label }}
+      </dt>
+      <dd class="ml-auto min-w-0 text-right text-sm leading-5 text-toned [overflow-wrap:anywhere]">{{ row.value }}</dd>
+    </div>
+  </dl>
 </template>

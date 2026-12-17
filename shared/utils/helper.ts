@@ -1,3 +1,4 @@
+import { classifyFileType } from "./file-preview";
 import { allowedExtensions, fileIcons, fileTypes } from "./constants";
 
 export const cleanPath = (path: string) => {
@@ -41,6 +42,4 @@ export const getContentType = (path: string) => {
   return allowedExtensions[extension] || "application/octet-stream";
 };
 
-export const getFileType = (contentType: string) => {
-  return fileTypes[contentType] || contentType.split("/")[0];
-};
+export const getFileType = classifyFileType;

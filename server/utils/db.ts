@@ -1,4 +1,5 @@
-import { cleanPath, getFileType } from "../../shared/utils/helper";
+import { filePreview } from "../../shared/utils/file-preview";
+import { cleanPath } from "../../shared/utils/helper";
 import { ulid } from "ulidx";
 import type { FileRecord } from "../storage/types";
 import { bucketRepository } from "../repositories/bucket";
@@ -267,8 +268,9 @@ export const insertUpdateFile = async (
     );
   }
   const parent = await ensurePath(bucketName, path, userId, true);
-  const fileType = getFileType(data.contentType);
-  const preview = fileType === "image" ? path : null;
+  const classification = filePreview({ name: path, contentType: data.contentType, size: data.size });
+  const fileType = classification.type;
+  const preview = classification.kind === "image" ? path : null;
   if (preview) {
     await setFolderThumbnail(parent.id, preview);
   }

@@ -116,7 +116,7 @@ export class R2Driver implements StorageDriver {
     };
   }
 
-  private async getViaBlob(path: string) {
+  private async getViaBlob(path: string, range?: { start: number; end: number }) {
     const body = await this.blob.get(blobPath(path));
     if (!body) return null;
     const meta = (await this.head(path)) || {
@@ -124,7 +124,8 @@ export class R2Driver implements StorageDriver {
       size: await sizeOf(body),
       updatedAt: Date.now(),
     };
-    return { body: await toStream(body), meta };
+    const value = range ? body.slice(range.start, range.end + 1) : body;
+    return { body: await toStream(value), meta };
   }
 
   async put(
@@ -176,15 +177,18 @@ export class R2Driver implements StorageDriver {
     };
   }
 
-  async get(path: string) {
+  async get(path: string, opts?: { range?: { start: number; end: number } }) {
     const native = cloudflareEnv()?.BLOB as {
-      get(key: string): Promise<{
+      get(key: string, options?: { range: { offset: number; length: number } }): Promise<{
         body: ReadableStream; size: number; httpEtag: string; uploaded: Date;
         httpMetadata?: { contentType?: string };
       } | null>;
     } | undefined;
-    if (!native) return this.getViaBlob(path);
-    const object = await native.get(decodeURIComponent(blobPath(path)));
+    const range = opts?.range;
+    if (!native) return this.getViaBlob(path, range);
+    const object = await native.get(decodeURIComponent(blobPath(path)), range ? {
+      range: { offset: range.start, length: range.end - range.start + 1 },
+    } : undefined);
     if (!object) return null;
     return {
       body: object.body,
