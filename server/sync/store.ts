@@ -199,6 +199,8 @@ export class MemorySyncStore implements SyncStore {
       deleted: run.stats.deleted + (delta.deleted ?? 0),
       failed: run.stats.failed + (delta.failed ?? 0),
       bytes: run.stats.bytes + (delta.bytes ?? 0),
+      totalFiles: (run.stats.totalFiles ?? 0) + (delta.totalFiles ?? 0),
+      totalBytes: (run.stats.totalBytes ?? 0) + (delta.totalBytes ?? 0),
     };
     return clone(run.stats);
   }

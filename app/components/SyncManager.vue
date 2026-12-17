@@ -360,11 +360,10 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
             :title="job.sourceFolders.map((folder) => `/${folder}`).join(', ')"
           >{{ t("operations.folderCount", job.sourceFolders.length) }}</UBadge>
         </div>
-        <div
+        <SyncProgress
           v-if="isRunning(job)"
-          class="bar-indeterminate mt-2 h-1 rounded-full bg-muted"
-          role="progressbar"
-          :aria-label="status(job)"
+          class="mt-2"
+          :run="{ status: job.runStatus, phase: job.runPhase, stats: job.runStats }"
         />
       </li>
     </ul>

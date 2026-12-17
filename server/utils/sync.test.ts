@@ -182,6 +182,8 @@ describe("sync engine", () => {
     assert.equal(result.skipped, false);
     if (result.skipped) return;
     assert.equal(result.run.stats.copied, 1);
+    assert.equal(result.run.stats.totalFiles, 1);
+    assert.equal(result.run.stats.totalBytes, 3);
     assert.ok((await dest.head("backup/keep.pdf"))?.size === 3);
     assert.equal(await dest.head("backup/skip.tmp"), null);
     assert.ok(await dest.head("backup/old.bin"));

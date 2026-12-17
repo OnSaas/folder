@@ -531,11 +531,13 @@ describe("R2 sync store safeguards", () => {
     const store = new R2SyncStore(bucket);
     await store.saveJob(job());
     await store.saveRun(run({ stats: { scanned: 2, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 } }));
-    await Promise.all(Array.from({ length: 20 }, () => store.incrementRunStats("run-1", { copied: 1, bytes: 4 })));
+    await Promise.all(Array.from({ length: 20 }, () => store.incrementRunStats("run-1", { copied: 1, bytes: 4, totalFiles: 1, totalBytes: 4 })));
     const loaded = await store.getRun("run-1");
     assert.equal(loaded?.stats.scanned, 2);
     assert.equal(loaded?.stats.copied, 20);
     assert.equal(loaded?.stats.bytes, 80);
+    assert.equal(loaded?.stats.totalFiles, 20);
+    assert.equal(loaded?.stats.totalBytes, 80);
     const body = (await readJson<RunDocument>(bucket, runKey("run-1")))!.value;
     assert.equal("copied" in body, false);
     assert.equal("stats" in body, false);

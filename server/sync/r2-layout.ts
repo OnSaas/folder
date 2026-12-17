@@ -45,6 +45,8 @@ export type StatsEvent = {
   deleted: number;
   failed: number;
   bytes: number;
+  totalFiles?: number;
+  totalBytes?: number;
   at: number;
   synthetic?: boolean;
 };
@@ -88,7 +90,7 @@ export type IdemPointer = { eventId: string; idempotencyKey: string };
 export type DeliveryDocument = { eventId: string; jobId: string; runId: string };
 
 export function emptyStats(): SyncRun["stats"] {
-  return { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 };
+  return { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0, totalFiles: 0, totalBytes: 0 };
 }
 
 export function addStats(base: SyncRun["stats"], delta: Partial<SyncRun["stats"]>): SyncRun["stats"] {
@@ -99,6 +101,8 @@ export function addStats(base: SyncRun["stats"], delta: Partial<SyncRun["stats"]
     deleted: base.deleted + (delta.deleted ?? 0),
     failed: base.failed + (delta.failed ?? 0),
     bytes: base.bytes + (delta.bytes ?? 0),
+    totalFiles: (base.totalFiles ?? 0) + (delta.totalFiles ?? 0),
+    totalBytes: (base.totalBytes ?? 0) + (delta.totalBytes ?? 0),
   };
 }
 
@@ -365,6 +369,8 @@ export function statsFromRow(row: Record<string, unknown>): SyncRun["stats"] {
     deleted: num(row.deleted),
     failed: num(row.failed),
     bytes: num(row.bytes),
+    totalFiles: num(row.total_files),
+    totalBytes: num(row.total_bytes),
   };
 }
 

@@ -46,12 +46,6 @@ const recordLabel = (run: NonNullable<typeof runs.value>[number]) => {
   if (active(run.status) && !run.canStop) return `${base} · ${t("operations.controlUnavailable")}`;
   return base;
 };
-const progressValue = (run: NonNullable<typeof runs.value>[number]) => {
-  if (run.trigger !== "immediate") return undefined;
-  const total = Number(run.stats?.scanned || 0);
-  if (!total) return undefined;
-  return Math.min(100, Math.round((Number(run.stats.copied || 0) / total) * 100));
-};
 const retryable = (status: string) => ["failed", "partial", "paused", "cancelled"].includes(status);
 const refreshing = ref(false);
 async function refresh() {
@@ -278,10 +272,7 @@ function activityActions(item: ActivityRow) {
               <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :disabled="!!busy" :aria-label="t('operations.actions')" />
             </AppDropdownMenu>
           </div>
-          <div v-if="active(run.status)" class="mt-1 flex items-center gap-2 pl-4">
-            <UProgress :model-value="progressValue(run)" size="xs" class="min-w-0 flex-1" :aria-label="t('operations.status.running')" />
-            <span v-if="progressValue(run) != null" class="w-10 shrink-0 text-right text-xs text-muted tabular-nums">{{ progressValue(run) }}%</span>
-          </div>
+          <SyncProgress :run="run" class="mt-1 pl-4" />
           <details v-if="run.errors.length" class="mt-1 pl-4">
             <summary class="cursor-pointer text-xs text-error">{{ t("operations.errorCount", { count: run.errors.length }) }}</summary>
             <p v-for="(problem, index) in run.errors" :key="index" class="break-words text-xs text-error">
