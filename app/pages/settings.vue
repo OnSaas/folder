@@ -6,6 +6,7 @@ const sections = computed(() => [
   { key: "general", label: t("settings.sectionGeneral"), icon: "lucide:settings-2" },
   { key: "retention", label: t("retention.title"), icon: "lucide:history" },
   { key: "autoclean", label: t("settings.sectionAutoclean"), icon: "lucide:eraser" },
+  { key: "mcp", label: t("settings.mcpTitle"), icon: "lucide:plug" },
   { key: "sync-defaults", label: t("settings.sectionSync"), icon: "lucide:sliders-horizontal" },
 ]);
 
@@ -102,6 +103,8 @@ useSeoMeta({ title: t("settings.title") });
             </li>
           </ul>
         </section>
+
+        <McpSettings v-if="active === 'mcp'" />
 
         <IndexSettings v-if="active === 'general'" />
 

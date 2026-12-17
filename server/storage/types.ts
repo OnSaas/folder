@@ -11,6 +11,15 @@ export type DavCredential = {
   encryptedPassword?: string;
 };
 
+export type McpKey = {
+  id: string;
+  note: string;
+  createdAt: number;
+  enabled: boolean;
+  encryptedKey: string;
+  verifier: string;
+};
+
 export type UserRecord = {
   schemaVersion: typeof SCHEMA_VERSION;
   id: string;
@@ -18,6 +27,7 @@ export type UserRecord = {
   locale?: LocaleCode | null;
   davUsername?: string | null;
   davCredentials?: DavCredential[];
+  mcpKeys?: McpKey[];
   davPassword?: string | null;
   davPasswordHash?: string | null;
   createdAt: number;

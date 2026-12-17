@@ -1,3 +1,5 @@
+import { copyBlob } from "../utils/blob";
+import type { FileRecord } from "../storage/types";
 import { assertCopiedContent, hashTransferBody } from "../utils/copy-verification";
 import { getDriver, R2Driver } from "../storage/drivers";
 import type { ObjectMeta } from "../storage/drivers/types";
@@ -124,4 +126,27 @@ export async function recoverVerifiedSystemWrites() {
       console.warn("System write recovery delayed", write.id, error instanceof Error ? error.name : "error");
     }
   }
+}
+
+export async function copySystemNode(
+  bucketName: string,
+  file: FileRecord,
+  destFullPath: string,
+  userId: string
+) {
+  if (file.type === "folder") {
+    await ensurePath(bucketName, destFullPath, userId);
+    const children = await fileRepository.listChildren(bucketName, file.id);
+    for (const child of children.filter((c) => !c.deletedAt)) {
+      await copySystemNode(bucketName, child, `${destFullPath}/${child.name}`, userId);
+    }
+    return;
+  }
+  await copyBlob(file.path, destFullPath);
+  await insertUpdateFile(bucketName, "root", {
+    fullPath: destFullPath,
+    contentType: file.contentType,
+    size: file.size,
+    userId,
+  });
 }
