@@ -523,7 +523,21 @@
       "copy": "Copied",
       "rename": "Renamed"
     },
-    "errorCount": "{count} errors"
+    "errorCount": "{count} errors",
+    "deleteRecord": "Delete record",
+    "deleteRecordConfirm": "Delete record \"{name}\"? Its statistics and items will also be removed",
+    "clearRecords": "Clear records",
+    "clearRecordsConfirm": "Delete all finished records? Running and queued records are kept",
+    "recordDeleted": "Record deleted",
+    "recordsCleared": "Records cleared",
+    "recordsClearedCount": "{count} deleted",
+    "deleteActivity": "Delete activity",
+    "deleteActivityConfirm": "Delete activity \"{path}\"?",
+    "clearActivity": "Clear activity",
+    "clearActivityConfirm": "Delete all processed and failed activity? Pending activity is kept",
+    "activityDeleted": "Activity deleted",
+    "activityCleared": "Activity cleared",
+    "activityClearedCount": "{count} deleted"
   },
   "retention": {
     "title": "Retention rules",

@@ -7,10 +7,13 @@ import type {
 } from "../storage/types";
 import {
   SyncRunVersionConflictError,
+  type ClearResult,
+  type DeleteRunResult,
   type SyncStatsDelta,
   type SyncRunSummary,
   type SyncStore,
 } from "./store";
+import { clearStoredRuns, deleteStoredRun } from "./r2-purge";
 import {
   type FolderBucket,
   type FolderHead,
@@ -532,6 +535,16 @@ export class R2SyncStore implements SyncStore {
       if (!run || run.workerToken !== token) return "skip";
       return { create: false, value: { ...run, workerToken: null, workerUntil: 0 } };
     }, runMetadata);
+  }
+
+  async deleteRun(id: string): Promise<DeleteRunResult> {
+    await this.guard();
+    return deleteStoredRun(this.bucket, id);
+  }
+
+  async deleteFinishedRuns(): Promise<ClearResult> {
+    await this.guard();
+    return clearStoredRuns(this.bucket);
   }
 
   private async readItem(key: string) {

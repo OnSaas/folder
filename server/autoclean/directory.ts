@@ -1,47 +1,55 @@
-import {
-  type LogKind,
-  type LogOutcome,
-  type TrashCandidate,
+import type {
+  LogKind,
+  LogOutcome,
+  TrashCandidate,
 } from "../../shared/utils/autoclean";
 import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
 import { keys } from "../storage/keys";
 import { getJson, setJson } from "../storage/kv";
-import { deletePrefix, listAll, mutateJson, readJson, type FolderBucket } from "../sync/r2-bucket";
+import { mutateJson, readJson } from "../sync/r2-bucket";
+import type { FolderBucket } from "../sync/r2-bucket";
+import type {
+  AutocleanStateDocument,
+  DeadLetterDocument,
+  OutboxDocument,
+  RunDocument,
+  StoredFileEvent,
+  WriteLogDocument,
+} from "../sync/r2-layout";
 import {
-  type AutocleanStateDocument,
-  type DeadLetterDocument,
-  type IdemPointer,
-  type OutboxDocument,
-  type RunDocument,
-  type StoredFileEvent,
-  type WriteLogDocument,
   autocleanStateKey,
   deadLetterKey,
-  eventIdemKey,
-  eventKey,
-  runKey,
-  safeObjectId,
-  statsPrefix,
   writeLogKey,
 } from "../sync/r2-layout";
+import {
+  ACTIVE_RUN,
+  ARCHIVE_DEAD,
+  ARCHIVE_EVENT,
+  ARCHIVE_ITEM,
+  ARCHIVE_RUN,
+  CLEANABLE_ITEM,
+  DEAD_FILE,
+  EVENT_FILE,
+  ITEM_FILE,
+  RUN_FILE,
+  archivedRest,
+  deleteLiveAndArchive,
+  findStoredEvent,
+  keysMatching,
+  purgeEventTree,
+  purgeRunTree,
+  readDoc,
+  removeKey,
+} from "../sync/r2-purge";
 import type { TransferItem } from "../storage/types";
 import { getBlobBinding } from "../sync/runtime";
 import { purgeTrashed } from "../utils/db";
 import type { AutocleanDirectory, AutocleanState } from "./types";
 
 const CLEANABLE_RUN = new Set(["success", "failed", "error"]);
-const ACTIVE_RUN = new Set(["queued", "running"]);
-const RUN_FILE = /^\.folder\/sync\/runs\/[^/]+\.json$/;
-const EVENT_FILE = /^\.folder\/events\/[^/]+\.json$/;
-const ITEM_FILE = /^\.folder\/sync\/items\/[^/]+\/[^/]+\.json$/;
-const DEAD_FILE = /^\.folder\/sync\/dead-letters\/[^/]+\.json$/;
 const WRITE_FILE = /^\.folder\/write-log\/[^/]+\.json$/;
 const OUTBOX_FILE = /^\.folder\/outbox\/[^/]+\.json$/;
-const ARCHIVE_EVENT = /^\.folder\/archive\/\d{4}-\d{2}\/events\/[^/]+\.json$/;
-const ARCHIVE_ITEM = /^\.folder\/archive\/\d{4}-\d{2}\/sync\/items\/[^/]+\/[^/]+\.json$/;
-const ARCHIVE_DEAD = /^\.folder\/archive\/\d{4}-\d{2}\/sync\/dead-letters\/[^/]+\.json$/;
-const ARCHIVE_RUN = /^\.folder\/archive\/\d{4}-\d{2}\/sync\/runs\/[^/]+\.json$/;
 
 let memoryLastRunAt: number | null = null;
 let override: AutocleanDirectory | null = null;
@@ -70,36 +78,6 @@ async function scope() {
   const bucket = await bucketRepository.getByUser(userId);
   if (!bucket) return null;
   return { userId, bucketName: bucket.name };
-}
-
-async function readDoc<T>(bucket: FolderBucket, key: string): Promise<T | null> {
-  try {
-    return (await readJson<T>(bucket, key))?.value ?? null;
-  } catch (error) {
-    console.error("Automatic cleanup skipped one unreadable record", named(error));
-    return null;
-  }
-}
-
-async function keysMatching(bucket: FolderBucket, prefix: string, pattern: RegExp) {
-  const keys: string[] = [];
-  for (const object of await listAll(bucket, prefix)) {
-    if (object.key && pattern.test(object.key)) keys.push(object.key);
-  }
-  return keys;
-}
-
-async function archivedRest(bucket: FolderBucket, rest: string) {
-  const suffix = `/${rest}`;
-  const found: string[] = [];
-  for (const key of await keysMatching(bucket, ".folder/archive/", /^\.folder\/archive\/\d{4}-\d{2}\//)) {
-    if (key.endsWith(suffix)) found.push(key);
-  }
-  return found;
-}
-
-async function removeKey(bucket: FolderBucket, key: string) {
-  if (await bucket.head(key)) await bucket.delete(key);
 }
 
 type Located<T> = { key: string; value: T };
@@ -289,40 +267,15 @@ const liveDirectory: AutocleanDirectory = {
   },
 };
 
-async function deleteLiveAndArchive(bucket: FolderBucket, liveKey: string) {
-  const rest = liveKey.startsWith(".folder/") ? liveKey.slice(".folder/".length) : liveKey;
-  let removed = 0;
-  if (await bucket.head(liveKey)) {
-    await bucket.delete(liveKey);
-    removed += 1;
-  }
-  for (const key of await archivedRest(bucket, rest)) {
-    await bucket.delete(key);
-    removed += 1;
-  }
-  return removed;
-}
-
 async function deleteOne(bucket: FolderBucket, kind: LogKind, id: string) {
   if (kind === "sync-runs") {
     const runs = await runRecords(bucket);
     const run = runs.find((row) => row.value.id === id);
     if (!run || !CLEANABLE_RUN.has(String(run.value.status || ""))) return false;
-    const itemKeys = [
-      ...await keysMatching(bucket, `.folder/sync/items/${safeObjectId(id)}/`, /\.json$/),
-      ...await keysMatching(bucket, ".folder/archive/", ARCHIVE_ITEM),
-    ];
-    let removed = 0;
-    for (const key of itemKeys) {
-      if (!key.includes(`/sync/items/${safeObjectId(id)}/`)) continue;
-      const item = await readDoc<TransferItem>(bucket, key);
-      if (!item || (item.status !== "done" && item.status !== "skipped")) continue;
-      await removeKey(bucket, key);
-      removed += 1;
-    }
-    await deletePrefix(bucket, statsPrefix(id));
-    removed += await deleteLiveAndArchive(bucket, runKey(id));
-    return removed > 0;
+    return await purgeRunTree(bucket, id, {
+      itemStatuses: CLEANABLE_ITEM,
+      removeDeadLetters: false,
+    }) > 0;
   }
   if (kind === "dead-letters") {
     const live = deadLetterKey(id);
@@ -352,20 +305,9 @@ async function deleteOne(bucket: FolderBucket, kind: LogKind, id: string) {
     return true;
   }
   if (kind === "file-events") {
-    const live = eventKey(id);
-    const copies = [live, ...await archivedRest(bucket, live.slice(".folder/".length))];
-    const event = (await Promise.all(copies.map(key => readDoc<StoredFileEvent>(bucket, key)))).find(Boolean);
+    const event = await findStoredEvent(bucket, id);
     if (!event || event.status !== "processed") return false;
-    await deletePrefix(bucket, `.folder/events/${safeObjectId(id)}/deliveries/`);
-    if (event.idempotencyKey) await removeKey(bucket, eventIdemKey(event.idempotencyKey));
-    else {
-      for (const object of await listAll(bucket, ".folder/events/idem/")) {
-        if (!object.key) continue;
-        const pointer = await readDoc<IdemPointer>(bucket, object.key);
-        if (pointer?.eventId === id) await removeKey(bucket, object.key);
-      }
-    }
-    return await deleteLiveAndArchive(bucket, live) > 0;
+    return await purgeEventTree(bucket, id) > 0;
   }
   if (kind === "write-log") {
     const key = writeLogKey(id);

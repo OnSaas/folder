@@ -14,6 +14,10 @@ describe("api guard", () => {
     assert.equal(shouldProtectApi("/api/auth/logout"), true);
     assert.equal(shouldProtectApi("/api/bucket"), true);
     assert.equal(shouldProtectApi("/api/storages"), true);
+    assert.equal(shouldProtectApi("/api/transfers"), true);
+    assert.equal(shouldProtectApi("/api/transfers/run-1"), true);
+    assert.equal(shouldProtectApi("/api/transfers/activity"), true);
+    assert.equal(shouldProtectApi("/api/transfers/activity/evt-1"), true);
     assert.equal(shouldProtectApi("/api/mounts/b2/list"), true);
     assert.equal(shouldProtectApi("/preview/docs/a.png"), true);
     assert.equal(shouldProtectApi("/upload/root/complete/x/y/z"), true);
