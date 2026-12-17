@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { storageTypeIcon } from "~/utils/storage-icon";
+
 const { t } = useI18n();
 const toast = useAppToast();
 const config = useRuntimeConfig();
@@ -50,18 +52,6 @@ function ratio(item: Row) {
   if (used == null || !quota.value) return null;
   return Math.min(100, (used / quota.value) * 100);
 }
-const typeIcons: Record<string, string> = {
-  s3: "lucide:database",
-  r2: "lucide:cloud",
-  webdav: "lucide:plug",
-  openlist: "lucide:list-tree",
-  onedrive: "lucide:cloud",
-  gdrive: "lucide:cloud",
-};
-function typeIcon(type: string) {
-  return typeIcons[type] || "lucide:hard-drive";
-}
-
 function openForm(item?: Row) {
   editingId.value = item?.id || "";
   editing.value = item ? { ...defaults(), ...item.config, type: item.type, name: item.name, mountPath: item.mountPath } : defaults();
@@ -266,7 +256,9 @@ function status(item: Row) {
       <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-md border border-default px-3 py-3">
         <div class="flex h-8 min-w-0 items-center gap-2">
           <UTooltip :text="typeLabel(item)">
-            <Icon :name="typeIcon(item.type)" class="size-4 shrink-0 text-muted" />
+            <span class="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+              <Icon :name="storageTypeIcon(item.type)" class="size-5" />
+            </span>
           </UTooltip>
           <StatusDot
             :label="status(item)"
@@ -300,11 +292,24 @@ function status(item: Row) {
     </UModal>
     <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'settings.addStorage')">
       <template #body>
-        <div v-if="step === 1" class="space-y-3">
-          <UFormField :label="t('operations.storageType')">
-            <USelect v-model="editing.type" :items="types" class="w-full" />
-          </UFormField>
-        </div>
+        <fieldset v-if="step === 1" class="grid gap-2">
+          <legend class="mb-2 text-sm font-medium">{{ t("operations.storageType") }}</legend>
+          <button
+            v-for="type in types"
+            :key="type.value"
+            type="button"
+            :aria-pressed="editing.type === type.value"
+            class="flex min-h-11 w-full items-center gap-3 rounded-md border px-3 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            :class="editing.type === type.value
+              ? 'border-primary bg-primary/10 text-primary hover:bg-primary/15'
+              : 'border-default hover:border-primary/50 hover:bg-primary/5'"
+            @click="editing.type = type.value"
+          >
+            <Icon :name="storageTypeIcon(type.value)" class="size-5 shrink-0" aria-hidden="true" />
+            <span class="flex-1">{{ type.label }}</span>
+            <Icon v-if="editing.type === type.value" name="lucide:check" class="size-5 shrink-0" aria-hidden="true" />
+          </button>
+        </fieldset>
         <form v-else id="storage-form" class="grid gap-3" @submit.prevent="save">
           <p v-if="formError" class="text-sm text-error">{{ formError }}</p>
           <UFormField :label="t('operations.name')">

@@ -143,7 +143,7 @@ describe("aside groups", () => {
   it("keeps mount order and passes display names through", () => {
     const groups = buildAsideGroups(
       labels,
-      [mount("b2", "Backblaze B2"), mount("r2")],
+      [mount("b2", "Backblaze B2"), { ...mount("r2"), type: "r2" }],
       (name) => `· ${name}`
     );
     const storage = groups.find((group) => group.key === "storage")!;
@@ -154,5 +154,6 @@ describe("aside groups", () => {
     assert.equal(storage.items[0]!.label, "· Backblaze B2");
     assert.equal(storage.items[0]!.icon, "lucide:hard-drive");
     assert.equal(storage.items[1]!.label, "· r2");
+    assert.equal(storage.items[1]!.icon, "lucide:server");
   });
 });
