@@ -1,3 +1,4 @@
+import { notifyRun } from "../notifications/notify";
 import { nudgeAutoclean } from "../autoclean/nudge";
 import { ulid } from "ulidx";
 import { getSyncStore } from "../sync/runtime";
@@ -42,7 +43,8 @@ export async function executeImmediateTransfer(
   copy: (runId: string, copied: (bytes: number, count?: number) => Promise<void>) => Promise<{
     result: TransferResult;
     removeSource?: () => Promise<void>;
-  }>
+  }>,
+  event?: Parameters<typeof notifyRun>[2],
 ) {
   const id = ulid();
   const startedAt = Date.now();
@@ -126,6 +128,9 @@ export async function executeImmediateTransfer(
       journal.saveRun(run),
       journal.saveItem({ ...item, updatedAt: run.finishedAt }),
     ]);
+    if (results[0].status === "fulfilled") {
+      await notifyRun(run, input.sourcePath.split("/").filter(Boolean).at(-1) || id, event);
+    }
     for (const result of results) {
       if (result.status === "rejected") throw result.reason;
     }

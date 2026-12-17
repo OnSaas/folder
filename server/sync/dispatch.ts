@@ -1,3 +1,4 @@
+import { dispatchNotification } from "../notifications/notify";
 import { eligibleReplayRun, isDeadLetterQueue, saveDeadLetter } from "./dead-letters";
 import { R2SyncStore } from "./r2";
 import {
@@ -13,6 +14,10 @@ import type { SyncQueueBatchLike, SyncQueueMessage } from "./queue";
 import { retryDelaySeconds, sendSyncMessage } from "./queue";
 
 export async function handleSyncMessage(message: SyncQueueMessage): Promise<void> {
+  if (message.type === "webhook") {
+    await dispatchNotification(message.notification, message.recipients);
+    return;
+  }
   const store = requireSyncStore();
   if (message.type === "tick") {
     await runSchedulerTick({ store });

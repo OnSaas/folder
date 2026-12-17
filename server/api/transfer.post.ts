@@ -103,7 +103,8 @@ export default defineEventHandler(async (event) => {
       }
       await copiedBytes(result.bytes);
       return { result: { ...result, warning: move ? SOURCE_RETAINED : undefined } };
-    }
+    },
+    event,
   );
   if (!result.cancelled) {
     if (fromStorage !== "primary") {

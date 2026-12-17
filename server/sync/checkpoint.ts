@@ -1,3 +1,4 @@
+import { notifyRun } from "../notifications/notify";
 import type { SyncJob, SyncRun } from "../storage/types";
 import type { SyncStore } from "./store";
 
@@ -15,5 +16,6 @@ export async function stopAtCheckpoint(store: SyncStore, run: SyncRun, job: Sync
   await store.setCurrentPath(run.id, null);
   await store.saveRun(run);
   await store.unlockJob(job.id, now, run.id);
+  await notifyRun(run, job.name);
   return true;
 }

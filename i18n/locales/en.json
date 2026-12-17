@@ -715,5 +715,43 @@
     "today": "Today",
     "yesterday": "Yesterday",
     "earlier": "Earlier"
+  },
+  "webhooks": {
+    "title": "Notifications",
+    "hint": "Send task results to up to 10 public HTTPS endpoints. Folder pauses a webhook after five consecutive delivery failures",
+    "add": "Add",
+    "edit": "Edit",
+    "test": "Test",
+    "reenable": "Re-enable",
+    "enable": "Enable",
+    "disable": "Disable",
+    "delete": "Delete",
+    "deleteHint": "Delete the webhook {name}?",
+    "cancel": "Cancel",
+    "save": "Save",
+    "name": "Name",
+    "url": "HTTPS URL",
+    "secret": "Signing secret",
+    "secretHint": "Optional. Folder signs the raw JSON body with HMAC-SHA-256 and sends the lowercase hex digest as sha256=… in X-Folder-Signature",
+    "events": "Events",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "autoDisabled": "Auto-disabled",
+    "delivered": "Delivered",
+    "failed": "Failed",
+    "noDelivery": "No deliveries yet",
+    "empty": "No webhooks yet",
+    "actions": "Actions for {name}",
+    "testSent": "Test delivered",
+    "testFailed": "Test failed",
+    "invalid": "Check the name, public HTTPS URL and selected events",
+    "event": {
+      "sync-completed": "Sync completed",
+      "sync-failed": "Sync failed",
+      "sync-cancelled": "Sync cancelled",
+      "transfer-completed": "Transfer completed",
+      "transfer-failed": "Transfer failed",
+      "transfer-cancelled": "Transfer cancelled"
+    }
   }
 }

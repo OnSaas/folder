@@ -715,5 +715,43 @@
     "today": "今天",
     "yesterday": "昨天",
     "earlier": "更早"
+  },
+  "webhooks": {
+    "title": "通知",
+    "hint": "将任务结果发送至最多 10 个公网 HTTPS 地址。连续投递失败五次后，Folder 会暂停此 Webhook",
+    "add": "添加",
+    "edit": "编辑",
+    "test": "测试",
+    "reenable": "重新启用",
+    "enable": "启用",
+    "disable": "停用",
+    "delete": "删除",
+    "deleteHint": "删除 Webhook「{name}」？",
+    "cancel": "取消",
+    "save": "保存",
+    "name": "名称",
+    "url": "HTTPS 地址",
+    "secret": "签名密钥",
+    "secretHint": "选填。Folder 使用 HMAC-SHA-256 对原始 JSON 请求体签名，并将小写十六进制摘要以 sha256=… 的格式写入 X-Folder-Signature 请求头",
+    "events": "事件",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "autoDisabled": "已自动停用",
+    "delivered": "投递成功",
+    "failed": "投递失败",
+    "noDelivery": "暂无投递",
+    "empty": "暂无 Webhook",
+    "actions": "{name} 的操作",
+    "testSent": "测试投递成功",
+    "testFailed": "测试投递失败",
+    "invalid": "请检查名称、可公开访问的 HTTPS 地址和所选事件",
+    "event": {
+      "sync-completed": "同步完成",
+      "sync-failed": "同步失败",
+      "sync-cancelled": "同步已取消",
+      "transfer-completed": "传输完成",
+      "transfer-failed": "传输失败",
+      "transfer-cancelled": "传输已取消"
+    }
   }
 }
