@@ -115,14 +115,14 @@ const onUpload = async (event: Event) => {
             color="neutral"
             variant="outline"
             icon="lucide:folder-plus"
-            class="h-9 flex-1 justify-center px-2.5 sm:h-8 sm:flex-initial"
+            class="h-[50px] flex-1 justify-center px-2.5 sm:h-8 sm:flex-initial [@media(pointer:coarse)]:min-h-[50px]!"
             @click="mkdirOpen = true"
           >
             {{ t("common.new") }}
           </UButton>
           <label class="flex-1 sm:flex-initial">
             <span
-              class="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8 [@media(pointer:coarse)]:min-h-11"
+              class="inline-flex h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
             >
               <Icon :name="uploading ? 'lucide:loader-circle' : 'lucide:upload'" :class="{ 'animate-spin': uploading }" class="size-4" />
               {{ t(uploading ? "common.loading" : "settings.uploadHere") }}

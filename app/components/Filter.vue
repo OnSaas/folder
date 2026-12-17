@@ -33,13 +33,13 @@ const hasFilters = computed(() => {
 </script>
 <template>
   <AppPopover v-model:open="open" arrow modal :ui="{ content: 'pointer-events-auto z-50 overflow-y-auto' }">
-    <UChip :show="hasFilters" inset>
+    <UChip :show="hasFilters" inset class="h-[50px] sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!">
       <UButton
         icon="lucide:filter"
         color="neutral"
         variant="outline"
         square
-        class="h-9 w-9 sm:h-8 sm:w-8 max-sm:h-11 max-sm:w-11"
+        class="h-[50px] w-[50px] sm:h-8 sm:w-8 [@media(pointer:coarse)]:min-h-[50px]! [@media(pointer:coarse)]:min-w-[50px]!"
         :aria-label="$t('filter.open')"
       />
     </UChip>

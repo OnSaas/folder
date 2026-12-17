@@ -53,7 +53,7 @@ const items = computed(() => [[
         variant="solid"
         icon="lucide:upload"
         :label="t('upload.files')"
-        class="h-9 w-full justify-center sm:h-8 sm:w-auto max-sm:h-11"
+        class="h-[50px] w-full justify-center sm:h-8 sm:w-auto [@media(pointer:coarse)]:min-h-[50px]!"
       />
     </AppDropdownMenu>
     <input
