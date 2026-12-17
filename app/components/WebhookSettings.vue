@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from "@nuxt/ui";
-import { DEFAULT_WEBHOOK_EVENTS, MAX_WEBHOOKS, WEBHOOK_EVENTS, type WebhookDetails, type WebhookView } from "~~/shared/webhooks";
+import {
+  DEFAULT_WEBHOOK_EVENTS, DEFAULT_WEBHOOK_TEMPLATES, MAX_WEBHOOKS, MAX_WEBHOOK_TEMPLATE_LENGTH,
+  WEBHOOK_EVENTS, WEBHOOK_PAYLOAD_FORMATS, WEBHOOK_TEMPLATE_FIELDS, type WebhookDetails, type WebhookView,
+} from "~~/shared/webhooks";
 
 const { t, locale } = useI18n();
 const { ask } = useConfirm();
@@ -13,6 +16,12 @@ const busy = ref(false);
 const showSecret = ref(false);
 const error = ref("");
 
+const payloadFormats = computed(() => WEBHOOK_PAYLOAD_FORMATS.map(value => ({
+  value, label: t("webhooks.format." + value),
+})));
+
+const placeholders = WEBHOOK_TEMPLATE_FIELDS.map(key => ({ key, token: "{{" + key + "}}" }));
+
 const timeFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeStyle: "short" }));
 
 function add() {
@@ -20,7 +29,7 @@ function add() {
   showSecret.value = false;
   draft.value = {
     id: "", name: "", url: "", enabled: true, events: [...DEFAULT_WEBHOOK_EVENTS], secret: "",
-    autoDisabled: false, lastDelivery: null,
+    autoDisabled: false, lastDelivery: null, payloadFormat: "event", ...DEFAULT_WEBHOOK_TEMPLATES,
   };
 }
 
@@ -60,9 +69,9 @@ function save() {
   const values = draft.value;
   if (!values) return;
   return action(async () => {
-    const { name, url, enabled, events, secret, id } = values;
+    const { name, url, enabled, events, secret, id, payloadFormat, titleTemplate, bodyTemplate } = values;
     data.value = await $fetch<{ webhooks: WebhookView[] }>(id ? endpoint(id) : api, {
-      method: id ? "PUT" : "POST", body: { name, url, enabled, events, secret },
+      method: id ? "PUT" : "POST", body: { name, url, enabled, events, secret, payloadFormat, titleTemplate, bodyTemplate },
     });
     draft.value = null;
   });
@@ -150,6 +159,31 @@ function menu(row: WebhookView): DropdownMenuItem[][] {
         </div>
       </UFormField>
 
+      <UFormField :label="t('webhooks.payloadFormat')">
+        <USelect v-model="draft.payloadFormat" :items="payloadFormats" class="w-full" />
+      </UFormField>
+      <template v-if="draft.payloadFormat === 'title-body'">
+        <UFormField v-for="field in (['titleTemplate', 'bodyTemplate'] as const)" :key="field">
+          <template #label>
+            <span class="inline-flex items-center gap-1">
+              {{ t('webhooks.' + field) }}
+              <InfoHint :label="t('webhooks.templateHelp', { field: t('webhooks.' + field) })">
+                <ul>
+                  <li v-for="{ key, token } in placeholders" :key="key">
+                    <code>{{ token }}</code> · {{ t('webhooks.placeholder.' + key) }}
+                  </li>
+                </ul>
+                <p>{{ t('webhooks.templateHint', { max: MAX_WEBHOOK_TEMPLATE_LENGTH }) }}</p>
+              </InfoHint>
+            </span>
+          </template>
+          <UInput v-if="field === 'titleTemplate'" v-model="draft[field]" :maxlength="MAX_WEBHOOK_TEMPLATE_LENGTH"
+            :placeholder="DEFAULT_WEBHOOK_TEMPLATES[field]" class="w-full" />
+          <UTextarea v-else v-model="draft[field]" :maxlength="MAX_WEBHOOK_TEMPLATE_LENGTH"
+            :placeholder="DEFAULT_WEBHOOK_TEMPLATES[field]" :rows="3" class="w-full" />
+        </UFormField>
+      </template>
+
       <fieldset class="min-w-0">
         <legend class="mb-1 text-sm font-medium">{{ t("webhooks.events") }}</legend>
         <div class="grid gap-x-6 sm:grid-cols-2">
@@ -160,17 +194,17 @@ function menu(row: WebhookView): DropdownMenuItem[][] {
       </fieldset>
       <USwitch v-model="draft.enabled" :label="t('webhooks.enabled')" />
       <div class="flex justify-end gap-2">
-        <UButton color="neutral" variant="outline" type="button" :disabled="busy" @click="draft = null">
+        <UButton color="neutral" variant="outline" type="button" icon="lucide:x" :disabled="busy" @click="draft = null">
           {{ t("webhooks.cancel") }}
         </UButton>
-        <UButton type="submit" :loading="busy" :disabled="!draft.name.trim() || !draft.events.length">{{ t("webhooks.save") }}</UButton>
+        <UButton type="submit" icon="lucide:check" :loading="busy" :disabled="!draft.name.trim() || !draft.events.length">{{ t("webhooks.save") }}</UButton>
       </div>
     </form>
 
     <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
     <div v-if="status === 'error'" class="flex items-center gap-2 text-sm text-error" role="alert">
       {{ t("errors.generic") }}
-      <UButton size="xs" color="neutral" variant="outline" @click="refresh()">{{ t("settings.mcpRetry") }}</UButton>
+      <UButton size="xs" color="neutral" variant="outline" icon="lucide:refresh-cw" @click="refresh()">{{ t("settings.mcpRetry") }}</UButton>
     </div>
     <p v-else-if="status === 'pending'" role="status" class="text-sm text-muted">{{ t("settings.mcpLoading") }}</p>
     <p v-else-if="!data?.webhooks.length && !draft" class="rounded-md border border-dashed border-default px-3 py-5 text-sm text-muted">

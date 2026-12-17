@@ -1,4 +1,7 @@
-import { MAX_WEBHOOKS, WEBHOOK_EVENTS, type DeliveryStatus, type WebhookDetails, type WebhookEvent, type WebhookView } from "../../shared/webhooks";
+import {
+  DEFAULT_WEBHOOK_TEMPLATES, MAX_WEBHOOKS, MAX_WEBHOOK_TEMPLATE_LENGTH, WEBHOOK_EVENTS,
+  type DeliveryStatus, type WebhookDetails, type WebhookEvent, type WebhookPayloadSettings, type WebhookView,
+} from "../../shared/webhooks";
 import { keys } from "../storage/keys";
 import { getJson, setJson } from "../storage/kv";
 import { mutateJson, putJson, readJson } from "../sync/r2-bucket";
@@ -7,7 +10,7 @@ import { getBlobBinding } from "../sync/runtime";
 import { decryptSecret, encryptSecret } from "../utils/storage-secret";
 import { FAILURE_THRESHOLD, validateWebhookUrl } from "./delivery";
 
-export type Webhook = {
+export type Webhook = Partial<WebhookPayloadSettings> & {
   id: string;
   revision: string;
   name: string;
@@ -50,7 +53,12 @@ export async function decryptTarget(hook: Webhook) {
     decryptSecret(hook.endpoint),
     hook.signingSecret ? decryptSecret(hook.signingSecret) : "",
   ]);
-  return { url, secret };
+  return {
+    url, secret,
+    payloadFormat: hook.payloadFormat ?? "event",
+    titleTemplate: hook.titleTemplate || DEFAULT_WEBHOOK_TEMPLATES.titleTemplate,
+    bodyTemplate: hook.bodyTemplate || DEFAULT_WEBHOOK_TEMPLATES.bodyTemplate,
+  };
 }
 
 export async function webhookDetails(hook: Webhook): Promise<WebhookDetails> {
@@ -105,8 +113,15 @@ export async function saveWebhook(hooks: Webhook[], id: string | undefined, inpu
   const url = typeof body?.url === "string" ? body.url.trim() : "";
   const secret = body?.secret ?? "";
   const events = body?.events;
+  const { payloadFormat = previous?.payloadFormat ?? "event",
+    titleTemplate = previous?.titleTemplate ?? "",
+    bodyTemplate = previous?.bodyTemplate ?? "",
+  } = body ?? {};
   if (!name || name.length > 120 || !url || url.length > 2048 || typeof secret !== "string" || secret.length > 512
     || typeof body?.enabled !== "boolean" || !Array.isArray(events) || !events.length
+    || (payloadFormat !== "event" && payloadFormat !== "title-body")
+    || typeof titleTemplate !== "string" || titleTemplate.length > MAX_WEBHOOK_TEMPLATE_LENGTH
+    || typeof bodyTemplate !== "string" || bodyTemplate.length > MAX_WEBHOOK_TEMPLATE_LENGTH
     || events.length > WEBHOOK_EVENTS.length || events.some(event => !WEBHOOK_EVENTS.includes(event))) {
     throw createError({ status: 400, message: "Invalid webhook settings" });
   }
@@ -121,6 +136,9 @@ export async function saveWebhook(hooks: Webhook[], id: string | undefined, inpu
   const next: Webhook = {
     id: previous?.id ?? crypto.randomUUID(),
     revision: previous && sameTarget ? previous.revision : crypto.randomUUID(),
+    payloadFormat,
+    titleTemplate: titleTemplate.trim() ? titleTemplate : undefined,
+    bodyTemplate: bodyTemplate.trim() ? bodyTemplate : undefined,
     name, enabled: body.enabled, events: [...new Set<WebhookEvent>(events)],
     endpoint: sameTarget && previous ? previous.endpoint : await encryptSecret(endpoint),
     signingSecret: secret ? (sameTarget && previous ? previous.signingSecret : await encryptSecret(secret)) : undefined,

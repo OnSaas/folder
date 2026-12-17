@@ -744,7 +744,26 @@
     "actions": "{name} 的操作",
     "testSent": "测试投递成功",
     "testFailed": "测试投递失败",
-    "invalid": "请检查名称、可公开访问的 HTTPS 地址和所选事件",
+    "payloadFormat": "负载格式",
+    "format": {
+      "event": "事件 JSON",
+      "title-body": "标题和正文（兼容 OnPush）"
+    },
+    "titleTemplate": "标题模板",
+    "bodyTemplate": "正文模板",
+    "templateHelp": "{field}的占位符",
+    "templateHint": "最多 {max} 字符 · 留空使用默认模板 · 未知占位符原样保留",
+    "placeholder": {
+      "taskName": "任务名称",
+      "event": "事件",
+      "status": "状态",
+      "time": "UTC 时间",
+      "copied": "复制数量",
+      "failed": "失败数量",
+      "skipped": "跳过数量",
+      "bytes": "格式化大小"
+    },
+    "invalid": "请检查名称、可公开访问的 HTTPS 地址、所选事件和负载设置",
     "event": {
       "sync-completed": "同步完成",
       "sync-failed": "同步失败",
