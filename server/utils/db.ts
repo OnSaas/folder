@@ -617,7 +617,7 @@ function expandTrashSelection(trash: FileRecord[], requested: FileRecord[]) {
   return [...selected.values()];
 }
 
-async function deleteTrashBlob(file: FileRecord) {
+export async function deleteTrashBlob(file: FileRecord) {
   if (file.type === "folder") return;
   const driver = getDriver();
   if (file.trashKey) {

@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 };
 
 import {
-  AUTOCLEAN_LOG_BATCH,
   DEFAULT_AUTOCLEAN_SETTINGS,
   formatStorageSize,
   parseAutocleanSettings,
@@ -28,10 +27,11 @@ import { setDriverOverride } from "../storage/drivers";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
-import { resetAutocleanMemory, setAutocleanDirectory } from "../autoclean/directory";
+import { setAutocleanDirectory } from "../autoclean/directory";
 import { previewAutocleanTrash, readAutocleanSettings, runAutoclean, saveAutocleanSettings } from "../autoclean/run";
 import { nudgeAutoclean, nudgeAutocleanFromPoll } from "../autoclean/nudge";
 import { MemoryFolderBucket } from "../sync/r2-memory";
+import { LOG_PAGE } from "../autoclean/logs";
 import { listAll } from "../sync/r2-bucket";
 import { archiveOldRecords } from "../sync/r2-archive";
 import {
@@ -207,7 +207,6 @@ async function withStore(run: (ctx: Ctx) => Promise<void>) {
   setKvOverride(kv);
   const driver = new MemoryDriver("primary");
   setDriverOverride("primary", driver);
-  resetAutocleanMemory();
   setAutocleanDirectory(null);
   try {
     await run({ bucket, writes, driver });
@@ -215,7 +214,6 @@ async function withStore(run: (ctx: Ctx) => Promise<void>) {
     setAutocleanDirectory(null);
     setKvOverride(null);
     setDriverOverride("primary", null);
-    resetAutocleanMemory();
     runtime.__env__ = previous;
   }
 }
@@ -445,21 +443,90 @@ describe("autoclean store", () => {
     });
   });
 
-  it("stops at the batch limit and continues on a later run", async () => {
+  it("bounds storage requests and resumes a large backlog after the persisted cursor", async () => {
+    await withStore(async ({ bucket, writes }) => {
+      const total = LOG_PAGE * 4 + 5;
+      for (let i = 0; i < total; i++) {
+        const id = `write-${String(i).padStart(4, "0")}`;
+        await put(bucket, writeLogKey(id), { id, stage: "completed", updatedAt: OLD + i });
+      }
+      await saveAutocleanSettings({ ...enabledLogs, logKeepDays: 1 });
+      writes.length = 0;
+      const list = bucket.list.bind(bucket);
+      const get = bucket.get.bind(bucket);
+      const remove = bucket.delete.bind(bucket);
+      let requests = 0;
+      let batches = 0;
+      const cursors = new Set<string>();
+      bucket.list = async options => {
+        requests++;
+        assert.ok(options?.limit && options.limit <= LOG_PAGE);
+        if (options?.prefix === ".folder/write-log/" && options.cursor) cursors.add(options.cursor);
+        return list(options);
+      };
+      bucket.get = async (...args) => { requests++; return get(...args); };
+      bucket.delete = async keys => {
+        batches++;
+        assert.ok(Array.isArray(keys));
+        await remove(keys);
+      };
+      let deleted = 0;
+      for (let pass = 0; pass < 5; pass++) {
+        requests = 0;
+        batches = 0;
+        const result = await runAutoclean(NOW + pass * 7 * 60 * 60 * 1000);
+        const expected = pass < 4 ? LOG_PAGE : 5;
+        assert.equal(result.deletedLogs, expected);
+        assert.equal(result.failed, 0);
+        assert.ok(requests < 65);
+        assert.equal(batches, 1);
+        deleted += result.deletedLogs;
+      }
+      bucket.list = list;
+      assert.equal(cursors.size, 4);
+      assert.equal(deleted, total);
+      assert.equal(await count(bucket, WRITES), 0);
+      assert.deepEqual(writes, []);
+    });
+  });
+
+  it("uses a global count across pages and preserves the newest rows", async () => {
     await withStore(async ({ bucket }) => {
-      for (let i = 0; i < AUTOCLEAN_LOG_BATCH + 5; i += 1) await insertRun(bucket, `run-${String(i).padStart(4, "0")}`, "success", OLD + i);
-      await insertRun(bucket, "run-running", "running", OLD);
-      await saveAutocleanSettings({ ...enabledLogs, logKeepCount: 10, logKeepDays: 1 });
-      const first = await runAutoclean(NOW);
-      assert.equal(first.deletedLogs, AUTOCLEAN_LOG_BATCH);
-      const runs = await docs<{ status: string }>(bucket, RUNS);
-      assert.equal(runs.filter((row) => row.status === "success").length, 5);
-      assert.equal(runs.filter((row) => row.status === "running").length, 1);
-      const second = await runAutoclean(NOW + 7 * 60 * 60 * 1000);
-      assert.equal(second.deletedLogs, 5);
-      const after = await docs<{ status: string }>(bucket, RUNS);
-      assert.equal(after.filter((row) => row.status === "success").length, 0);
-      assert.equal(after.filter((row) => row.status === "running").length, 1);
+      const total = LOG_PAGE + 4;
+      for (let i = 0; i < total; i++) {
+        const id = `write-${String(i).padStart(4, "0")}`;
+        // Newest rows are in the first page, independent of key ordering.
+        await put(bucket, writeLogKey(id), { id, stage: "completed", updatedAt: RECENT - i });
+      }
+      await saveAutocleanSettings(enabledLogs);
+      assert.equal((await runAutoclean(NOW)).deletedLogs, 0);
+      assert.equal((await runAutoclean(NOW + 7 * 60 * 60 * 1000)).deletedLogs, 0);
+      await runAutoclean(NOW + 14 * 60 * 60 * 1000);
+      await runAutoclean(NOW + 21 * 60 * 60 * 1000);
+      assert.deepEqual(await ids(bucket, WRITES), Array.from({ length: 10 }, (_, i) => `write-000${i}`));
+    });
+  });
+
+  it("allows only one concurrent claimant to scan, even for an empty batch", async () => {
+    await withStore(async ({ bucket, writes }) => {
+      await saveAutocleanSettings(enabledLogs);
+      writes.length = 0;
+      const putState = bucket.put.bind(bucket);
+      let claims = 0;
+      let release!: () => void;
+      const ready = new Promise<void>(resolve => { release = resolve; });
+      bucket.put = async (key, value, options) => {
+        if (key === autocleanStateKey() && options?.onlyIf?.etagDoesNotMatch === "*") {
+          if (++claims === 2) release();
+          await ready;
+        }
+        return putState(key, value, options);
+      };
+      const results = await Promise.all([runAutoclean(NOW), runAutoclean(NOW)]);
+      assert.equal(claims, 2);
+      assert.deepEqual(results.map(result => result.skipped).sort(), ["idle", "throttled"]);
+      assert.equal((await runAutoclean(NOW + 1)).skipped, "throttled");
+      assert.deepEqual(writes, []);
     });
   });
 
@@ -474,14 +541,15 @@ describe("autoclean store", () => {
     });
   });
 
-  it("leaves the clock unset when there is nothing to remove", async () => {
+  it("advances the persisted clock when there is nothing to remove", async () => {
     await withStore(async ({ bucket, writes }) => {
       await insertRun(bucket, "fresh", "success", RECENT);
       await saveAutocleanSettings(enabledLogs);
       writes.length = 0;
       const result = await runAutoclean(NOW);
       assert.equal(result.skipped, "idle");
-      assert.equal(await stateCount(bucket), 0);
+      assert.equal(await stateCount(bucket), 1);
+      assert.equal((await runAutoclean(NOW + 1)).skipped, "throttled");
       assert.equal(writes.some((key) => key === keys.autoclean()), false);
     });
   });
@@ -569,6 +637,53 @@ describe("autoclean store", () => {
     });
   });
 
+  it("resumes a large trash folder after deleting at most one chunk", async () => {
+    await withStore(async ({ driver, writes }) => {
+      await seedOwner();
+      await seedTrashed(driver, {
+        id: "tree", name: "Tree", path: "files/Tree", parentId: "root", type: "folder", size: 0, deletedAt: OLD,
+      });
+      for (let i = 0; i < 60; i++) {
+        const name = `child-${String(i).padStart(2, "0")}.txt`;
+        await seedTrashed(driver, {
+          id: name, name, path: `files/Tree/${name}`, parentId: "tree", type: "text", size: 1, deletedAt: RECENT,
+        });
+      }
+      await saveAutocleanSettings({ ...enabledLogs, logsEnabled: false, trashEnabled: true });
+      writes.length = 0;
+      const remove = driver.delete.bind(driver);
+      let deleted = 0;
+      driver.delete = async path => { deleted++; await remove(path); };
+      assert.equal((await runAutoclean(NOW)).deletedTrash, 0);
+      assert.equal(deleted, 49);
+      assert.ok(await fileRepository.get("tree"));
+      const result = await runAutoclean(NOW + 7 * 60 * 60 * 1000);
+      assert.equal(result.deletedTrash, 1);
+      assert.equal(deleted, 60);
+      assert.deepEqual(await fileRepository.listTrash("owner"), []);
+      assert.deepEqual(writes, []);
+    });
+  });
+
+  it("resumes a run tree without deleting failed transfer items", async () => {
+    await withStore(async ({ bucket }) => {
+      await insertRun(bucket, "old", "success", OLD);
+      for (let i = 0; i < 70; i++) {
+        const id = `item-${String(i).padStart(2, "0")}`;
+        await put(bucket, itemKey("old", id), { id, runId: "old", status: i ? "done" : "failed", updatedAt: RECENT });
+      }
+      await saveAutocleanSettings(enabledLogs);
+      assert.equal((await runAutoclean(NOW)).deletedLogs, 0);
+      assert.ok(await bucket.head(runKey("old")));
+      assert.equal(await count(bucket, ITEMS), 39);
+      await runAutoclean(NOW + 7 * 60 * 60 * 1000);
+      const result = await runAutoclean(NOW + 14 * 60 * 60 * 1000);
+      assert.equal(result.deletedLogs, 1);
+      assert.equal(await bucket.head(runKey("old")), null);
+      assert.deepEqual(await ids(bucket, ITEMS), ["item-00"]);
+    });
+  });
+
   it("keeps going when one trash item cannot be removed", async () => {
     await withStore(async ({ bucket, driver }) => {
       await seedOwner();
@@ -585,12 +700,13 @@ describe("autoclean store", () => {
       assert.equal(blocked.deletedTrash, 0);
       assert.equal(blocked.failed, 1);
       assert.ok(await fileRepository.get("bad"));
-      assert.equal(await stateCount(bucket), 0);
+      assert.equal(await stateCount(bucket), 1);
+      assert.equal((await runAutoclean(NOW + 1)).skipped, "throttled");
 
       await seedTrashed(driver, {
         id: "good", name: "good.txt", path: "files/good.txt", parentId: "root", type: "text", size: 4, deletedAt: OLD + 1,
       });
-      const mixed = await runAutoclean(NOW);
+      const mixed = await runAutoclean(NOW + 7 * 60 * 60 * 1000);
       assert.equal(mixed.deletedTrash, 1);
       assert.equal(mixed.failed, 1);
       assert.equal(await fileRepository.get("good"), null);
@@ -605,12 +721,8 @@ describe("autoclean store", () => {
     setAutocleanDirectory({
       async readSettings() { reads++; return null; },
       async writeSettings() {},
-      async readState() { return null; },
-      async writeState() {},
-      async listLogs() { return []; },
-      async deleteLogs() { return { deleted: [], failed: [] }; },
       async listTrash() { return []; },
-      async purgeTrash() { return { deleted: [], failed: [] }; },
+      async clean() { return { skipped: "idle", deletedLogs: 0, deletedTrash: 0, failed: 0 }; },
     });
     try {
       const tasks: Promise<unknown>[] = [];
@@ -638,12 +750,8 @@ describe("autoclean store", () => {
         throw new Error("settings down");
       },
       async writeSettings() {},
-      async readState() { return null; },
-      async writeState() {},
-      async listLogs() { return []; },
-      async deleteLogs() { return { deleted: [], failed: [] }; },
       async listTrash() { return []; },
-      async purgeTrash() { return { deleted: [], failed: [] }; },
+      async clean() { return { skipped: "idle", deletedLogs: 0, deletedTrash: 0, failed: 0 }; },
     });
     try {
       let status = "pending";

@@ -592,3 +592,93 @@ test("migration KV reader only issues GET requests", () => {
   assert.doesNotMatch(reader, /getJson\(`\$\{base\}\/values\//);
   assert.doesNotMatch(source, /storage\/kv\/namespaces\/\$\{[^}]+\}\/(bulk|values\/[^`]*",\s*\{[^}]*method:\s*"PUT")/);
 });
+
+for (const derived of ["l2", "shard"] as const) {
+  test(`an older main commit cannot replace the newer ${derived} publication`, async () => {
+    await fileRepository.create(file("first", "box/First", { type: "folder" }));
+    await fileRepository.create(file("second", "box/First/Second", { type: "folder", parentId: "first" }));
+    const key = derived === "l2" ? L2_INDEX_KEY : directoryShardKey("box", "second");
+    const put = blob.put.bind(blob);
+    let enter!: () => void;
+    let resume!: () => void;
+    const pending = new Promise<void>(resolve => { enter = resolve; });
+    const resumeFirst = new Promise<void>(resolve => { resume = resolve; });
+    let delayed = false;
+    blob.put = async (target, value, options) => {
+      if (target === key && !delayed) {
+        delayed = true;
+        enter();
+        await resumeFirst;
+      }
+      return put(target, value, options);
+    };
+    const older = fileRepository.create(file("older", "box/First/Second/older.txt", { parentId: "second" }));
+    await pending;
+    try {
+      await fileRepository.create(file("newer", "box/First/Second/newer.txt", { parentId: "second" }));
+    } finally {
+      resume();
+      await older;
+    }
+    const source = await blob.head(FILE_INDEX_KEY);
+    const cached = await readJson<{ indexEtag: string }>(blob, key);
+    assert.equal(cached?.value.indexEtag, source?.httpEtag);
+    clearDirectoryIndexMemory(blob);
+    assert.deepEqual((await readDirectory(blob, "box", "second")).records.map(row => row.id), ["older", "newer"]);
+  });
+}
+
+test("a failed main index read never publishes empty derived objects", async () => {
+  await fileRepository.create(file("keep"));
+  await blob.delete(L2_INDEX_KEY);
+  clearDirectoryIndexMemory(blob);
+  const get = blob.get.bind(blob);
+  blob.get = async (key, options) => {
+    if (key === FILE_INDEX_KEY) throw new Error("index unavailable");
+    return get(key, options);
+  };
+  await assert.rejects(readDirectory(blob, "box", "root"), /index unavailable/);
+  assert.equal(await blob.head(L2_INDEX_KEY), null);
+  assert.equal(await blob.head(directoryShardKey("box", "root")), null);
+});
+
+test("rebuilds versionless or obsolete derived objects against the current main index", async () => {
+  await fileRepository.create(file("first"));
+  const old = await readJson<{ indexEtag?: string }>(blob, L2_INDEX_KEY);
+  assert.ok(old);
+  const current = await readJson<FileIndex>(blob, FILE_INDEX_KEY);
+  assert.ok(current);
+  const next = { ...current.value, records: [...current.value.records, file("external")] };
+  await putJson(blob, FILE_INDEX_KEY, next, current.etag);
+  for (const indexEtag of [old.value.indexEtag, undefined]) {
+    await blob.put(L2_INDEX_KEY, JSON.stringify({ ...old.value, indexEtag }));
+    clearDirectoryIndexMemory(blob);
+    assert.deepEqual((await readDirectory(blob, "box", "root")).records.map(row => row.id), ["first", "external"]);
+    assert.equal((await readJson<typeof old.value>(blob, L2_INDEX_KEY))?.value.indexEtag,
+      (await blob.head(FILE_INDEX_KEY))?.httpEtag);
+  }
+});
+
+test("a deep metadata change writes just its shard and favorites never enumerate shards", async () => {
+  await fileRepository.create(file("first", "box/First", { type: "folder" }));
+  await fileRepository.create(file("second", "box/First/Second", { type: "folder", parentId: "first" }));
+  await fileRepository.create(file("leaf", "box/First/Second/leaf.txt", { parentId: "second" }));
+  const puts: string[] = [];
+  const scans: string[] = [];
+  const put = blob.put.bind(blob);
+  const list = blob.list.bind(blob);
+  blob.put = async (key, value, options) => { puts.push(key); return put(key, value, options); };
+  blob.list = async options => { scans.push(options?.prefix ?? ""); return list(options); };
+  const leaf = await fileRepository.get("leaf");
+  assert.ok(leaf);
+  await fileRepository.update({ ...leaf, dimensions: "2x3" }, leaf);
+  assert.deepEqual(puts.filter(key => key.includes(".folder/index")), [FILE_INDEX_KEY, directoryShardKey("box", "second")]);
+
+  puts.length = 0;
+  await favoriteRepository.add("owner", "leaf");
+  assert.deepEqual(puts.filter(key => key.includes(".folder/index")), [FILE_INDEX_KEY, L2_INDEX_KEY]);
+  assert.deepEqual(scans, []);
+  const deep = await readDirectory(blob, "box", "second");
+  assert.deepEqual(deep.favorites.owner, ["leaf"]);
+  assert.equal(deep.records[0]?.dimensions, "2x3");
+});

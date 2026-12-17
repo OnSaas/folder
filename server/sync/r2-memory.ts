@@ -79,7 +79,8 @@ export class MemoryFolderBucket implements FolderBucket {
       .filter(key => key.startsWith(prefix))
       .filter(key => !options?.delimiter || !key.slice(prefix.length).includes(options.delimiter))
       .sort();
-    const start = options?.cursor ? keys.findIndex(key => key > options.cursor!) : 0;
+    const next = options?.cursor ? keys.findIndex(key => key > options.cursor!) : 0;
+    const start = next < 0 ? keys.length : next;
     const slice = keys.slice(Math.max(0, start), Math.max(0, start) + limit);
     const truncated = Math.max(0, start) + limit < keys.length;
     return {

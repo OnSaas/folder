@@ -1,6 +1,7 @@
 import type { BackgroundTask } from "../utils/background";
 import { FOLDER_MEASURE_BUDGET, type FolderMeasure } from "../utils/folder-measure";
-import { deletePrefix, mutateJson, quotedEtag, readJson, readText, type FolderBody, type FolderBucket } from "../sync/r2-bucket";
+import { deletePrefix, pause, putJson, quotedEtag, readJson, readText, SyncStateConflictError, type FolderBucket } from "../sync/r2-bucket";
+import { ETAG_RETRY_LIMIT } from "../sync/r2-layout";
 import type { FileRecord } from "./types";
 import { isHiddenUserPath } from "../utils/state-folder";
 
@@ -23,6 +24,7 @@ export type DirectoryListing = {
 };
 
 export type L2Index = {
+  indexEtag?: string;
   version: 1;
   updatedAt: number;
   buckets: Record<string, { dirs: Record<string, DirectoryListing> }>;
@@ -30,6 +32,7 @@ export type L2Index = {
 };
 
 export type DirectoryShard = {
+  indexEtag?: string;
   version: 1;
   updatedAt: number;
   bucketName: string;
@@ -65,6 +68,9 @@ type DirectorySnapshot<T> = { expires: number; etag: string; value: T };
 type DirectorySlot<T> = { snapshot?: DirectorySnapshot<T>; pending?: Promise<T>; retryAt?: number };
 type DirectoryMemory = { l2?: DirectorySlot<L2Index>; shards: Map<string, DirectorySlot<DirectoryShard>> };
 const directoryCache = new WeakMap<FolderBucket, DirectoryMemory>();
+// An unchanged L2 can serve as the base for the next local patch without a
+// write just to replace its source ETag. Both ETags must still match.
+const unchangedL2 = new WeakMap<FolderBucket, { source: string; storage: string }>();
 
 function directoryMemory(bucket: FolderBucket): DirectoryMemory {
   let entry = directoryCache.get(bucket);
@@ -251,175 +257,88 @@ function parseShard(text: string, bucketName: string, parentId: string): Directo
   }
 }
 
-async function writeCacheJson<T>(bucket: FolderBucket, key: string, value: T): Promise<string> {
-  const result = await bucket.put(key, JSON.stringify(value), {
-    httpMetadata: { contentType: "application/json" },
-  });
-  return quotedEtag(result);
+type VersionedCache = { indexEtag?: string };
+
+async function publishCache<T extends VersionedCache>(
+  bucket: FolderBucket, key: string, value: T, previousEtag: string,
+) {
+  // Read the destination ETag first. If a newer publisher wins after the
+  // source check, the destination CAS rejects this write.
+  if (quotedEtag(await bucket.head(FILE_INDEX_KEY)) !== value.indexEtag) return "";
+  return await putJson(bucket, key, value, previousEtag || "*") ?? "";
 }
 
-async function loadL2Value(bucket: FolderBucket, slot: DirectorySlot<L2Index>) {
-  const previous = slot.snapshot;
-  let object: FolderBody | null = null;
-  let failed = false;
-  try {
-    object = await bucket.get(L2_INDEX_KEY, previous?.etag
-      ? { onlyIf: { etagDoesNotMatch: previous.etag.replace(/^"|"$/g, "") } }
-      : undefined);
-  } catch {
-    failed = true;
-  }
-  if (failed && previous) return { value: previous.value, etag: previous.etag };
-  let etag = "";
-  let value: L2Index | null = null;
-  if (object) {
-    etag = quotedEtag(object);
-    const unchanged = previous && etag && etag === previous.etag &&
-      !object.body && !object.text && !object.arrayBuffer;
-    if (unchanged) {
-      value = previous.value;
-    } else {
-      try {
-        const text = await readText(object);
-        value = text ? parseL2(text) : null;
-      } catch {
-        value = null;
-      }
-    }
-  }
-  if (!value) {
-    try {
-      value = buildL2FromLookup(await readFileIndex(bucket));
-    } catch {
-      value = { version: 1, updatedAt: Date.now(), buckets: {}, favorites: {} };
-    }
-    try {
-      etag = await writeCacheJson(bucket, L2_INDEX_KEY, value);
-    } catch {
-      etag = "";
-    }
-  }
-  return { value, etag };
-}
-
-function refreshL2(bucket: FolderBucket, slot: DirectorySlot<L2Index>): Promise<L2Index> {
-  slot.pending ??= loadL2Value(bucket, slot)
-    .then(({ value, etag }) => {
-      slot.snapshot = { expires: Date.now() + DIRECTORY_TTL_MS, etag, value };
-      slot.retryAt = undefined;
-      return value;
-    })
-    .finally(() => { slot.pending = undefined; });
-  return slot.pending;
-}
-
-export async function readL2Index(
+async function readDirectoryCache<T extends VersionedCache>(
   bucket: FolderBucket,
+  key: string,
+  slot: DirectorySlot<T>,
+  parse: (text: string) => T | null,
+  build: (view: Lookup) => T,
   schedule?: BackgroundTask,
   revalidate = false,
-): Promise<L2Index> {
-  const memory = directoryMemory(bucket);
-  const slot = memory.l2 ??= {};
+): Promise<T> {
+  const previous = slot.snapshot;
   const now = Date.now();
-  if (!revalidate && slot.snapshot && slot.snapshot.expires > now) return slot.snapshot.value;
-  if (!revalidate && slot.snapshot && schedule) {
-    if (!slot.retryAt || slot.retryAt <= now) {
-      schedule(refreshL2(bucket, slot).catch(() => {
-        slot.retryAt = Date.now() + DIRECTORY_TTL_MS;
-      }));
-    }
-    return slot.snapshot.value;
+  if (!revalidate && previous && previous.expires > now) return previous.value;
+  if (!revalidate && previous && schedule) {
+    if (!slot.retryAt || slot.retryAt <= now) schedule(refresh().catch(() => {
+      slot.retryAt = Date.now() + DIRECTORY_TTL_MS;
+    }));
+    return previous.value;
   }
   try {
-    return await refreshL2(bucket, slot);
+    return await refresh();
   } catch (error) {
-    if (slot.snapshot) return slot.snapshot.value;
+    if (previous) return previous.value;
     throw error;
   }
-}
 
-async function loadShardValue(
-  bucket: FolderBucket,
-  key: string,
-  bucketName: string,
-  parentId: string,
-  slot: DirectorySlot<DirectoryShard>,
-) {
-  const previous = slot.snapshot;
-  let object: FolderBody | null = null;
-  let failed = false;
-  try {
-    object = await bucket.get(key, previous?.etag
-      ? { onlyIf: { etagDoesNotMatch: previous.etag.replace(/^"|"$/g, "") } }
-      : undefined);
-  } catch {
-    failed = true;
-  }
-  if (failed && previous) return { value: previous.value, etag: previous.etag };
-  let etag = "";
-  let value: DirectoryShard | null = null;
-  if (object) {
-    etag = quotedEtag(object);
-    const unchanged = previous && etag && etag === previous.etag &&
-      !object.body && !object.text && !object.arrayBuffer;
-    if (unchanged) {
-      value = previous.value;
-    } else {
-      try {
-        const text = await readText(object);
-        value = text ? parseShard(text, bucketName, parentId) : null;
-      } catch {
-        value = null;
+  function refresh() {
+    slot.pending ??= (async () => {
+      const indexEtag = quotedEtag(await bucket.head(FILE_INDEX_KEY));
+      if (previous && previous.value.indexEtag === indexEtag && previous.etag) {
+        previous.expires = Date.now() + DIRECTORY_TTL_MS;
+        return previous.value;
       }
-    }
-  }
-  if (!value) {
-    try {
-      value = buildShardFromLookup(await readFileIndex(bucket), bucketName, parentId, Date.now());
-    } catch {
-      value = {
-        version: 1,
-        updatedAt: Date.now(),
-        bucketName,
-        parentId,
-        records: [],
-        measures: {},
-        favorites: {},
-      };
-    }
-    try {
-      etag = await writeCacheJson(bucket, key, value);
-    } catch {
-      etag = "";
-    }
-  }
-  return { value, etag };
-}
+      const object = await bucket.get(key);
+      const etag = quotedEtag(object);
+      const cached = object ? parse(await readText(object)) : null;
+      if (cached?.indexEtag === indexEtag) {
+        slot.snapshot = { value: cached, etag, expires: Date.now() + DIRECTORY_TTL_MS };
+        return cached;
+      }
 
-function refreshShard(
-  bucket: FolderBucket,
-  key: string,
-  bucketName: string,
-  parentId: string,
-  slot: DirectorySlot<DirectoryShard>,
-): Promise<DirectoryShard> {
-  slot.pending ??= loadShardValue(bucket, key, bucketName, parentId, slot)
-    .then(({ value, etag }) => {
-      slot.snapshot = { expires: Date.now() + DIRECTORY_TTL_MS, etag, value };
+      const source = await readIndexSource(bucket);
+      if (!source && indexEtag) throw new Error("File index disappeared during cache rebuild");
+      const value = { ...build(lookup(source?.value ?? null)), indexEtag: source?.etag ?? "" };
+      // An absent index is an empty view, but a failed read throws before any write.
+      const written = source ? await publishCache(bucket, key, value, etag).catch(() => "") : "";
+      slot.snapshot = { value, etag: written, expires: written ? Date.now() + DIRECTORY_TTL_MS : 0 };
       slot.retryAt = undefined;
       return value;
-    })
-    .finally(() => { slot.pending = undefined; });
-  return slot.pending;
+    })().finally(() => { slot.pending = undefined; });
+    return slot.pending;
+  }
+}
+
+async function readIndexSource(bucket: FolderBucket) {
+  const object = await bucket.get(FILE_INDEX_KEY);
+  if (!object) return null;
+  const value = JSON.parse(await readText(object)) as FileIndex;
+  if (value?.version !== 1 || !Array.isArray(value.records) || !quotedEtag(object)) {
+    throw new Error("Invalid file index");
+  }
+  return { etag: quotedEtag(object), value };
+}
+
+export async function readL2Index(bucket: FolderBucket, schedule?: BackgroundTask, revalidate = false) {
+  const memory = directoryMemory(bucket);
+  return readDirectoryCache(bucket, L2_INDEX_KEY, memory.l2 ??= {}, parseL2, buildL2FromLookup, schedule, revalidate);
 }
 
 export async function readDirectoryShard(
-  bucket: FolderBucket,
-  bucketName: string,
-  parentId: string,
-  schedule?: BackgroundTask,
-  revalidate = false,
-): Promise<DirectoryShard> {
+  bucket: FolderBucket, bucketName: string, parentId: string, schedule?: BackgroundTask, revalidate = false,
+) {
   const memory = directoryMemory(bucket);
   const key = directoryShardKey(bucketName, parentId);
   let slot = memory.shards.get(key);
@@ -427,22 +346,8 @@ export async function readDirectoryShard(
     slot = {};
     memory.shards.set(key, slot);
   }
-  const now = Date.now();
-  if (!revalidate && slot.snapshot && slot.snapshot.expires > now) return slot.snapshot.value;
-  if (!revalidate && slot.snapshot && schedule) {
-    if (!slot.retryAt || slot.retryAt <= now) {
-      schedule(refreshShard(bucket, key, bucketName, parentId, slot).catch(() => {
-        slot!.retryAt = Date.now() + DIRECTORY_TTL_MS;
-      }));
-    }
-    return slot.snapshot.value;
-  }
-  try {
-    return await refreshShard(bucket, key, bucketName, parentId, slot);
-  } catch (error) {
-    if (slot.snapshot) return slot.snapshot.value;
-    throw error;
-  }
+  return readDirectoryCache(bucket, key, slot, text => parseShard(text, bucketName, parentId),
+    view => buildShardFromLookup(view, bucketName, parentId, view.document?.updatedAt ?? 0), schedule, revalidate);
 }
 
 /**
@@ -469,78 +374,90 @@ export async function readDirectory(
   };
 }
 
-type IndexDiff = { affected: Map<string, Set<string>>; favoritesChanged: boolean };
-
-function diffIndex(before: FileIndex | null, after: FileIndex): IndexDiff {
+function affectedDirectories(before: FileIndex | null, after: FileIndex) {
   const affected = new Map<string, Set<string>>();
-  const add = (bucketName: string, parentId: string) => {
-    if (!bucketName || !parentId) return;
-    let parents = affected.get(bucketName);
-    if (!parents) {
-      parents = new Set();
-      affected.set(bucketName, parents);
-    }
-    parents.add(parentId);
-  };
   const beforeMap = new Map((before?.records ?? []).map(record => [record.id, record]));
   const afterMap = new Map(after.records.map(record => [record.id, record]));
-  const changed = new Set<string>();
+
+  function trace(record: FileRecord | undefined, records: Map<string, FileRecord>) {
+    if (!record || record.deletedAt || isHiddenUserPath(record.bucketName, record.path)) return;
+    let parents = affected.get(record.bucketName);
+    if (!parents) affected.set(record.bucketName, parents = new Set());
+    let parentId = record.parentId;
+    const seen = new Set<string>();
+    while (parentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      parents.add(parentId);
+      parentId = records.get(parentId)?.parentId ?? "";
+    }
+  }
+
   for (const [id, record] of afterMap) {
     const previous = beforeMap.get(id);
-    if (!previous || JSON.stringify(previous) !== JSON.stringify(record)) changed.add(id);
+    if (record === previous) continue;
+    trace(previous, beforeMap);
+    trace(record, afterMap);
   }
-  for (const id of beforeMap.keys()) {
-    if (!afterMap.has(id)) changed.add(id);
+  for (const [id, record] of beforeMap) {
+    if (!afterMap.has(id)) trace(record, beforeMap);
   }
-  for (const id of changed) {
-    for (const record of [beforeMap.get(id), afterMap.get(id)]) {
-      if (!record || !record.bucketName) continue;
-      add(record.bucketName, record.parentId);
-      let folderId = record.parentId;
-      const seen = new Set<string>();
-      while (folderId && !seen.has(folderId)) {
-        seen.add(folderId);
-        const folder = afterMap.get(folderId) ?? beforeMap.get(folderId);
-        if (!folder) break;
-        add(folder.bucketName || record.bucketName, folder.parentId);
-        if (folder.parentId === "root") break;
-        folderId = folder.parentId;
-      }
-    }
-  }
-  const favoritesChanged = JSON.stringify(before?.favorites ?? {}) !== JSON.stringify(after.favorites ?? {});
-  return { affected, favoritesChanged };
+  return affected;
 }
 
-export async function syncDirectoryIndexes(bucket: FolderBucket, index: FileIndex, diff: IndexDiff) {
-  const memory = directoryMemory(bucket);
-  const view = lookup(index);
-  const l2 = buildL2FromLookup(view);
-  const l2Etag = await writeCacheJson(bucket, L2_INDEX_KEY, l2);
-  const l2Slot = memory.l2 ??= {};
-  l2Slot.snapshot = { expires: Date.now() + DIRECTORY_TTL_MS, etag: l2Etag, value: l2 };
-  l2Slot.retryAt = undefined;
+async function syncDirectoryIndexes(
+  bucket: FolderBucket, before: FileIndex | null, beforeEtag: string, index: FileIndex, indexEtag: string,
+) {
+  const affected = affectedDirectories(before, index);
+  const favoritesChanged = JSON.stringify(before?.favorites ?? {}) !== JSON.stringify(index.favorites);
+  if (!affected.size && !favoritesChanged) return;
 
-  if (diff.favoritesChanged) {
-    memory.shards.clear();
-    try {
-      await deletePrefix(bucket, DIRECTORY_SHARD_PREFIX);
-    } catch {
-      // Rebuilt lazily from the full index.
+  const stored = await bucket.get(L2_INDEX_KEY);
+  const previous = stored ? parseL2(await readText(stored)) : null;
+  const view = lookup(index);
+  const storageEtag = quotedEtag(stored);
+  const known = unchangedL2.get(bucket);
+  const canPatch = previous && (previous.indexEtag === beforeEtag ||
+    (known?.source === beforeEtag && known.storage === storageEtag));
+  const l2 = canPatch
+    ? { ...previous, buckets: { ...previous.buckets }, favorites: cloneFavorites(index.favorites), updatedAt: index.updatedAt }
+    : buildL2FromLookup(view);
+  let l2Changed = !previous || JSON.stringify(previous.favorites) !== JSON.stringify(l2.favorites);
+  if (canPatch) {
+    for (const [bucketName, parents] of affected) {
+      const oldDirs = previous.buckets[bucketName]?.dirs;
+      const root = buildListing(view, bucketName, "root");
+      const dirs: Record<string, DirectoryListing> = { root };
+      l2Changed ||= JSON.stringify(oldDirs?.root) !== JSON.stringify(root);
+      for (const folder of root.records) {
+        if (folder.type !== "folder") continue;
+        const old = oldDirs?.[folder.id];
+        if (old && !parents.has(folder.id)) {
+          dirs[folder.id] = old;
+          continue;
+        }
+        const listing = buildListing(view, bucketName, folder.id);
+        dirs[folder.id] = listing;
+        l2Changed ||= JSON.stringify(old) !== JSON.stringify(listing);
+      }
+      l2.buckets[bucketName] = { dirs };
     }
+  } else if (previous && !l2Changed) {
+    l2Changed = JSON.stringify(previous.buckets) !== JSON.stringify(l2.buckets);
+  }
+  l2.indexEtag = indexEtag;
+  if (l2Changed) {
+    await publishCache(bucket, L2_INDEX_KEY, l2, storageEtag);
+  } else {
+    unchangedL2.set(bucket, { source: indexEtag, storage: storageEtag });
   }
 
-  for (const [bucketName, parentIds] of diff.affected) {
+  for (const [bucketName, parentIds] of affected) {
     for (const parentId of parentIds) {
-      // Root and first-level directories are already served from L2.
       if (parentId === "root" || l2.buckets[bucketName]?.dirs[parentId]) continue;
-      const shard = buildShardFromLookup(view, bucketName, parentId, index.updatedAt);
       const key = directoryShardKey(bucketName, parentId);
-      const etag = await writeCacheJson(bucket, key, shard);
-      const slot = memory.shards.get(key) ?? {};
-      slot.snapshot = { expires: Date.now() + DIRECTORY_TTL_MS, etag, value: shard };
-      slot.retryAt = undefined;
-      memory.shards.set(key, slot);
+      const previousEtag = quotedEtag(await bucket.head(key));
+      const shard = { ...buildShardFromLookup(view, bucketName, parentId, index.updatedAt), indexEtag };
+      await publishCache(bucket, key, shard, previousEtag);
     }
   }
 }
@@ -559,26 +476,30 @@ export async function resetDirectoryIndexes(bucket: FolderBucket) {
   }
 }
 
+// Mutation callbacks replace records and favorite arrays instead of editing
+// their contents in place, so unchanged rows retain identity for the diff.
 export async function changeFileIndex(bucket: FolderBucket, change: (index: FileIndex) => void) {
-  let committed: FileIndex | null = null;
-  let diff: IndexDiff | null = null;
-  await mutateJson<FileIndex>(bucket, FILE_INDEX_KEY, current => {
-    const before = current?.value ? structuredClone(current.value) : null;
-    const value: FileIndex = current?.value ?? { version: 1, updatedAt: 0, records: [], favorites: {} };
+  for (let attempt = 1; attempt <= ETAG_RETRY_LIMIT; attempt++) {
+    const current = await readIndexSource(bucket);
+    const before = current?.value ?? null;
+    const value: FileIndex = {
+      version: 1, updatedAt: Date.now(), records: [...before?.records ?? []], favorites: { ...before?.favorites },
+    };
     change(value);
-    value.updatedAt = Date.now();
-    diff = diffIndex(before, value);
-    committed = value;
-    return { value, create: !current };
-  });
-  invalidateFileIndex(bucket);
-  if (committed && diff) {
-    try {
-      await syncDirectoryIndexes(bucket, committed, diff);
-    } catch {
-      directoryCache.delete(bucket);
+    const etag = await putJson(bucket, FILE_INDEX_KEY, value, current?.etag ?? "*");
+    if (etag) {
+      invalidateFileIndex(bucket);
+      clearDirectoryIndexMemory(bucket);
+      try {
+        await syncDirectoryIndexes(bucket, before, current?.etag ?? "", value, etag);
+      } catch {
+        // Readers repair derived objects against the committed index.
+      }
+      return;
     }
+    if (attempt < ETAG_RETRY_LIMIT) await pause(attempt);
   }
+  throw new SyncStateConflictError();
 }
 
 /** Prefer the ID assigned by the normal writer if maintenance saw its body first. */

@@ -1,57 +1,31 @@
-import type {
-  LogKind,
-  LogOutcome,
-  TrashCandidate,
-} from "../../shared/utils/autoclean";
+import { ageCutoff, shouldThrottle, type AutocleanSettings } from "../../shared/utils/autoclean";
 import { bucketRepository } from "../repositories/bucket";
 import { fileRepository } from "../repositories/file";
+import { readFileIndex } from "../storage/file-index";
 import { keys } from "../storage/keys";
 import { getJson, setJson } from "../storage/kv";
-import { mutateJson, readJson } from "../sync/r2-bucket";
-import type { FolderBucket } from "../sync/r2-bucket";
-import type {
-  AutocleanStateDocument,
-  DeadLetterDocument,
-  OutboxDocument,
-  RunDocument,
-  StoredFileEvent,
-  WriteLogDocument,
-} from "../sync/r2-layout";
-import {
-  autocleanStateKey,
-  deadLetterKey,
-  writeLogKey,
-} from "../sync/r2-layout";
-import {
-  ACTIVE_RUN,
-  ARCHIVE_DEAD,
-  ARCHIVE_EVENT,
-  ARCHIVE_ITEM,
-  ARCHIVE_RUN,
-  CLEANABLE_ITEM,
-  DEAD_FILE,
-  EVENT_FILE,
-  ITEM_FILE,
-  RUN_FILE,
-  archivedRest,
-  deleteLiveAndArchive,
-  findStoredEvent,
-  keysMatching,
-  purgeEventTree,
-  purgeRunTree,
-  readDoc,
-  removeKey,
-} from "../sync/r2-purge";
-import type { TransferItem } from "../storage/types";
+import type { FileRecord } from "../storage/types";
+import { putJson, readJson, type FolderBucket } from "../sync/r2-bucket";
+import { autocleanStateKey } from "../sync/r2-layout";
 import { getBlobBinding } from "../sync/runtime";
-import { purgeTrashed } from "../utils/db";
-import type { AutocleanDirectory, AutocleanState } from "./types";
+import { deleteTrashBlob } from "../utils/db";
+import { cleanableKinds, cleanLogBatch, type CleanableKind, type LogProgress } from "./logs";
+import type { AutocleanDirectory } from "./types";
 
-const CLEANABLE_RUN = new Set(["success", "failed", "error"]);
-const WRITE_FILE = /^\.folder\/write-log\/[^/]+\.json$/;
-const OUTBOX_FILE = /^\.folder\/outbox\/[^/]+\.json$/;
+const TRASH_SCAN_LIMIT = 128;
+const TRASH_DELETE_LIMIT = 50;
+const WORK_WINDOW_MS = 25_000;
 
-let memoryLastRunAt: number | null = null;
+type TrashCursor = Pick<FileRecord, "id" | "path">;
+
+type CleanupState = {
+  lastRunAt: number;
+  policy?: string;
+  logs?: Partial<Record<CleanableKind, LogProgress>>;
+  trashAfter?: TrashCursor;
+  trashTree?: { root: TrashCursor; after?: TrashCursor; failed: boolean };
+};
+
 let override: AutocleanDirectory | null = null;
 
 export function setAutocleanDirectory(next: AutocleanDirectory | null) {
@@ -62,16 +36,6 @@ export function currentDirectory(): AutocleanDirectory {
   return override ?? liveDirectory;
 }
 
-function outcomeOf(status: string, success: string, failed: string[]): LogOutcome {
-  if (status === success) return "success";
-  if (failed.includes(status)) return "failed";
-  return "active";
-}
-
-function named(error: unknown) {
-  return error instanceof Error ? error.name : "error";
-}
-
 async function scope() {
   const userId = await getJson<string>(keys.owner());
   if (!userId) return null;
@@ -80,24 +44,104 @@ async function scope() {
   return { userId, bucketName: bucket.name };
 }
 
-type Located<T> = { key: string; value: T };
-
-async function collect<T extends { id: string }>(bucket: FolderBucket, keys: string[]): Promise<Located<T>[]> {
-  const byId = new Map<string, Located<T>>();
-  for (const key of keys) {
-    const value = await readDoc<T>(bucket, key);
-    if (!value?.id || byId.has(value.id)) continue;
-    byId.set(value.id, { key, value });
-  }
-  return [...byId.values()];
+function pathOf(file: FileRecord) {
+  return file.path.replace(/\/+$/, "");
 }
 
-async function runRecords(bucket: FolderBucket) {
-  const keys = [
-    ...await keysMatching(bucket, ".folder/sync/runs/", RUN_FILE),
-    ...await keysMatching(bucket, ".folder/archive/", ARCHIVE_RUN),
-  ];
-  return collect<RunDocument & { status: string }>(bucket, keys);
+function comparePath(a: TrashCursor, b: TrashCursor) {
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+function positionAfter(rows: FileRecord[], matches: (file: FileRecord) => boolean) {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (matches(rows[mid]!)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+async function cleanTrashBatch(bucket: FolderBucket, state: CleanupState, cutoff: number, deadline: number) {
+  const current = await scope();
+  if (!current) return { deleted: 0, failed: 0 };
+  const index = await readFileIndex(bucket, true);
+  // One read of the existing monolithic index. Only the bounded slice below
+  // is visited for eligibility or passed to blob deletion.
+  const trash = (index.trash.get(current.userId) ?? []).filter(file => file.bucketName === current.bucketName).sort(comparePath);
+  const folders = new Set(trash.filter(file => file.type === "folder").map(pathOf));
+  const cursor = state.trashTree?.root ?? state.trashAfter;
+  const includeCursor = state.trashTree !== undefined;
+  let position = cursor ? positionAfter(trash, file => {
+    const order = comparePath(file, cursor);
+    return order < 0 || (!includeCursor && order === 0);
+  }) : 0;
+  if (state.trashTree && (!trash[position] || comparePath(trash[position]!, state.trashTree.root))) {
+    delete state.trashTree;
+  }
+  let scanned = 0;
+  let deleted = 0;
+  let failed = 0;
+  const victims: FileRecord[] = [];
+
+  async function remove(file: FileRecord) {
+    try {
+      await deleteTrashBlob(file);
+      victims.push(file);
+      return true;
+    } catch {
+      failed++;
+      return false;
+    }
+  }
+
+  while (position < trash.length && scanned < TRASH_SCAN_LIMIT && victims.length + failed < TRASH_DELETE_LIMIT) {
+    if (Date.now() >= deadline) break;
+    const file = trash[position++]!;
+    const path = pathOf(file);
+    scanned++;
+    state.trashAfter = { path: file.path, id: file.id };
+    const previousTree = state.trashTree;
+    delete state.trashTree;
+    if (!file.deletedAt || file.deletedAt >= cutoff) continue;
+    const parent = index.byId.get(file.parentId);
+    if (parent?.bucketName === current.bucketName && parent.deletedAt && parent.type === "folder") continue;
+    let covered = false;
+    for (let slash = path.indexOf("/"); slash >= 0; slash = path.indexOf("/", slash + 1)) {
+      if (folders.has(path.slice(0, slash))) {
+        covered = true;
+        break;
+      }
+    }
+    if (covered) continue;
+    if (file.type !== "folder") {
+      if (await remove(file)) deleted++;
+      continue;
+    }
+    const prefix = path + "/";
+    const start = positionAfter(trash, other => other.path < prefix);
+    const tree = state.trashTree = previousTree ?? { root: state.trashAfter, failed: false };
+    const after = tree.after;
+    const resumeAt = after ? positionAfter(trash, other => comparePath(other, after) <= 0) : start;
+    let child = resumeAt;
+    for (; child < trash.length && trash[child]!.path.startsWith(prefix); child++) {
+      if (scanned >= TRASH_SCAN_LIMIT || victims.length + failed >= TRASH_DELETE_LIMIT - 1 || Date.now() >= deadline) break;
+      const member = trash[child]!;
+      scanned++;
+      if (!await remove(member)) tree.failed = true;
+      tree.after = { path: member.path, id: member.id };
+    }
+    if (child < trash.length && trash[child]!.path.startsWith(prefix)) break;
+    // A row inserted or restored behind the cursor stays for a later pass.
+    if (!tree.failed && start === resumeAt && await remove(file)) deleted++;
+    delete state.trashTree;
+    // Descendants are covered by the same root and need no second visit.
+    position = Math.max(position, child);
+  }
+  if (position >= trash.length && !state.trashTree) delete state.trashAfter;
+  if (victims.length) await fileRepository.purgeMany(victims);
+  return { deleted, failed };
 }
 
 const liveDirectory: AutocleanDirectory = {
@@ -105,10 +149,8 @@ const liveDirectory: AutocleanDirectory = {
     try {
       return await getJson(keys.autoclean());
     } catch (error) {
-      // A missing storage binding fails closed (cleanup stays off). Tests that
-      // never install KV hit this on every successful sync.
       if (!(error instanceof ReferenceError)) {
-        console.error("Automatic cleanup settings could not be read", named(error));
+        console.error("Automatic cleanup settings could not be read", error instanceof Error ? error.name : "error");
       }
       return null;
     }
@@ -118,208 +160,77 @@ const liveDirectory: AutocleanDirectory = {
     await setJson(keys.autoclean(), settings);
   },
 
-  async readState() {
+  async clean(settings, now) {
     const bucket = getBlobBinding();
-    let persisted: number | null = null;
-    if (bucket) {
-      try {
-        const row = await readJson<AutocleanStateDocument>(bucket, autocleanStateKey());
-        if (row && Number.isFinite(Number(row.value.lastRunAt))) persisted = Number(row.value.lastRunAt);
-      } catch (error) {
-        console.error("Automatic cleanup clock could not be read", named(error));
+    const throttled = { skipped: "throttled" as const, deletedLogs: 0, deletedTrash: 0, failed: 0 };
+    if (!bucket) return throttled;
+    const key = autocleanStateKey();
+    const persisted = await readJson<CleanupState>(bucket, key);
+    if (shouldThrottle(persisted?.value.lastRunAt, now)) return throttled;
+    const policy = JSON.stringify(settings);
+    const state: CleanupState = persisted?.value.policy === policy ? persisted.value : { lastRunAt: now, policy };
+    state.lastRunAt = now;
+    // The throttle window is also the lease. A crash leaves the claim and
+    // prior cursor intact, and every new claimant must win this CAS.
+    const claimedState = JSON.stringify(state);
+    const claim = await putJson(bucket, key, state, persisted?.etag ?? "*");
+    if (!claim) return throttled;
+    const deadline = Date.now() + WORK_WINDOW_MS;
+
+    let deletedLogs = 0;
+    let deletedTrash = 0;
+    let failed = 0;
+    if (settings.logsEnabled) {
+      const logs = state.logs ??= {};
+      for (const kind of cleanableKinds) {
+        if (Date.now() >= deadline) break;
+        try {
+          const progress = logs[kind] ??= {};
+          const result = await cleanLogBatch(bucket, kind, progress, settings, now, deadline);
+          deletedLogs += result.deleted;
+          failed += result.failed;
+          if (progress.complete && !progress.pending?.length) delete logs[kind];
+        } catch (error) {
+          failed++;
+          console.error("Automatic cleanup skipped one log group", kind, error instanceof Error ? error.name : "error");
+        }
       }
     }
-    const stamps = [persisted, memoryLastRunAt].filter((value): value is number => typeof value === "number");
-    if (!stamps.length) return null;
-    return { lastRunAt: Math.max(...stamps) };
-  },
 
-  async writeState(state: AutocleanState) {
-    // Remember the clock even when the object write fails, and never touch KV.
-    memoryLastRunAt = state.lastRunAt;
-    const bucket = getBlobBinding();
-    if (!bucket) return;
-    await mutateJson<AutocleanStateDocument>(bucket, autocleanStateKey(), current => ({
-      create: !current,
-      value: { lastRunAt: state.lastRunAt },
-    }));
-  },
-
-  async listLogs(kind) {
-    const bucket = getBlobBinding();
-    if (!bucket) return [];
-    if (kind === "sync-runs") {
-      return (await runRecords(bucket)).map((row) => ({
-        id: row.value.id,
-        at: Number(row.value.finishedAt ?? row.value.startedAt) || 0,
-        outcome: outcomeOf(String(row.value.status || ""), "success", ["failed", "error"]),
-      }));
-    }
-    if (kind === "dead-letters") {
-      const runs = new Map((await runRecords(bucket)).map((row) => [row.value.id, String(row.value.status || "")]));
-      const keys = [
-        ...await keysMatching(bucket, ".folder/sync/dead-letters/", DEAD_FILE),
-        ...await keysMatching(bucket, ".folder/archive/", ARCHIVE_DEAD),
-      ];
-      const letters = await collect<DeadLetterDocument>(bucket, keys);
-      return letters
-        .filter((row) => !ACTIVE_RUN.has(runs.get(row.value.runId || "") || ""))
-        .map((row) => ({ id: row.value.id, at: Number(row.value.createdAt) || 0, outcome: "failed" as const }));
-    }
-    if (kind === "transfer-items") {
-      const runs = new Set((await runRecords(bucket)).map((row) => row.value.id));
-      const keys = [
-        ...await keysMatching(bucket, ".folder/sync/items/", ITEM_FILE),
-        ...await keysMatching(bucket, ".folder/archive/", ARCHIVE_ITEM),
-      ];
-      const items = await collect<TransferItem>(bucket, keys);
-      return items
-        .filter((row) => (row.value.status === "done" || row.value.status === "skipped") && !runs.has(row.value.runId))
-        .map((row) => ({ id: row.value.id, at: Number(row.value.updatedAt) || 0, outcome: "success" as const }));
-    }
-    if (kind === "file-events") {
-      const keys = [
-        ...await keysMatching(bucket, ".folder/events/", EVENT_FILE),
-        ...await keysMatching(bucket, ".folder/archive/", ARCHIVE_EVENT),
-      ];
-      const events = await collect<StoredFileEvent>(bucket, keys);
-      return events.map((row) => ({
-        id: row.value.id,
-        at: Number(row.value.createdAt) || 0,
-        outcome: outcomeOf(String(row.value.status || ""), "processed", ["failed"]),
-      }));
-    }
-    if (kind === "write-log") {
-      const rows = await collect<WriteLogDocument>(bucket, await keysMatching(bucket, ".folder/write-log/", WRITE_FILE));
-      return rows.map((row) => ({
-        id: row.value.id,
-        at: Number(row.value.updatedAt) || 0,
-        outcome: outcomeOf(String(row.value.stage || ""), "completed", ["conflict"]),
-      }));
-    }
-    if (kind === "event-outbox") {
-      // committed rows can still be unpublished. Recovery deletes them after
-      // publication. None of these records are cleanable.
-      const rows = await collect<OutboxDocument>(bucket, await keysMatching(bucket, ".folder/outbox/", OUTBOX_FILE));
-      return rows.map((row) => ({
-        id: row.value.id,
-        at: Number(row.value.retryAt) || 0,
-        outcome: "active" as const,
-      }));
-    }
-    return [];
-  },
-
-  async deleteLogs(kind: LogKind, ids: string[]) {
-    const bucket = getBlobBinding();
-    const deleted: string[] = [];
-    const failed: string[] = [];
-    if (!bucket) return { deleted, failed: [...ids] };
-    for (const id of ids) {
+    if (settings.trashEnabled && Date.now() < deadline) {
+      const previous = state.trashAfter;
+      const previousTree = state.trashTree && { ...state.trashTree };
       try {
-        const removed = await deleteOne(bucket, kind, id);
-        if (removed) deleted.push(id);
-        else failed.push(id);
+        const result = await cleanTrashBatch(bucket, state, ageCutoff(now, settings.trashDays), deadline);
+        deletedTrash = result.deleted;
+        failed += result.failed;
       } catch (error) {
-        failed.push(id);
-        console.error("Automatic cleanup skipped one log row", kind, named(error));
+        state.trashAfter = previous;
+        state.trashTree = previousTree;
+        failed++;
+        console.error("Automatic cleanup skipped trash", error instanceof Error ? error.name : "error");
       }
     }
-    return { deleted, failed };
+
+    if (JSON.stringify(state) !== claimedState) {
+      // The claimed state contains the previous progress if this write fails.
+      await putJson(bucket, key, state, claim);
+    }
+    return { skipped: deletedLogs + deletedTrash + failed ? null : "idle", deletedLogs, deletedTrash, failed };
   },
 
   async listTrash() {
     const current = await scope();
     if (!current) return [];
     const files = await fileRepository.listTrash(current.userId);
-    const items: TrashCandidate[] = [];
-    for (const file of files) {
-      if (file.bucketName !== current.bucketName || !file.deletedAt) continue;
-      items.push({
-        id: file.id,
-        name: file.name,
-        path: file.path,
-        parentId: file.parentId || "",
-        type: file.type,
-        size: file.size || 0,
-        deletedAt: file.deletedAt,
-      });
-    }
-    return items;
-  },
-
-  async purgeTrash(ids) {
-    const current = await scope();
-    const deleted: string[] = [];
-    const failed: string[] = [];
-    if (!current) return { deleted, failed: [...ids] };
-    for (const id of ids) {
-      try {
-        const result = await purgeTrashed(current.bucketName, current.userId, [id]);
-        if (result.deleted > 0) deleted.push(id);
-        else failed.push(id);
-      } catch (error) {
-        failed.push(id);
-        console.error("Automatic cleanup skipped one trash item", named(error));
-      }
-    }
-    return { deleted, failed };
+    return files.flatMap(file => file.bucketName === current.bucketName && file.deletedAt ? [{
+      id: file.id,
+      name: file.name,
+      path: file.path,
+      parentId: file.parentId || "",
+      type: file.type,
+      size: file.size || 0,
+      deletedAt: file.deletedAt,
+    }] : []);
   },
 };
-
-async function deleteOne(bucket: FolderBucket, kind: LogKind, id: string) {
-  if (kind === "sync-runs") {
-    const runs = await runRecords(bucket);
-    const run = runs.find((row) => row.value.id === id);
-    if (!run || !CLEANABLE_RUN.has(String(run.value.status || ""))) return false;
-    return await purgeRunTree(bucket, id, {
-      itemStatuses: CLEANABLE_ITEM,
-      removeDeadLetters: false,
-    }) > 0;
-  }
-  if (kind === "dead-letters") {
-    const live = deadLetterKey(id);
-    const copies = [live, ...await archivedRest(bucket, live.slice(".folder/".length))];
-    const letter = (await Promise.all(copies.map(key => readDoc<DeadLetterDocument>(bucket, key)))).find(Boolean);
-    if (!letter) return false;
-    if (letter.runId) {
-      const run = (await runRecords(bucket)).find((row) => row.value.id === letter.runId);
-      if (run && ACTIVE_RUN.has(String(run.value.status || ""))) return false;
-    }
-    return await deleteLiveAndArchive(bucket, live) > 0;
-  }
-  if (kind === "transfer-items") {
-    const runs = new Set((await runRecords(bucket)).map((row) => row.value.id));
-    const keys = [
-      ...await keysMatching(bucket, ".folder/sync/items/", ITEM_FILE),
-      ...await keysMatching(bucket, ".folder/archive/", ARCHIVE_ITEM),
-    ];
-    const matches = [];
-    for (const key of keys) {
-      const item = await readDoc<TransferItem>(bucket, key);
-      if (item?.id === id) matches.push({ key, item });
-    }
-    const item = matches[0]?.item;
-    if (!item || (item.status !== "done" && item.status !== "skipped") || runs.has(item.runId)) return false;
-    for (const match of matches) await removeKey(bucket, match.key);
-    return true;
-  }
-  if (kind === "file-events") {
-    const event = await findStoredEvent(bucket, id);
-    if (!event || event.status !== "processed") return false;
-    return await purgeEventTree(bucket, id) > 0;
-  }
-  if (kind === "write-log") {
-    const key = writeLogKey(id);
-    const row = await readDoc<WriteLogDocument>(bucket, key);
-    if (!row || row.stage !== "completed") return false;
-    await removeKey(bucket, key);
-    return true;
-  }
-  // The outbox is a recovery queue, not a finished log. Never delete it here.
-  return false;
-}
-
-export function resetAutocleanMemory() {
-  memoryLastRunAt = null;
-}
