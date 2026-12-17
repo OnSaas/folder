@@ -35,6 +35,7 @@ const meta = computed(() => [sizeLabel.value, when.value].filter((part) => part 
 
 const onCardClick = (event: MouseEvent) => {
   const action = resolveFileClick(event.target, {
+    dir,
     multiSelect: selectedIds.value.length > 0,
     deleted: Boolean(file.deletedAt),
     shift: event.shiftKey,
@@ -72,6 +73,7 @@ const onDragStart = (event: DragEvent) => {
     >
       <div :class="dir === 'col' ? 'contents' : 'flex min-w-0 flex-1 items-center gap-2'">
         <div
+          data-file-upper
           :class="[
             'relative shrink-0 overflow-hidden bg-muted',
             dir === 'row' ? 'size-8 rounded-md' : 'h-16 w-full',
@@ -81,8 +83,8 @@ const onDragStart = (event: DragEvent) => {
           <button
             type="button"
             data-file-select
-            :aria-label="`${t('file.select')}: ${file.name}`"
-            :aria-pressed="selected"
+            :aria-label="`${t(dir === 'col' ? 'file.open' : 'file.select')}: ${file.name}`"
+            :aria-pressed="dir === 'col' ? undefined : selected"
             :title="retentionLabel"
             :class="[
               'absolute z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
@@ -110,12 +112,14 @@ const onDragStart = (event: DragEvent) => {
             <Icon name="lucide:history" :class="dir === 'row' ? 'size-2.5' : 'size-3'" aria-hidden="true" />
           </span>
         </div>
-        <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'flex-1']">
+        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'flex-1']">
           <button
             type="button"
             data-file-name
             class="min-w-0 flex-1 text-left max-sm:min-h-11"
             :title="file.name"
+            :aria-label="dir === 'col' ? `${t(selected ? 'file.deselect' : 'file.select')}: ${file.name}` : undefined"
+            :aria-pressed="dir === 'col' ? selected : undefined"
             @click.stop="onCardClick"
             @mousedown.stop
             @dblclick.stop

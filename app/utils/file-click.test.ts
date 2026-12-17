@@ -22,59 +22,77 @@ class ClickNode {
 }
 
 const card = new ClickNode({ "data-file-card": "" });
-const well = new ClickNode({}, card);
-const thumbnail = new ClickNode({}, well);
-const glyph = new ClickNode({ "data-file-select": "" }, well);
+const upper = new ClickNode({ "data-file-upper": "" }, card);
+const thumbnail = new ClickNode({}, upper);
+const glyph = new ClickNode({ "data-file-select": "" }, upper);
 const glyphChild = new ClickNode({}, glyph);
-const badge = new ClickNode({ "data-file-select": "", "data-retention-badge": "" }, well);
-const name = new ClickNode({ "data-file-name": "" }, card);
+const badge = new ClickNode({ "data-file-select": "", "data-retention-badge": "" }, upper);
+const lower = new ClickNode({ "data-file-lower": "" }, card);
+const name = new ClickNode({ "data-file-name": "" }, lower);
 const nameText = new ClickNode({}, name);
-const rowBlank = new ClickNode({}, card);
-const menu = new ClickNode({ "data-file-menu": "" }, card);
+const lowerBlank = new ClickNode({}, lower);
+const cardBlank = new ClickNode({}, card);
+const menu = new ClickNode({ "data-file-menu": "" }, lower);
 const menuIcon = new ClickNode({}, menu);
 
 const click = (
   target: ClickNode,
-  options: { multiSelect?: boolean; deleted?: boolean; shift?: boolean } = {}
+  options: { dir?: "row" | "col"; multiSelect?: boolean; deleted?: boolean; shift?: boolean } = {}
 ) => resolveFileClick(target as unknown as EventTarget, {
+  dir: options.dir ?? "row",
   multiSelect: options.multiSelect ?? false,
   deleted: options.deleted,
   shift: options.shift,
 });
 
 describe("fileClickAction", () => {
-  it("opens from the name or surrounding surface in normal mode", () => {
+  it("opens from the name or surrounding surface in list mode", () => {
     assert.equal(fileClickAction({ target: "surface", multiSelect: false }), "open");
   });
 
-  it("selects from the icon in normal mode", () => {
+  it("selects from the icon in list mode", () => {
     assert.equal(fileClickAction({ target: "icon", multiSelect: false }), "select");
   });
 
-  it("toggles selection while multi-select is active", () => {
+  it("toggles selection while multi-select is active in list mode", () => {
     assert.equal(fileClickAction({ target: "surface", multiSelect: true }), "select");
     assert.equal(fileClickAction({ target: "icon", multiSelect: true }), "select");
   });
 
-  it("keeps deleted items in selection mode", () => {
+  it("keeps deleted list items in selection mode", () => {
     assert.equal(fileClickAction({ multiSelect: false, deleted: true }), "select");
   });
 
-  it("keeps shift-range clicks in the select branch", () => {
+  it("keeps shift-range clicks in the list select branch", () => {
     assert.equal(fileClickAction({ target: "surface", multiSelect: false, shift: true }), "select");
+  });
+
+  it("opens the grid upper zone and selects the grid lower zone", () => {
+    assert.equal(fileClickAction({ dir: "col", target: "upper", multiSelect: false }), "open");
+    assert.equal(fileClickAction({ dir: "col", target: "lower", multiSelect: false }), "select");
+  });
+
+  it("keeps grid upper open and lower select while multi-select is active", () => {
+    assert.equal(fileClickAction({ dir: "col", target: "upper", multiSelect: true }), "open");
+    assert.equal(fileClickAction({ dir: "col", target: "lower", multiSelect: true }), "select");
+  });
+
+  it("keeps grid zones in trash and read-only grids", () => {
+    assert.equal(fileClickAction({ dir: "col", target: "upper", multiSelect: false, deleted: true }), "open");
+    assert.equal(fileClickAction({ dir: "col", target: "lower", multiSelect: false, deleted: true }), "select");
   });
 });
 
-describe("resolveFileClick from the element under the pointer", () => {
+describe("resolveFileClick list mode (no regression)", () => {
   it("opens when the pointer is on the name, including text inside the name button", () => {
     assert.equal(click(name), "open");
     assert.equal(click(nameText), "open");
   });
 
-  it("opens when the pointer is on card or row blank outside the glyph", () => {
+  it("opens when the pointer is on row blank outside the glyph", () => {
     assert.equal(click(thumbnail), "open");
-    assert.equal(click(well), "open");
-    assert.equal(click(rowBlank), "open");
+    assert.equal(click(upper), "open");
+    assert.equal(click(cardBlank), "open");
     assert.equal(click(card), "open");
   });
 
@@ -92,7 +110,7 @@ describe("resolveFileClick from the element under the pointer", () => {
   it("selects name and blank clicks while multi-select is active", () => {
     assert.equal(click(nameText, { multiSelect: true }), "select");
     assert.equal(click(thumbnail, { multiSelect: true }), "select");
-    assert.equal(click(rowBlank, { multiSelect: true }), "select");
+    assert.equal(click(cardBlank, { multiSelect: true }), "select");
   });
 
   it("selects every zone on a deleted item", () => {
@@ -102,7 +120,53 @@ describe("resolveFileClick from the element under the pointer", () => {
 
   it("selects a shift-click on the name or blank so range select still receives the event", () => {
     assert.equal(click(nameText, { shift: true }), "select");
-    assert.equal(click(rowBlank, { shift: true }), "select");
+    assert.equal(click(cardBlank, { shift: true }), "select");
+  });
+});
+
+describe("resolveFileClick grid mode", () => {
+  it("opens from the upper icon, thumbnail and upper blank", () => {
+    assert.equal(click(thumbnail, { dir: "col" }), "open");
+    assert.equal(click(upper, { dir: "col" }), "open");
+    assert.equal(click(glyph, { dir: "col" }), "open");
+    assert.equal(click(glyphChild, { dir: "col" }), "open");
+  });
+
+  it("opens from the retention badge because it sits in the upper zone", () => {
+    assert.equal(click(badge, { dir: "col" }), "open");
+  });
+
+  it("selects from the name, name text, lower blank and card edge", () => {
+    assert.equal(click(name, { dir: "col" }), "select");
+    assert.equal(click(nameText, { dir: "col" }), "select");
+    assert.equal(click(lower, { dir: "col" }), "select");
+    assert.equal(click(lowerBlank, { dir: "col" }), "select");
+    assert.equal(click(card, { dir: "col" }), "select");
+  });
+
+  it("ignores the menu trigger in the grid footer", () => {
+    assert.equal(click(menu, { dir: "col" }), "ignore");
+    assert.equal(click(menuIcon, { dir: "col" }), "ignore");
+  });
+
+  it("keeps upper open and lower select in multi-select mode", () => {
+    assert.equal(click(thumbnail, { dir: "col", multiSelect: true }), "open");
+    assert.equal(click(glyph, { dir: "col", multiSelect: true }), "open");
+    assert.equal(click(badge, { dir: "col", multiSelect: true }), "open");
+    assert.equal(click(nameText, { dir: "col", multiSelect: true }), "select");
+    assert.equal(click(lowerBlank, { dir: "col", multiSelect: true }), "select");
+  });
+
+  it("keeps upper open and lower select on deleted grid cards", () => {
+    assert.equal(click(thumbnail, { dir: "col", deleted: true }), "open");
+    assert.equal(click(glyph, { dir: "col", deleted: true }), "open");
+    assert.equal(click(nameText, { dir: "col", deleted: true }), "select");
+    assert.equal(click(lowerBlank, { dir: "col", deleted: true }), "select");
+  });
+
+  it("keeps shift-clicks in the grid select branch", () => {
+    assert.equal(click(nameText, { dir: "col", shift: true }), "select");
+    assert.equal(click(lowerBlank, { dir: "col", shift: true }), "select");
   });
 });
 
@@ -110,16 +174,25 @@ describe("file item templates", () => {
   for (const component of ["File", "MountFile"]) {
     const source = readFileSync(new URL(`../components/${component}.vue`, import.meta.url), "utf8");
 
-    it(`${component} resolves icon, name and blank from the clicked element`, () => {
-      assert.match(source, /resolveFileClick\(event\.target/);
+    it(`${component} resolves zones from the clicked element with the active layout`, () => {
+      assert.match(source, /resolveFileClick\(event\.target,\s*\{\s*dir/);
       assert.doesNotMatch(source, /onCardClick\(\$event,\s*'icon'\)/);
       assert.doesNotMatch(source, /onCardClick\('icon'\)/);
+      assert.match(source, /data-file-upper[\s\S]*?data-file-select[\s\S]*?<\/button>/);
+      assert.match(source, /data-file-lower[\s\S]*?data-file-name[\s\S]*?<\/button>/);
       assert.match(source, /data-file-card[\s\S]*?@click\.stop="onCardClick"/);
-      assert.match(source, /<button[^>]*data-file-select[^>]*:aria-pressed="selected"[\s\S]*?@click\.stop="onCardClick"/);
+      assert.match(source, /<button[^>]*data-file-select[^>]*@click\.stop="onCardClick"/);
       assert.match(source, /<button[^>]*data-file-name[^>]*@click\.stop="onCardClick"/);
       const selectButton = source.match(/<button[\s\S]*?data-file-select[\s\S]*?<\/button>/);
       assert.ok(selectButton);
       assert.doesNotMatch(selectButton[0], /h-16 w-full/);
+    });
+
+    it(`${component} labels grid upper as open and grid name as select`, () => {
+      assert.match(source, /dir === 'col' \? 'file\.open' : 'file\.select'/);
+      assert.match(source, /:aria-pressed="dir === 'col' \? undefined : selected"/);
+      assert.match(source, /dir === 'col' \? `\$\{t\(selected \? 'file\.deselect' : 'file\.select'\)\}/);
+      assert.match(source, /:aria-pressed="dir === 'col' \? selected : undefined"/);
     });
 
     it(`${component} places the menu at the end of full-width rows and grid footers`, () => {

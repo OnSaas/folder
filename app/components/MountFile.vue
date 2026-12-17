@@ -108,7 +108,7 @@ const menuItems = computed<FileMenuItem[][]>(() => {
 });
 
 function onCardClick(event: MouseEvent) {
-  const action = resolveFileClick(event.target, { multiSelect: props.multiSelect });
+  const action = resolveFileClick(event.target, { dir: props.dir, multiSelect: props.multiSelect });
   if (action === "select") emit("select", props.item);
   else if (action === "open") emit("open", props.item);
 }
@@ -210,6 +210,7 @@ async function submitCopy() {
       @click.stop="onCardClick"
     >
       <div
+        data-file-upper
         :class="[
           'relative shrink-0 overflow-hidden bg-muted',
           dir === 'col' ? 'h-16 w-full' : 'size-8 rounded-md',
@@ -225,8 +226,8 @@ async function submitCopy() {
         <button
           type="button"
           data-file-select
-          :aria-label="`${t('file.select')}: ${displayName(item.name)}`"
-          :aria-pressed="selected"
+          :aria-label="`${t(dir === 'col' ? 'file.open' : 'file.select')}: ${displayName(item.name)}`"
+          :aria-pressed="dir === 'col' ? undefined : selected"
           :class="[
             'absolute z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
             dir === 'col' ? 'top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 rounded-md' : 'inset-0',
@@ -234,12 +235,14 @@ async function submitCopy() {
           @click.stop="onCardClick"
         />
       </div>
-      <div :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'flex-1']">
+      <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'flex-1']">
         <button
           type="button"
           data-file-name
           class="min-w-0 flex-1 text-left"
           :title="displayName(item.name)"
+          :aria-label="dir === 'col' ? `${t(selected ? 'file.deselect' : 'file.select')}: ${displayName(item.name)}` : undefined"
+          :aria-pressed="dir === 'col' ? selected : undefined"
           @click.stop="onCardClick"
         >
           <span class="block truncate text-sm font-medium">{{ displayName(item.name) }}</span>
