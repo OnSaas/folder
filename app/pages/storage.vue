@@ -5,7 +5,7 @@ useSeoMeta({ title: t("navigation.storageManage") });
 </script>
 <template>
   <AppMain :title="t('navigation.storageManage')">
-    <div class="w-full min-w-0 max-w-3xl">
+    <div class="w-full min-w-0">
       <StorageManager />
     </div>
   </AppMain>
