@@ -199,7 +199,7 @@ async function submitCopy() {
   <AppContextMenu v-model:open="menuOpen" :items="busy ? [] : menuItems">
     <div
       :class="[
-        'w-full min-w-0 cursor-pointer',
+        'isolate w-full min-w-0 cursor-pointer',
         dir === 'col'
           ? [
               'flex h-full flex-col items-stretch overflow-hidden rounded-lg border bg-elevated',

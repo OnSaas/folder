@@ -195,6 +195,10 @@ describe("file item templates", () => {
       assert.match(source, /:aria-pressed="dir === 'col' \? selected : undefined"/);
     });
 
+    it(`${component} keeps its card layers inside a local stacking context`, () => {
+      assert.match(source, /:class="\[\s*'[^']*\bisolate\b/);
+    });
+
     it(`${component} places the menu at the end of full-width rows and grid footers`, () => {
       assert.doesNotMatch(source, /w-max/);
       assert.match(source, /w-full/);

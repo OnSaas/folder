@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   ASIDE_CLOSED,
   ASIDE_OPEN,
@@ -100,6 +101,17 @@ const mount = (mountPath: string, name = mountPath): AsideMount => ({
   name,
   status: "ok",
   readOnly: false,
+});
+
+describe("aside layout", () => {
+  const source = readFileSync(new URL("../components/App/Aside.vue", import.meta.url), "utf8");
+
+  it("scrolls the aside instead of compressing groups under usage", () => {
+    assert.match(source, /id="app-aside"[\s\S]*?overflow-y-auto/);
+    assert.doesNotMatch(source, /\bmin-h-0\s+flex-1\s+flex-col\b/);
+    assert.match(source, /class="flex flex-1 flex-col"/);
+    assert.match(source, /class="mt-3 shrink-0 border-t border-default pt-3"/);
+  });
 });
 
 describe("aside groups", () => {

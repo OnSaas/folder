@@ -60,7 +60,7 @@ const onDragStart = (event: DragEvent) => {
       data-file-card
       :draggable="!file.deletedAt"
       :class="[
-        'group w-full min-w-0 cursor-pointer overflow-hidden',
+        'group isolate w-full min-w-0 cursor-pointer overflow-hidden',
         file.deletedAt ? 'opacity-80' : '',
         dir === 'row'
           ? [FILE_LIST_GRID, 'min-h-11']

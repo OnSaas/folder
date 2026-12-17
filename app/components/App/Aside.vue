@@ -44,7 +44,7 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
       aside ? 'translate-x-0' : '-translate-x-full',
     ]"
   >
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div class="flex flex-1 flex-col">
       <div
         v-for="(group, index) in groups"
         :key="group.key"
