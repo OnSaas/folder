@@ -1,5 +1,5 @@
 import { hashPassword } from "../utils/password";
-import { SCHEMA_VERSION, type DavCredential, type UserRecord, type LocaleCode } from "../storage/types";
+import { SCHEMA_VERSION, type DavCredential, type McpKey, type UserRecord, type LocaleCode } from "../storage/types";
 import { keys } from "../storage/keys";
 import { delKey, getJson, setJson } from "../storage/kv";
 
@@ -98,6 +98,16 @@ export const userRepository = {
       const current = await userRepository.get(user.id);
       if (!current || !hasLegacyDavFields(current)) return current;
       return userRepository.update(await normalizeDav(current), current);
+    });
+  },
+
+  async changeMcpKeys(id: string, change: (keys: McpKey[]) => McpKey[]): Promise<UserRecord | null> {
+    return withUserUpdate(id, async () => {
+      const user = await userRepository.get(id);
+      if (!user) return null;
+      const keys = user.mcpKeys ?? [];
+      const next = change(keys);
+      return next === keys ? user : userRepository.update({ ...user, mcpKeys: next }, user);
     });
   },
 

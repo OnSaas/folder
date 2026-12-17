@@ -40,6 +40,7 @@ export default defineNuxtConfig({
     "/**": { ssr: false },
     "/api/**": { ssr: true },
     "/preview/**": { ssr: true },
+    "/mcp": { ssr: true },
     "/dav": { ssr: true },
     "/dav/**": { ssr: true },
     "/webdav": { ssr: true },

@@ -8,6 +8,17 @@ function records(rows: FileRecord[] | undefined): FileRecord[] {
   return structuredClone(rows ?? []);
 }
 
+function selectRecords<T>(rows: FileRecord[], select: (file: Readonly<FileRecord>) => T | undefined, limit: number) {
+  const found: T[] = [];
+  for (const file of rows) {
+    const value = select(file);
+    if (value === undefined) continue;
+    found.push(value);
+    if (found.length === limit) break;
+  }
+  return found;
+}
+
 export const fileRepository = {
   async get(id: string): Promise<FileRecord | null> {
     const bucket = getBlobBinding();
@@ -95,6 +106,14 @@ export const fileRepository = {
     return records((await readFileIndex(bucket)).children.get(indexKey(bucketName, parentId)));
   },
 
+  async selectChildren<T>(bucketName: string, parentId: string, select: (file: Readonly<FileRecord>) => T | undefined, limit: number) {
+    const bucket = getBlobBinding();
+    const rows = bucket
+      ? (await readFileIndex(bucket)).children.get(indexKey(bucketName, parentId)) ?? []
+      : await legacyFileRepository.listChildren(bucketName, parentId);
+    return selectRecords(rows, select, limit);
+  },
+
   async listByUser(userId: string): Promise<FileRecord[]> {
     const bucket = getBlobBinding();
     if (!bucket) return legacyFileRepository.listByUser(userId);
@@ -106,14 +125,7 @@ export const fileRepository = {
     const rows = bucket
       ? (await readFileIndex(bucket)).byUser.get(userId) ?? []
       : await legacyFileRepository.listByUser(userId);
-    const found: T[] = [];
-    for (const file of rows) {
-      const value = select(file);
-      if (value === undefined) continue;
-      found.push(value);
-      if (found.length === limit) break;
-    }
-    return found;
+    return selectRecords(rows, select, limit);
   },
 
   async listTrash(userId: string): Promise<FileRecord[]> {

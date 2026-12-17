@@ -2,7 +2,7 @@ import { nudgeAutoclean } from "../autoclean/nudge";
 import { retentionAfterUpload } from "./retention";
 import { withFileMutationLock } from "./file-mutation-lock";
 import { createHash } from "node:crypto";
-import { prepareSystemWrite } from "../services/files";
+import { copySystemNode, prepareSystemWrite } from "../services/files";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { getJson } from "../storage/kv";
@@ -13,10 +13,8 @@ import { fileRepository } from "../repositories/file";
 import {
   deleteFiles,
   ensurePath,
-  insertUpdateFile,
   moveFile,
 } from "./db";
-import { copyBlob } from "./blob";
 import { getDriver } from "../storage/drivers";
 import { getContentType, cleanPath } from "../../shared/utils/helper";
 import type { FileRecord } from "../storage/types";
@@ -259,29 +257,6 @@ export function parseRange(
   return { start, end: Math.min(end, size - 1) };
 }
 
-async function copyNode(
-  bucketName: string,
-  file: FileRecord,
-  destFullPath: string,
-  userId: string
-) {
-  if (file.type === "folder") {
-    await ensurePath(bucketName, destFullPath, userId);
-    const children = await fileRepository.listChildren(bucketName, file.id);
-    for (const child of children.filter((c) => !c.deletedAt)) {
-      await copyNode(bucketName, child, `${destFullPath}/${child.name}`, userId);
-    }
-    return;
-  }
-  await copyBlob(file.path, destFullPath);
-  await insertUpdateFile(bucketName, "root", {
-    fullPath: destFullPath,
-    contentType: file.contentType,
-    size: file.size,
-    userId,
-  });
-}
-
 export async function handleDav(event: any) {
   const method = getMethod(event).toUpperCase();
   const url = getRequestURL(event);
@@ -504,7 +479,7 @@ export async function handleDav(event: any) {
     const parentId = destParentRel ? destParent!.id : "root";
     const file = node.file;
     if (method === "COPY") {
-      await withFileEventOutbox(`dav:${mount}`, () => copyNode(bucket.name, file, destFull, user.id), { copyFrom: file.path });
+      await withFileEventOutbox(`dav:${mount}`, () => copySystemNode(bucket.name, file, destFull, user.id), { copyFrom: file.path });
     } else {
       await withFileEventOutbox(`dav:${mount}`, async () => {
         await moveFile(bucket.name, file.id, parentId, destName);

@@ -3,7 +3,7 @@ import { delKey, getJson, setJson } from "../storage/kv";
 export const AUTH_WINDOW_MS = 15 * 60 * 1000;
 export const AUTH_MAX_FAILURES = 5;
 
-export type AuthScope = "web" | "dav";
+export type AuthScope = "web" | "dav" | "mcp";
 
 export function authFailKey(scope: AuthScope, ip: string) {
   return `idx:auth:fail:${scope}:${ip || "unknown"}`;
