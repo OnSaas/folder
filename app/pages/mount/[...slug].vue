@@ -88,7 +88,7 @@ const onUpload = async (event: Event) => {
       },
       body: file,
     });
-    toast.add({ title: t("common.success"), color: "success" });
+    toast.add({ title: t("mount.uploaded"), color: "success" });
     await refresh();
   } catch (e: any) {
     toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });

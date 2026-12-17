@@ -66,6 +66,7 @@
     "more": "More",
     "restore": "Restore",
     "restored": "Restored",
+    "renamed": "Renamed",
     "trashed": "Trashed",
     "trashConfirm": "Move {count} to Trash? You can restore them",
     "alreadyTrashed": "Already in Trash, use Restore",
@@ -263,6 +264,10 @@
     "statusOk": "Connected",
     "statusError": "Error",
     "statusUnknown": "Unknown",
+    "storageSaved": "Storage saved",
+    "syncDefaultsSaved": "Sync defaults saved",
+    "testOk": "{name} connected",
+    "testError": "{name} connection failed",
     "testCredentials": "Couldn't sign in to this storage. Check the access key and secret key",
     "testBucket": "Couldn't find the bucket. Check the bucket name and region",
     "testPermission": "The storage rejected access. Check the bucket permissions",
@@ -366,6 +371,7 @@
     "copied": "Copied",
     "moved": "Moved",
     "renamed": "Renamed",
+    "uploaded": "Uploaded",
     "listFailed": "Couldn't list this mount, check the connection in Settings"
   },
   "operations": {
@@ -444,6 +450,8 @@
     "examplePath": "Path including file name",
     "copyAcross": "Copy across",
     "moveAcross": "Move across",
+    "copyAcrossDone": "Copied across storages",
+    "moveAcrossDone": "Moved across storages",
     "chooseTarget": "Choose",
     "noWritableTarget": "No writable storage",
     "status": {
@@ -517,7 +525,8 @@
     "previewSafe": "Preview deletes nothing",
     "enableWarn": "Will permanently delete {count} ({size})",
     "later": "Deletion waits for the next sync, upload, or Trash open",
-    "invalid": "Enter a whole number inside the allowed range"
+    "invalid": "Enter a whole number inside the allowed range",
+    "saved": "Automatic cleanup saved"
   },
   "time": {
     "now": "Just now",

@@ -88,9 +88,12 @@ const types = [
   { label: t("settings.typeOnedrive"), value: "onedrive" },
   { label: t("settings.typeGdrive"), value: "gdrive" },
 ];
+function typeName(type: string) {
+  if (type === "r2") return t("settings.typeR2");
+  return types.find((item) => item.value === type)?.label || t("settings.storage");
+}
 function typeLabel(item: Row) {
-  if (item.type === "r2") return t("settings.typeR2");
-  return types.find((type) => type.value === item.type)?.label || t("settings.storage");
+  return typeName(item.type);
 }
 
 function applyTemplate(name: string) {
@@ -115,7 +118,7 @@ const save = async () => {
       method: editingId.value ? "PUT" : "POST", body: editing.value,
     });
     formOpen.value = false;
-    toast.add({ title: t("common.success"), color: "success" });
+    toast.add({ title: t("settings.storageSaved"), color: "success" });
     await refresh();
   } catch (e: any) {
     toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
@@ -144,12 +147,13 @@ async function testOpenListForm() {
   testingOpenList.value = true;
   try {
     const { type, endpoint, username, password, token, rootPrefix } = editing.value;
+    const name = displayName(String(editing.value.name || "").trim()) || typeName(type);
     const res = await $fetch("/api/storages/test", {
       method: "POST",
       body: { type, endpoint, username, password, token, rootPrefix },
     });
     toast.add({
-      title: res.ok ? t("settings.statusOk") : t("settings.statusError"),
+      title: res.ok ? t("settings.testOk", { name }) : t("settings.testError", { name }),
       description: res.ok ? undefined : testHint(res.message, type),
       color: res.ok ? "success" : "error",
     });
@@ -160,20 +164,21 @@ async function testOpenListForm() {
   }
 }
 
-const testOne = async (id: string, type: string) => {
+const testOne = async (item: Row) => {
+  const name = displayName(String(item.name || "")) || typeLabel(item);
   try {
-    const res = await $fetch<{ ok: boolean; message?: string }>(`/api/storages/${id}/test`, {
+    const res = await $fetch<{ ok: boolean; message?: string }>(`/api/storages/${item.id}/test`, {
       method: "POST",
     });
     toast.add({
-      title: res.ok ? t("settings.statusOk") : t("settings.statusError"),
-      description: res.ok ? undefined : testHint(res.message, type),
+      title: res.ok ? t("settings.testOk", { name }) : t("settings.testError", { name }),
+      description: res.ok ? undefined : testHint(res.message, item.type),
       color: res.ok ? "success" : "error",
     });
     await refresh();
   } catch {
     toast.add({
-      title: t("settings.statusError"),
+      title: t("settings.testError", { name }),
       description: t("settings.testUnreachable"),
       color: "error",
     });
@@ -200,7 +205,7 @@ async function remove() {
 }
 
 function actions(item: Row) {
-  const entries: { label: string; onSelect: () => void | Promise<void> }[] = [{ label: t("settings.testConnection"), onSelect: () => testOne(item.id, item.type) }];
+  const entries: { label: string; onSelect: () => void | Promise<void> }[] = [{ label: t("settings.testConnection"), onSelect: () => testOne(item) }];
   if (item.id !== "primary") entries.push(
     { label: t("operations.edit"), onSelect: () => openForm(item) },
     { label: t(item.enabled ? "operations.disable" : "operations.enable"), onSelect: () => toggle(item) },

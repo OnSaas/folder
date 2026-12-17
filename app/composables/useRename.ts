@@ -22,7 +22,7 @@ export const useRename = () => {
       )) as { status?: string };
       if (data?.status && data?.status === "success") {
         toast.add({
-          title: t("common.success"),
+          title: t("file.renamed"),
           color: "success",
         });
         modal.close();

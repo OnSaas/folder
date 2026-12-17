@@ -66,6 +66,7 @@
     "more": "更多",
     "restore": "恢复",
     "restored": "已恢复",
+    "renamed": "已重命名",
     "trashed": "已回收",
     "trashConfirm": "移入回收站 {count} 项？可恢复",
     "alreadyTrashed": "已在回收站，请使用恢复",
@@ -263,6 +264,10 @@
     "statusOk": "正常",
     "statusError": "异常",
     "statusUnknown": "未知",
+    "storageSaved": "存储已保存",
+    "syncDefaultsSaved": "同步默认已保存",
+    "testOk": "{name} 连接正常",
+    "testError": "{name} 连接异常",
     "testCredentials": "无法通过该存储的认证，请检查访问密钥",
     "testBucket": "找不到存储桶，请检查桶名和区域",
     "testPermission": "该存储拒绝了访问，请检查桶权限",
@@ -366,6 +371,7 @@
     "copied": "已复制",
     "moved": "已移动",
     "renamed": "已重命名",
+    "uploaded": "已上传",
     "listFailed": "无法列出这个挂载，请到设置检查连接"
   },
   "operations": {
@@ -444,6 +450,8 @@
     "examplePath": "包含文件名的路径",
     "copyAcross": "跨存储复制",
     "moveAcross": "跨存储移动",
+    "copyAcrossDone": "跨存储复制完成",
+    "moveAcrossDone": "跨存储移动完成",
     "chooseTarget": "选择",
     "noWritableTarget": "没有可写存储",
     "status": {
@@ -517,7 +525,8 @@
     "previewSafe": "预览不删除",
     "enableWarn": "将永久删除 {count} 项（{size}）",
     "later": "保存后，等到下次同步、上传或打开回收站时再处理",
-    "invalid": "请输入允许范围内的整数"
+    "invalid": "请输入允许范围内的整数",
+    "saved": "自动清理已保存"
   },
   "time": {
     "now": "刚刚",
