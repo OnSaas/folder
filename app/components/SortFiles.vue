@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { DEFAULT_SORT_BY, DEFAULT_SORT_ORDER } from "../utils/file-sort";
+
 const { t } = useI18n();
 const sort = ref({
-  sortBy: "name",
-  order: "asc",
+  sortBy: DEFAULT_SORT_BY,
+  order: DEFAULT_SORT_ORDER,
 });
 const sortOptions = computed(() => [
   { value: "name", label: t("sort.name") },
