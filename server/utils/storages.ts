@@ -74,10 +74,11 @@ function pick(body: any, existing: StorageRecord | null | undefined, key: string
   return value === undefined || value === null ? fallback : String(value);
 }
 
-function oneDriveCredentialsRequired(useOnlineApi: boolean): never {
+function oauthCredentialsRequired(type: DriverType, useOnlineApi: boolean): never {
+  const name = type === "gdrive" ? "Google Drive" : "OneDrive";
   throw createError({
     status: 400,
-    message: useOnlineApi ? "请填写 OneDrive 刷新令牌" : "请填写 OneDrive 客户端 ID、客户端密钥和刷新令牌",
+    message: useOnlineApi ? `请填写 ${name} 刷新令牌` : `请填写 ${name} 客户端 ID、客户端密钥和刷新令牌`,
   });
 }
 
@@ -98,21 +99,14 @@ export function secretFromBody(type: DriverType, body: any, useOnlineApi = confi
     }
     return { username, password, token };
   }
-  if (type === "onedrive") {
+  if (type === "onedrive" || type === "gdrive") {
     const refreshToken = String(body.refreshToken || "").trim();
     if (useOnlineApi) return refreshToken ? { refreshToken } : null;
     const clientId = String(body.clientId || "").trim();
     const clientSecret = String(body.clientSecret || "");
     if (!clientId && !clientSecret && !refreshToken) return null;
-    if (!clientId || !clientSecret.trim() || !refreshToken) oneDriveCredentialsRequired(false);
+    if (!clientId || !clientSecret.trim() || !refreshToken) oauthCredentialsRequired(type, false);
     return { clientId, clientSecret, refreshToken };
-  }
-  if (type === "gdrive" && (body.refreshToken || body.clientId)) {
-    return {
-      clientId: String(body.clientId || ""),
-      clientSecret: String(body.clientSecret || ""),
-      refreshToken: String(body.refreshToken || ""),
-    };
   }
   return null;
 }
@@ -125,7 +119,7 @@ export async function buildProbeDriver(body: any, fetchImpl: typeof fetch = fetc
   const config = configFromBody(type, body, null);
   await assertSafeEndpoint(type, config);
   const secret = secretFromBody(type, body);
-  if (type === "onedrive" && !secret) oneDriveCredentialsRequired(config.useOnlineApi === true);
+  if ((type === "onedrive" || type === "gdrive") && !secret) oauthCredentialsRequired(type, config.useOnlineApi === true);
   if (type === "openlist" && !secret) {
     throw createError({ status: 400, message: "Enter an OpenList username and password or a token" });
   }
@@ -146,16 +140,11 @@ export function configFromBody(type: DriverType, body: any, existing?: StorageRe
       allowHttp: body.allowHttp ?? existing?.config.allowHttp ?? false,
     };
   }
-  if (type === "onedrive") {
+  if (type === "onedrive" || type === "gdrive") {
     return {
       rootPrefix: pick(body, existing, "rootPrefix"),
+      ...(type === "gdrive" ? { rootFolderId: pick(body, existing, "rootFolderId") } : {}),
       useOnlineApi: (body.useOnlineApi ?? body.config?.useOnlineApi ?? existing?.config.useOnlineApi) === true,
-    };
-  }
-  if (type === "gdrive") {
-    return {
-      rootPrefix: pick(body, existing, "rootPrefix"),
-      rootFolderId: pick(body, existing, "rootFolderId"),
     };
   }
   return {
@@ -188,12 +177,12 @@ export async function saveStorageFromBody(body: any, existing?: StorageRecord | 
   let secret = existing?.type === type ? existing.secret : null;
   const useOnlineApi = config.useOnlineApi === true;
   let nextSecret = secretFromBody(type, body, useOnlineApi);
-  if (type === "onedrive" && !nextSecret) {
-    if (!secret) oneDriveCredentialsRequired(useOnlineApi);
+  if ((type === "onedrive" || type === "gdrive") && !nextSecret) {
+    if (!secret) oauthCredentialsRequired(type, useOnlineApi);
     if (useOnlineApi !== (existing?.config.useOnlineApi === true)) {
-      if (!useOnlineApi) oneDriveCredentialsRequired(false);
+      if (!useOnlineApi) oauthCredentialsRequired(type, false);
       const { refreshToken } = JSON.parse(await decryptSecret(secret));
-      if (!refreshToken) oneDriveCredentialsRequired(true);
+      if (!refreshToken) oauthCredentialsRequired(type, true);
       nextSecret = { refreshToken };
     }
   }

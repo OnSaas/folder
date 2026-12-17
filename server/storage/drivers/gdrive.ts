@@ -2,12 +2,9 @@ import type { DriverCaps, ObjectMeta, QuotaInfo, StorageDriver, UploadPlan } fro
 import { driverError, formBody, joinKey, toBytes } from "./http";
 import { safeFetch } from "../../utils/ssrf";
 import { driverErrorHint } from "./errors";
+import type { OAuthOptions } from "./onedrive";
 
-export type GDriveOptions = {
-  clientId: string;
-  clientSecret: string;
-  refreshToken: string;
-  rootPrefix?: string;
+export type GDriveOptions = OAuthOptions & {
   rootFolderId?: string;
 };
 
@@ -48,6 +45,14 @@ function fileMeta(file: DriveFile, path: string): ObjectMeta {
   };
 }
 
+async function readDriveJson<T>(response: Response): Promise<T> {
+  try {
+    return await response.json() as T;
+  } catch {
+    driverError(502, "Invalid Google Drive response");
+  }
+}
+
 export class GDriveDriver implements StorageDriver {
   readonly id: string;
   readonly type = "gdrive" as const;
@@ -56,6 +61,7 @@ export class GDriveDriver implements StorageDriver {
   private fetchImpl: typeof fetch;
   private accessToken = "";
   private expiresAt = 0;
+  private refreshInFlight?: Promise<string>;
   private idCache = new Map<string, string>();
 
   constructor(id: string, opts: GDriveOptions, fetchImpl: typeof fetch = fetch) {
@@ -69,32 +75,97 @@ export class GDriveDriver implements StorageDriver {
   }
 
   private async token() {
+    if (this.refreshInFlight) return this.refreshInFlight;
     if (this.accessToken && this.expiresAt > Date.now() + 30_000) return this.accessToken;
-    const res = await safeFetch(this.fetchImpl, "https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: formBody({
-        client_id: this.opts.clientId,
-        client_secret: this.opts.clientSecret,
-        refresh_token: this.opts.refreshToken,
-        grant_type: "refresh_token",
-      }),
+    this.refreshInFlight = this.refreshAccessToken().finally(() => {
+      this.refreshInFlight = undefined;
     });
-    if (!res.ok) driverError(res.status, await res.text());
-    const json = (await res.json()) as { access_token?: string; expires_in?: number };
-    if (!json.access_token) driverError(401, "Google Drive token refresh failed");
+    return this.refreshInFlight;
+  }
+
+  private async refreshAccessToken() {
+    const oldToken = this.opts.refreshToken;
+    let url = "https://oauth2.googleapis.com/token";
+    let init: RequestInit;
+    if (this.opts.useOnlineApi) {
+      const query = formBody({ refresh_ui: oldToken, server_use: "true", driver_txt: "googleui_go" });
+      url = `https://api.oplist.org/googleui/renewapi?${query}`;
+      init = { method: "GET" };
+    } else {
+      init = {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: formBody({
+          client_id: this.opts.clientId,
+          client_secret: this.opts.clientSecret,
+          refresh_token: oldToken,
+          grant_type: "refresh_token",
+        }),
+      };
+    }
+
+    let res: Response;
+    try {
+      res = await safeFetch(this.fetchImpl, url, init, { maxRedirects: 0 });
+    } catch {
+      driverError(502, "Google Drive token refresh request failed");
+    }
+
+    const json = await res.json().catch(() => null);
+    const newToken = typeof json?.refresh_token === "string" ? json.refresh_token : "";
+    if (!res.ok || json?.error || typeof json?.access_token !== "string" || !json.access_token ||
+        (this.opts.useOnlineApi && !newToken)) {
+      const status = res.ok ? 401 : res.status;
+      driverError(status, `Google Drive token refresh failed (${status})`);
+    }
+
+    const ttl = Number(json.expires_in);
     this.accessToken = json.access_token;
-    this.expiresAt = Date.now() + (json.expires_in || 3600) * 1000;
+    this.expiresAt = Date.now() + (Number.isFinite(ttl) && ttl > 0 ? ttl : 3600) * 1000;
+    if (this.opts.useOnlineApi && newToken !== oldToken) {
+      this.opts.refreshToken = newToken;
+      try {
+        await this.opts.onRefreshTokenRotated?.(oldToken, newToken);
+      } catch {
+        // Keep using the rotated token if persistence fails.
+      }
+    }
     return this.accessToken;
   }
 
   private async api(method: string, url: string, init: RequestInit = {}, crossOrigin: "deny" | "strip" = "deny") {
+    const request = async (token: string) => {
+      try {
+        return await safeFetch(this.fetchImpl, url, {
+          method,
+          ...init,
+          headers: { authorization: `Bearer ${token}`, ...(init.headers || {}) },
+        }, { crossOrigin });
+      } catch {
+        driverError(502, "Google Drive request failed");
+      }
+    };
+
     const token = await this.token();
-    return safeFetch(this.fetchImpl, url, {
-      method,
-      ...init,
-      headers: { authorization: `Bearer ${token}`, ...(init.headers || {}) },
-    }, { crossOrigin });
+    const res = await request(token);
+    if (res.status !== 401) return res;
+    if (this.accessToken === token) this.expiresAt = 0;
+    if (init.body instanceof ReadableStream) return res;
+
+    void res.body?.cancel().catch(() => {});
+    const retryToken = await this.token();
+    const retry = await request(retryToken);
+    if (retry.status === 401 && this.accessToken === retryToken) this.expiresAt = 0;
+    return retry;
+  }
+
+  async testWithRefreshToken() {
+    const before = this.opts.refreshToken;
+    const result = await this.test();
+    return {
+      ...result,
+      refreshToken: this.opts.refreshToken === before ? undefined : this.opts.refreshToken,
+    };
   }
 
   private async findChild(parentId: string, name: string, folder?: boolean) {
@@ -108,8 +179,8 @@ export class GDriveDriver implements StorageDriver {
       .join(" and ");
     const url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,size,modifiedTime,md5Checksum)&pageSize=1`;
     const res = await this.api("GET", url);
-    if (!res.ok) driverError(res.status, await res.text());
-    const json = (await res.json()) as { files?: DriveFile[] };
+    if (!res.ok) driverError(res.status, "Google Drive request failed");
+    const json = await readDriveJson<{ files?: DriveFile[] }>(res);
     return json.files?.[0] || null;
   }
 
@@ -142,8 +213,8 @@ export class GDriveDriver implements StorageDriver {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name, mimeType: FOLDER, parents: [parentId] }),
     });
-    if (!res.ok) driverError(res.status, await res.text());
-    return (await res.json()) as DriveFile;
+    if (!res.ok) driverError(res.status, "Google Drive request failed");
+    return await readDriveJson<DriveFile>(res);
   }
 
   async head(path: string) {
@@ -163,7 +234,7 @@ export class GDriveDriver implements StorageDriver {
     }
     const res = await this.api("GET", `https://www.googleapis.com/drive/v3/files/${file.id}?alt=media`, { headers }, "strip");
     if (res.status === 404) return null;
-    if (!res.ok || !res.body) driverError(res.status, await res.text());
+    if (!res.ok || !res.body) driverError(res.status, "Google Drive request failed");
     return { body: res.body, meta: fileMeta(file, path) };
   }
 
@@ -176,8 +247,8 @@ export class GDriveDriver implements StorageDriver {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name, parents: [parentId] }),
       });
-      if (!created.ok) driverError(created.status, await created.text());
-      id = ((await created.json()) as DriveFile).id;
+      if (!created.ok) driverError(created.status, "Google Drive request failed");
+      id = (await readDriveJson<DriveFile>(created)).id;
     }
     const res = await this.api(
       "PATCH",
@@ -187,8 +258,8 @@ export class GDriveDriver implements StorageDriver {
         body: bytes as BodyInit,
       }
     );
-    if (!res.ok) driverError(res.status, await res.text());
-    const updated = (await res.json()) as DriveFile;
+    if (!res.ok) driverError(res.status, "Google Drive request failed");
+    const updated = await readDriveJson<DriveFile>(res);
     return fileMeta({ ...updated, size: String(bytes.byteLength), mimeType: opts.contentType }, path);
   }
 
@@ -196,7 +267,7 @@ export class GDriveDriver implements StorageDriver {
     const { file } = await this.resolve(path);
     if (!file?.id) return;
     const res = await this.api("DELETE", `https://www.googleapis.com/drive/v3/files/${file.id}`);
-    if (res.status !== 404 && !res.ok) driverError(res.status, await res.text());
+    if (res.status !== 404 && !res.ok) driverError(res.status, "Google Drive request failed");
   }
 
   async list(prefix: string) {
@@ -221,8 +292,8 @@ export class GDriveDriver implements StorageDriver {
     url.searchParams.set("pageSize", String(opts?.limit ?? 200));
     if (opts?.cursor) url.searchParams.set("pageToken", opts.cursor);
     const res = await this.api("GET", url.toString());
-    if (!res.ok) driverError(res.status, await res.text());
-    const json = (await res.json()) as { files?: DriveFile[]; nextPageToken?: string };
+    if (!res.ok) driverError(res.status, "Google Drive request failed");
+    const json = await readDriveJson<{ files?: DriveFile[]; nextPageToken?: string }>(res);
     const items = (json.files || [])
       .filter((item) => item.mimeType === FOLDER || !String(item.mimeType || "").startsWith("application/vnd.google-apps"))
       .map((item) => fileMeta(item, joinKey(prefix, item.name || "")));
@@ -242,7 +313,7 @@ export class GDriveDriver implements StorageDriver {
         body: JSON.stringify({ name }),
       }
     );
-    if (!res.ok) driverError(res.status, await res.text());
+    if (!res.ok) driverError(res.status, "Google Drive request failed");
   }
 
   async copy(from: string, to: string) {
@@ -270,7 +341,7 @@ export class GDriveDriver implements StorageDriver {
   async quota(): Promise<QuotaInfo | null> {
     const res = await this.api("GET", "https://www.googleapis.com/drive/v3/about?fields=storageQuota");
     if (!res.ok) return null;
-    const json = (await res.json()) as { storageQuota?: { usage?: string; limit?: string } };
+    const json = await readDriveJson<{ storageQuota?: { usage?: string; limit?: string } }>(res);
     const { usage, limit } = json.storageQuota ?? {};
     if (typeof usage !== "string" || !usage.trim()) return null;
     const used = Number(usage);
@@ -286,6 +357,9 @@ export class GDriveDriver implements StorageDriver {
       await this.delete(probe);
       return { ok: true };
     } catch (err) {
+      const status = (err as { statusCode?: number } | null)?.statusCode;
+      if (status === 401) return { ok: false, message: "credentials" };
+      if (status === 403) return { ok: false, message: "permission" };
       return { ok: false, message: driverErrorHint(err) };
     }
   }

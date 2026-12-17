@@ -40,9 +40,9 @@ export async function getStoredDriver(storageId = "primary", options?: { writabl
   }
   const concurrent = cache.get(id);
   if (concurrent) return concurrent;
-  const onRefreshTokenRotated = rec.type === "onedrive" ? async (oldToken: string, newToken: string) => {
+  const onRefreshTokenRotated = (rec.type === "onedrive" || rec.type === "gdrive") ? async (oldToken: string, newToken: string) => {
     const current = await storageRepository.get(id);
-    if (current?.type !== "onedrive" || !current.secret) return;
+    if (current?.type !== rec.type || !current.secret || current.config.useOnlineApi !== rec.config.useOnlineApi) return;
     const stored = JSON.parse(await decryptSecret(current.secret));
     if (stored.refreshToken !== oldToken) return;
     const encrypted = await encryptSecret(JSON.stringify({ ...stored, refreshToken: newToken }));

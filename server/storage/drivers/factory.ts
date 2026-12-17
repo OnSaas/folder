@@ -58,6 +58,8 @@ export function buildDriverFromParts(
         refreshToken: secret.refreshToken || "",
         rootPrefix: String(config.rootPrefix || ""),
         rootFolderId: String(config.rootFolderId || ""),
+        useOnlineApi: config.useOnlineApi === true,
+        onRefreshTokenRotated,
       },
       fetchImpl
     );

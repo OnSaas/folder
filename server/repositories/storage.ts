@@ -53,7 +53,7 @@ export const storageRepository = {
 
   async updateSecret(id: string, expectedSecret: string, secret: string) {
     const current = await storageRepository.get(id);
-    if (current?.type !== "onedrive" || current.secret !== expectedSecret) return;
+    if (!current || (current.type !== "onedrive" && current.type !== "gdrive") || current.secret !== expectedSecret) return;
     await setJson(keys.storage(id), { ...current, secret });
   },
 
