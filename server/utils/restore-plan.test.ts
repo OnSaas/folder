@@ -56,6 +56,15 @@ describe("planRestore", () => {
     assert.deepEqual(plan.orderedIds, ["parent", "child"]);
   });
 
+  it("does not restore a later batch at the same path or under the same parent ID", () => {
+    const fresh = { ...child, id: "fresh", trashBatchId: "recent" };
+    const unrelated = { ...child, id: "unrelated", parentId: "different-folder" };
+    const trash = [parent, child, fresh, unrelated];
+    assert.deepEqual(planRestore({
+      bucketName: "files", requestedIds: [parent.id], records: trash, trash, livePaths: new Set(),
+    }), { ok: true, orderedIds: [parent.id, child.id] });
+  });
+
   it("rejects a path that a live file already uses", () => {
     const plan = planRestore({
       bucketName: "files",

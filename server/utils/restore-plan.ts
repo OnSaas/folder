@@ -1,9 +1,12 @@
+import { trashTree } from "../../shared/utils/autoclean";
+
 export type RestoreNode = {
   id: string;
   path: string;
   parentId: string;
   type: string;
   deletedAt?: number | null;
+  trashBatchId?: string | null;
   trashReason?: "retention" | null;
   bucketName: string;
 };
@@ -36,10 +39,7 @@ export function planRestore(input: {
     if (!node) continue;
     add(node);
     if (node.type === "folder" && node.deletedAt) {
-      const prefix = `${node.path}/`;
-      for (const item of input.trash) {
-        if (!item.trashReason && (item.path === node.path || item.path.startsWith(prefix))) add(item);
-      }
+      for (const item of trashTree(node, input.trash.filter(item => item.bucketName === input.bucketName))) add(item);
     }
     let parentId = node.parentId;
     const seen = new Set<string>();

@@ -81,7 +81,8 @@ export const legacyFileRepository = {
     }
 
     if (next.deletedAt) {
-      await delKey(keys.path(next.bucketName, next.path));
+      const pathKey = keys.path(next.bucketName, next.path);
+      if (await getJson(pathKey) === next.id) await delKey(pathKey);
       await removeFromList(
         keys.children(next.bucketName, next.parentId),
         next.id

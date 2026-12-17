@@ -255,15 +255,18 @@ describe("S1/P1 dual-path WebDAV", () => {
       await changeRetentionRule(scope, { folderId: folder.id }, { keep: 1, enabled: true });
       assert.equal((await dav({ method: "PUT", path: `${prefix}/new.txt`, body: "new" })).status, 201);
       assert.equal((await dav({ method: "GET", path: `${prefix}/old.txt` })).status, 404);
-      const originalMove = primary.move;
-      primary.move = async () => { throw new Error("injected driver failure"); };
+      const originalGet = primary.get;
+      primary.get = async (path, opts) => {
+        if (path.endsWith("/new.txt")) throw new Error("injected driver failure");
+        return originalGet.call(primary, path, opts);
+      };
       try {
         assert.equal((await dav({ method: "PUT", path: `${prefix}/latest.txt`, body: "latest" })).status, 201);
-        assert.equal((await dav({ method: "GET", path: `${prefix}/latest.txt` })).status, 200);
-        assert.equal((await dav({ method: "GET", path: `${prefix}/new.txt` })).status, 200);
       } finally {
-        primary.move = originalMove;
+        primary.get = originalGet;
       }
+      assert.equal((await dav({ method: "GET", path: `${prefix}/latest.txt` })).status, 200);
+      assert.equal((await dav({ method: "GET", path: `${prefix}/new.txt` })).status, 200);
     }
   });
 
@@ -411,6 +414,21 @@ describe("S1/P1 dual-path WebDAV", () => {
     });
     assert.equal(bad.status, 416);
     assert.equal(bad.headers["Content-Range"], "bytes */12");
+  });
+
+  it("rejects overwrite of the same or a descendant DAV target before trashing", async () => {
+    await dav({ method: "MKCOL", path: "/dav/copy-guards" });
+    await dav({ method: "MKCOL", path: "/dav/copy-guards/descendant" });
+    await dav({ method: "PUT", path: "/dav/copy-guards/descendant/body.txt", body: "keep me" });
+    const before = await fileRepository.listTrash("owner");
+    for (const method of ["COPY", "MOVE"]) {
+      for (const destination of ["/webdav/copy-guards/", "/dav/copy-guards/descendant"]) {
+        const response = await dav({ method, path: "/dav/copy-guards", headers: { destination, overwrite: "T" } });
+        assert.equal(response.status, 409);
+      }
+    }
+    assert.equal((await dav({ method: "GET", path: "/dav/copy-guards/descendant/body.txt" })).status, 200);
+    assert.deepEqual(await fileRepository.listTrash("owner"), before);
   });
 
   it("MOVE with cross-mount Destination renames into the same tree", async () => {

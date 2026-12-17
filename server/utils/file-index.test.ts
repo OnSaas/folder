@@ -16,11 +16,12 @@ import { putJson, readJson, type FolderPutOptions } from "../sync/r2-bucket";
 import { trashObjectKey } from "../storage/drivers/types";
 import { SCHEMA_VERSION, type FileRecord } from "../storage/types";
 import { fileIndexStatus, reconcileFileIndex } from "./index-maintenance";
-import { searchFiles } from "./db";
+import { copyFileItem, moveFile, moveRecordsToTrash, purgeTrashed, renameFile, searchFiles } from "./db";
 import { bucketRepository } from "../repositories/bucket";
+import { planSystemCopy } from "../services/files";
 import { keys } from "../storage/keys";
 import { listSyncSourceFolders } from "../sync/source-folders";
-import { clearDriverCache } from "../storage/drivers";
+import { clearDriverCache, MemoryDriver, setDriverOverride } from "../storage/drivers";
 
 const scope = { name: "box", userId: "owner" };
 const globals = globalThis as any;
@@ -60,7 +61,13 @@ beforeEach(() => {
   accessed = [];
   kv = new AuditedKv();
   setKvOverride(kv);
-  install({ __env__: { BLOB: blob } });
+  install({
+    __env__: { BLOB: blob },
+    createError: ({ status, message }: { status: number; message: string }) =>
+      Object.assign(new Error(message), { statusCode: status }),
+    useEvent: () => ({}),
+    getCookie: () => "",
+  });
 });
 
 afterEach(() => {
@@ -681,4 +688,184 @@ test("a deep metadata change writes just its shard and favorites never enumerate
   const deep = await readDirectory(blob, "box", "second");
   assert.deepEqual(deep.favorites.owner, ["leaf"]);
   assert.equal(deep.records[0]?.dimensions, "2x3");
+});
+
+function pause() {
+  let entered!: () => void;
+  let resume!: () => void;
+  const waiting = new Promise<void>(resolve => { entered = resolve; });
+  const released = new Promise<void>(resolve => { resume = resolve; });
+  return { entered, resume, waiting, released };
+}
+
+test("purge loses its CAS to a restore after reading the trash snapshot", async () => {
+  const driver = new MemoryDriver();
+  setDriverOverride("primary", driver);
+  const trashed = await fileRepository.create(file("racing-trash", "box/doc.txt", {
+    deletedAt: 12, trashKey: ".trash/box/doc",
+  }));
+  await driver.put(trashed.trashKey!, new Uint8Array([9]), {});
+  const barrier = pause();
+  const put = blob.put.bind(blob);
+  let hold = true;
+  blob.put = async (key, value, options) => {
+    if (key === FILE_INDEX_KEY && hold) {
+      hold = false;
+      barrier.entered();
+      await barrier.released;
+    }
+    return put(key, value, options);
+  };
+
+  const purge = purgeTrashed("box", "owner", [trashed.id]);
+  await barrier.waiting;
+  try {
+    await driver.put(trashed.path, new Uint8Array([9]), {});
+    await fileRepository.update({ ...trashed, deletedAt: null, trashKey: null }, trashed);
+  } finally {
+    barrier.resume();
+  }
+  await assert.rejects(purge, { statusCode: 409 });
+  assert.equal((await fileRepository.get(trashed.id))?.deletedAt, null);
+  assert.ok(await driver.head(trashed.path));
+  assert.ok(await driver.head(trashed.trashKey!));
+});
+
+test("partial purge removes successful entries and leaves claimed failures retryable", async () => {
+  const driver = new MemoryDriver();
+  setDriverOverride("primary", driver);
+  const folder = await fileRepository.create(file("old-folder", "box/Album", { type: "folder", deletedAt: 12 }));
+  const first = await fileRepository.create(file("old-a", "box/Album/a.txt", {
+    deletedAt: 12, parentId: folder.id, trashKey: ".trash/box/a",
+  }));
+  const second = await fileRepository.create(file("old-b", "box/Album/b.txt", {
+    deletedAt: 12, parentId: folder.id, trashKey: ".trash/box/b",
+  }));
+  const fresh = await fileRepository.create(file("new-a", first.path, {
+    deletedAt: 20, parentId: folder.id, trashBatchId: "new", trashKey: ".trash/box/new-a",
+  }));
+  for (const row of [first, second, fresh]) await driver.put(row.trashKey!, new Uint8Array([9]), {});
+  const remove = driver.delete.bind(driver);
+  const barrier = pause();
+  driver.delete = async path => {
+    if (path === second.trashKey) {
+      barrier.entered();
+      await barrier.released;
+      throw new Error("storage unavailable");
+    }
+    return remove(path);
+  };
+  const purge = purgeTrashed("box", "owner", [folder.id]);
+  await barrier.waiting;
+  try {
+    const claimed = (await fileRepository.get(second.id))!;
+    await assert.rejects(fileRepository.claimTrash([claimed], "restoring"), { statusCode: 409 });
+  } finally {
+    barrier.resume();
+  }
+  await assert.rejects(purge, /storage unavailable/);
+  assert.equal(await fileRepository.get(first.id), null);
+  assert.equal((await fileRepository.get(second.id))?.trashState, "purging");
+  assert.ok(await driver.head(second.trashKey!));
+  driver.delete = remove;
+  assert.equal((await purgeTrashed("box", "owner", [folder.id])).deleted, 2);
+  assert.ok(await fileRepository.get(fresh.id));
+  assert.ok(await driver.head(fresh.trashKey!));
+});
+
+test("trash rejects a source overwritten while its body is being staged", async () => {
+  const driver = new MemoryDriver();
+  setDriverOverride("primary", driver);
+  const source = await fileRepository.create(file("changing-source"));
+  await driver.put(source.path, new Uint8Array([1]), {});
+  const put = driver.put.bind(driver);
+  const barrier = pause();
+  driver.put = async (path, body, options, expected) => {
+    if (path.startsWith(".trash/")) {
+      barrier.entered();
+      await barrier.released;
+    }
+    return put(path, body, options, expected);
+  };
+  const operation = moveRecordsToTrash("box", [source]);
+  await barrier.waiting;
+  try {
+    await put(source.path, new Uint8Array([2]), {});
+  } finally {
+    barrier.resume();
+  }
+  const result = await operation;
+  assert.equal(result.failed.length, 1);
+  assert.deepEqual(result.moved, []);
+  assert.equal((await fileRepository.getByPath("box", source.path))?.id, source.id);
+  assert.deepEqual(new Uint8Array(await new Response((await driver.get(source.path))!.body).arrayBuffer()), new Uint8Array([2]));
+});
+
+test("same-path copy and rename keep the source, and concurrent copies have one owner", async () => {
+  const driver = new MemoryDriver();
+  setDriverOverride("primary", driver);
+  const first = await fileRepository.create(file("first-copy"));
+  const second = await fileRepository.create(file("second-copy"));
+  await driver.put(first.path, new Uint8Array([1]), {});
+  await driver.put(second.path, new Uint8Array([2]), {});
+  assert.equal((await copyFileItem("box", first.id, first.name)).id, first.id);
+  await renameFile("box", first.id, first.name);
+  assert.ok(await driver.head(first.path));
+
+  const copies = await Promise.allSettled([
+    copyFileItem("box", first.id, "winner.txt"), copyFileItem("box", second.id, "winner.txt"),
+  ]);
+  assert.equal(copies.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal((await fileRepository.listByUser("owner")).filter(row => row.path === "box/winner.txt").length, 1);
+
+  const metadata = await Promise.allSettled([
+    fileRepository.create(file("race-a", "box/one-path")),
+    fileRepository.create(file("race-b", "box/one-path")),
+  ]);
+  assert.equal(metadata.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal((await fileRepository.listByUser("owner")).filter(row => row.path === "box/one-path").length, 1);
+});
+
+test("directory moves validate the target chain again after a competing index commit", async () => {
+  const source = await fileRepository.create(file("source-dir", "box/source", { type: "folder" }));
+  const dest = await fileRepository.create(file("dest-dir", "box/dest", { type: "folder" }));
+  await assert.rejects(moveFile("box", source.id, source.id), { statusCode: 409 });
+  const put = blob.put.bind(blob);
+  const barrier = pause();
+  let hold = true;
+  blob.put = async (key, value, options) => {
+    if (key === FILE_INDEX_KEY && hold) {
+      hold = false;
+      barrier.entered();
+      await barrier.released;
+    }
+    return put(key, value, options);
+  };
+  const move = moveFile("box", source.id, dest.id);
+  await barrier.waiting;
+  try {
+    await fileRepository.update({ ...dest, path: "box/source/dest", parentId: source.id }, dest);
+  } finally {
+    barrier.resume();
+  }
+  await assert.rejects(move, { statusCode: 409 });
+  assert.equal((await fileRepository.get(source.id))?.parentId, "root");
+  await fileRepository.markTrashed([{ before: (await fileRepository.get(dest.id))!, next: { ...dest, deletedAt: 20 } }]);
+  await assert.rejects(moveFile("box", source.id, dest.id), { statusCode: 404 });
+});
+
+test("recursive copy executes the source tree captured before any destination writes", async () => {
+  const driver = new MemoryDriver();
+  setDriverOverride("primary", driver);
+  const source = await fileRepository.create(file("copy-tree", "box/source", { type: "folder" }));
+  await fileRepository.create(file("copy-child", "box/source/a.txt", { parentId: source.id }));
+  await driver.put("box/source/a.txt", new Uint8Array([1]), {});
+  await assert.rejects(planSystemCopy("box", source, "box/source/nested", "owner"), { statusCode: 409 });
+  const copy = await planSystemCopy("box", source, "box/copied", "owner");
+  await fileRepository.create(file("late-child", "box/source/b.txt", { parentId: source.id }));
+  await driver.put("box/source/b.txt", new Uint8Array([2]), {});
+  await copy();
+  assert.ok(await driver.head("box/copied/a.txt"));
+  assert.equal(await driver.head("box/copied/b.txt"), null);
+  assert.equal(await fileRepository.getByPath("box", "box/copied/b.txt"), null);
 });

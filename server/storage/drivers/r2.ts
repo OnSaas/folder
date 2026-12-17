@@ -84,6 +84,15 @@ async function sizeOf(body: Blob | ArrayBuffer | Uint8Array) {
   return (body as ArrayBuffer).byteLength;
 }
 
+export class MissingSourceObjectError extends Error {
+  readonly statusCode = 404;
+
+  constructor(path: string) {
+    super(`Source object does not exist: ${path}`);
+    this.name = "MissingSourceObjectError";
+  }
+}
+
 export class R2Driver implements StorageDriver {
   readonly id: string;
   readonly type = "r2" as const;
@@ -96,6 +105,19 @@ export class R2Driver implements StorageDriver {
   }
 
   async head(path: string): Promise<ObjectMeta | null> {
+    const native = cloudflareEnv()?.BLOB as {
+      head?(key: string): Promise<{
+        version?: string; size: number; httpEtag: string; uploaded: Date;
+        httpMetadata?: { contentType?: string };
+      } | null>;
+    } | undefined;
+    if (native?.head) {
+      const object = await native.head(decodeURIComponent(blobPath(path)));
+      return object ? {
+        path, version: object.version, size: object.size, etag: object.httpEtag,
+        updatedAt: object.uploaded.getTime(), contentType: object.httpMetadata?.contentType,
+      } : null;
+    }
     let meta: Awaited<ReturnType<BlobBackend["head"]>>;
     try {
       meta = await this.blob.head(blobPath(path));
@@ -138,7 +160,7 @@ export class R2Driver implements StorageDriver {
       put(key: string, value: unknown, options: {
         httpMetadata: { contentType?: string };
         onlyIf: Headers;
-      }): Promise<{ size: number; httpEtag: string; uploaded: Date } | null>;
+      }): Promise<{ size: number; httpEtag: string; uploaded: Date; version?: string } | null>;
     } | undefined;
     if (expected !== undefined && (!native || (expected && !expected.etag))) {
       throw new Error("目标缺少安全覆盖所需的 R2 版本条件");
@@ -153,7 +175,7 @@ export class R2Driver implements StorageDriver {
         : new Headers({ "If-None-Match": "*" });
       const result = await native!.put(decodeURIComponent(blobPath(path)), value, { onlyIf, httpMetadata: { contentType: opts.contentType } });
       if (!result) throw new Error("目标已变化，需人工处理");
-      return { path, size: result.size, etag: result.httpEtag, updatedAt: result.uploaded.getTime(), contentType: opts.contentType };
+      return { path, size: result.size, etag: result.httpEtag, version: result.version, updatedAt: result.uploaded.getTime(), contentType: opts.contentType };
     };
 
     const FixedLength = (globalThis as {
@@ -180,7 +202,7 @@ export class R2Driver implements StorageDriver {
   async get(path: string, opts?: { range?: { start: number; end: number } }) {
     const native = cloudflareEnv()?.BLOB as {
       get(key: string, options?: { range: { offset: number; length: number } }): Promise<{
-        body: ReadableStream; size: number; httpEtag: string; uploaded: Date;
+        body: ReadableStream; size: number; httpEtag: string; uploaded: Date; version?: string;
         httpMetadata?: { contentType?: string };
       } | null>;
     } | undefined;
@@ -193,7 +215,7 @@ export class R2Driver implements StorageDriver {
     return {
       body: object.body,
       meta: {
-        path, size: object.size, etag: object.httpEtag, updatedAt: object.uploaded.getTime(),
+        path, size: object.size, etag: object.httpEtag, version: object.version, updatedAt: object.uploaded.getTime(),
         contentType: object.httpMetadata?.contentType,
       },
     };
@@ -204,16 +226,33 @@ export class R2Driver implements StorageDriver {
   }
 
   async move(from: string, to: string) {
-    const src = await this.blob.get(blobPath(from));
-    if (!src) return;
-    await this.blob.put(blobPath(to), src);
-    await this.blob.del(blobPath(from));
+    if (from === to) return;
+    const source = await this.copyObject(from, to, true);
+    const current = await this.head(from);
+    if (!source || !current || current.etag !== source.etag ||
+        current.updatedAt !== source.updatedAt || current.version !== source.version) {
+      throw new Error("Source changed during move");
+    }
+    await this.delete(from);
   }
 
   async copy(from: string, to: string) {
-    const src = await this.blob.get(blobPath(from));
-    if (!src) return;
-    await this.blob.put(blobPath(to), src);
+    if (from !== to) await this.copyObject(from, to, false);
+  }
+
+  private async copyObject(from: string, to: string, createOnly: boolean) {
+    let source;
+    try {
+      source = await this.get(from);
+    } catch (error) {
+      if (isMissingBlob(error)) throw new MissingSourceObjectError(from);
+      throw error;
+    }
+    if (!source) throw new MissingSourceObjectError(from);
+    const native = cloudflareEnv()?.BLOB;
+    const body = native ? source.body : await new Response(source.body).arrayBuffer();
+    await this.put(to, body, source.meta, createOnly && native ? null : undefined);
+    return source.meta;
   }
 
   async initUpload(): Promise<UploadPlan> {

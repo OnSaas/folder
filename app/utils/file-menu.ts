@@ -162,12 +162,12 @@ export function fileMenuGroups(
       }],
     }] : []),
     selection,
-    {
+    ...(!folder ? [{
       label: t("file.makeCopy"),
       icon: "lucide:copy",
       kbds: ["meta", "D"],
       onSelect: handlers.copy,
-    },
+    }] : []),
     {
       label: t("file.moveTo"),
       icon: "lucide:folder-input",

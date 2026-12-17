@@ -111,7 +111,8 @@ export class MemoryDriver implements StorageDriver {
   async put(
     path: string,
     body: ReadableStream | ArrayBuffer | Uint8Array,
-    opts: { contentType?: string; size?: number }
+    opts: { contentType?: string; size?: number },
+    expected?: null,
   ) {
     const bytes = await toBytes(body);
     const entry: Entry = {
@@ -120,8 +121,16 @@ export class MemoryDriver implements StorageDriver {
       updatedAt: Date.now(),
       etag: await contentEtag(bytes),
     };
+    if (expected === null && this.store.has(path)) throw new Error("Target object already exists");
     this.store.set(path, entry);
     return this.meta(path, entry);
+  }
+
+  deleteVersion(expected: ObjectMeta) {
+    const current = this.store.get(expected.path);
+    if (!current) return true;
+    if (current.etag !== expected.etag || current.updatedAt !== expected.updatedAt) return false;
+    return this.store.delete(expected.path);
   }
 
   async delete(path: string) {

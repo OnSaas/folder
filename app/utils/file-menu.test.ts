@@ -97,7 +97,7 @@ describe("fileMenuGroups", () => {
     );
     assert.deepEqual(groupLabels(groups), [
       ["file.open", "file.rename", "file.removeFavorite", "file.moveToTrash"],
-      ["file.select", "file.makeCopy", "file.moveTo"],
+      ["file.select", "file.moveTo"],
       ["operations.sync"],
       ["retention.title"],
     ]);

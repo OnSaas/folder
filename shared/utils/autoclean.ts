@@ -42,6 +42,7 @@ export type LogRecord = {
 };
 
 export type TrashCandidate = {
+  trashBatchId?: string | null;
   id: string;
   name: string;
   path: string;
@@ -121,34 +122,44 @@ export function planLogDeletions(kind: LogKind, records: readonly LogRecord[], k
   return pickExcess(cleanable, keepCount, cutoff, batch);
 }
 
-// Top-level trash items only. A folder's deletedAt covers its whole subtree.
-export function pickExpiredTrash(items: readonly TrashCandidate[], cutoff: number, batch: number) {
-  const byId = new Map(items.map((item) => [item.id, item]));
-  const folderPaths = items
-    .filter((item) => item.type === "folder")
-    .map((item) => item.path.replace(/\/+$/, ""));
-  const topLevel = items.filter((item) => {
-    const parent = item.parentId ? byId.get(item.parentId) : undefined;
-    if (parent?.type === "folder") return false;
-    const path = item.path.replace(/\/+$/, "");
-    return !folderPaths.some((folder) => folder !== path && path.startsWith(`${folder}/`));
-  });
-  const expired = topLevel.filter((item) => item.deletedAt < cutoff).sort(byOldest);
-  const chosen = Number.isFinite(batch) ? expired.slice(0, Math.max(0, batch)) : expired;
-  return chosen.map((item) => item.id);
+type TrashNode = { id: string; parentId: string; type: string; trashBatchId?: string | null };
+
+export function trashTree<T extends TrashNode>(root: T, items: readonly T[]): T[] {
+  if (root.type !== "folder") return [root];
+  const children = new Map<string, T[]>();
+  for (const item of items) {
+    if ((item.trashBatchId ?? null) !== (root.trashBatchId ?? null)) continue;
+    const siblings = children.get(item.parentId) ?? [];
+    siblings.push(item);
+    children.set(item.parentId, siblings);
+  }
+  const seen = new Set([root.id]);
+  const result = [root];
+  for (const item of result) {
+    if (item.type !== "folder") continue;
+    for (const child of children.get(item.id) ?? []) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      result.push(child);
+    }
+  }
+  return result;
 }
 
-function coveredRows(item: TrashCandidate, items: readonly TrashCandidate[]) {
-  if (item.type !== "folder") return [item];
-  const base = item.path.replace(/\/+$/, "");
-  const prefix = `${base}/`;
-  return items.filter((row) => row.path === base || row.path.startsWith(prefix));
+export function pickExpiredTrash(items: readonly TrashCandidate[], cutoff: number, batch: number) {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const expired = items.filter(item => {
+    const parent = byId.get(item.parentId);
+    if (parent?.type === "folder" && (parent.trashBatchId ?? null) === (item.trashBatchId ?? null)) return false;
+    return item.deletedAt < cutoff;
+  }).sort(byOldest);
+  return expired.slice(0, Math.max(0, batch)).map(item => item.id);
 }
 
 export function planTrashPreview(items: readonly TrashCandidate[], cutoff: number): TrashPreview {
   const ids = new Set(pickExpiredTrash(items, cutoff, Number.POSITIVE_INFINITY));
   const rows = items.filter((item) => ids.has(item.id)).map((item) => {
-    const covered = coveredRows(item, items);
+    const covered = trashTree(item, items);
     const files = covered.filter((row) => row.type !== "folder");
     const bytes = files.reduce((sum, row) => sum + (row.size || 0), 0);
     return {
