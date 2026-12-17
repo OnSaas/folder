@@ -7,6 +7,7 @@ export type FolderHead = {
   size?: number;
   uploaded?: Date;
   httpMetadata?: { contentType?: string };
+  customMetadata?: Record<string, string>;
 };
 
 export type FolderBody = FolderHead & {
@@ -25,6 +26,7 @@ export type FolderPutResult = {
 export type FolderPutOptions = {
   onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
   httpMetadata?: { contentType?: string };
+  customMetadata?: Record<string, string>;
 };
 
 export type FolderBucket = {
@@ -32,7 +34,7 @@ export type FolderBucket = {
   head(key: string): Promise<FolderHead | null>;
   put(key: string, value: string | ArrayBuffer | Uint8Array, options?: FolderPutOptions): Promise<FolderPutResult | null>;
   delete(key: string | string[]): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string; limit?: number; include?: string[] }): Promise<{
+  list(options?: { prefix?: string; cursor?: string; limit?: number; include?: string[]; delimiter?: string }): Promise<{
     objects: FolderHead[];
     truncated?: boolean;
     cursor?: string;
@@ -65,12 +67,14 @@ export async function putJson(
   key: string,
   value: unknown,
   match: "*" | string,
+  customMetadata?: Record<string, string>,
 ): Promise<string | null> {
   const onlyIf = match === "*"
     ? { etagDoesNotMatch: "*" }
     : { etagMatches: match.replace(/^"|"$/g, "") };
   const result = await bucket.put(key, JSON.stringify(value), {
     onlyIf,
+    customMetadata,
     httpMetadata: { contentType: "application/json" },
   });
   if (!result) return null;
@@ -82,11 +86,11 @@ export async function pause(attempt: number) {
   await new Promise(resolve => setTimeout(resolve, delay));
 }
 
-export async function listAll(bucket: FolderBucket, prefix: string): Promise<FolderHead[]> {
+export async function listAll(bucket: FolderBucket, prefix: string, opts?: { include?: string[]; delimiter?: string }): Promise<FolderHead[]> {
   const objects: FolderHead[] = [];
   let cursor: string | undefined;
   do {
-    const page = await bucket.list({ prefix, cursor, limit: 1000 });
+    const page = await bucket.list({ prefix, cursor, limit: 1000, ...opts });
     objects.push(...(page.objects ?? []));
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
@@ -119,6 +123,7 @@ export async function mutateJson<T>(
   bucket: FolderBucket,
   key: string,
   mutate: (current: { etag: string; value: T } | null) => { value: T; create: boolean } | "skip" | "conflict",
+  metadata?: (value: T) => Record<string, string>,
 ): Promise<"ok" | "skip" | "conflict"> {
   for (let attempt = 1; attempt <= ETAG_RETRY_LIMIT; attempt++) {
     const current = await readJson<T>(bucket, key);
@@ -126,7 +131,7 @@ export async function mutateJson<T>(
     if (next === "skip") return "skip";
     if (next === "conflict") return "conflict";
     if (!next.create && !current) return "conflict";
-    const written = await putJson(bucket, key, next.value, next.create ? "*" : current!.etag);
+    const written = await putJson(bucket, key, next.value, next.create ? "*" : current!.etag, metadata?.(next.value));
     if (written) return "ok";
     if (attempt < ETAG_RETRY_LIMIT) await pause(attempt);
   }

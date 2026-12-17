@@ -16,3 +16,19 @@ test("action errors fall back to translated copy for malformed and transport err
     assert.equal(actionErrorMessage(error, "操作失败"), "操作失败");
   }
 });
+
+test("uses localized server feedback for a message-less 5xx response", () => {
+  for (const error of [
+    { statusCode: 500, message: "[POST] /api/sync/jobs/123/run: 500 Internal Server Error" },
+    { status: 503, statusMessage: "Service Unavailable" },
+    { data: { statusCode: 502, message: "Bad Gateway", stack: ["internal stack"] } },
+    { status: 500, data: { message: "Error: internal\n    at server.ts:11" } },
+  ]) {
+    assert.equal(actionErrorMessage(error, "出错了，请重试", "服务器繁忙，请稍后重试"), "服务器繁忙，请稍后重试");
+  }
+});
+
+test("keeps actionable response messages and ordinary fallbacks", () => {
+  assert.equal(actionErrorMessage({ status: 503, data: { message: "Target storage is disabled" } }, "Failed", "Busy"), "Target storage is disabled");
+  assert.equal(actionErrorMessage({ status: 404 }, "Failed", "Busy"), "Failed");
+});

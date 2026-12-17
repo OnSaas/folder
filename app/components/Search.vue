@@ -68,7 +68,7 @@ const groups = computed(() => [
       </template>
     </UButton>
     <template #content>
-      <p v-if="error" role="alert" class="px-3 py-2 text-sm text-error">{{ actionErrorMessage(error, t("errors.generic")) }}</p>
+      <p v-if="error" role="alert" class="px-3 py-2 text-sm text-error">{{ actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")) }}</p>
       <UCommandPalette
         :placeholder="$t('search.placeholder')"
         v-model:search-term="searchTerm"

@@ -8,7 +8,7 @@ import { userRepository } from "../repositories/user";
 const DEFAULT_OWNER_ID = "owner";
 const DEFAULT_BUCKET_NAME = "files";
 
-function configuredBucketName() {
+export function configuredBucketName() {
   try {
     const config = useRuntimeConfig();
     const name = (config.bucketName as string | undefined) || "";

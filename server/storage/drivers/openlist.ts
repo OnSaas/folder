@@ -140,8 +140,6 @@ export class OpenListDriver implements StorageDriver {
     const elapsedMs = Date.now() - startedAt;
     const clean = (value: string) => {
       if (typeof body === "string" && body) value = value.replaceAll(body, () => "[redacted]");
-      // Download URLs can carry signatures in either the path or query.
-      value = value.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted URL]");
       return this.errorDetail(value, token);
     };
     const errorName = clean(error instanceof Error ? error.name : "Error");
@@ -160,7 +158,8 @@ export class OpenListDriver implements StorageDriver {
         message = message.replaceAll(value, () => "[redacted]");
       }
     }
-    return message.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim().slice(0, 300).trimEnd();
+    // Upstream messages and download exceptions can include signed URLs.
+    return message.replace(/https?:\/\/[^\s"'<>]+/gi, "[redacted URL]").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim().slice(0, 300).trimEnd();
   }
 
   private json(data: unknown): RequestInit {

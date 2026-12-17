@@ -25,7 +25,7 @@ export const useMove = () => {
       toast.add({ title: t("mount.moved"), color: "success" });
       modal.close();
     } catch (failure) {
-      error.value = actionErrorMessage(failure, t("errors.generic"));
+      error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
       toast.add({ title: error.value, color: "error" });
     } finally {
       loading.value = false;

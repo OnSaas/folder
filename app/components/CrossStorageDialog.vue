@@ -42,7 +42,7 @@ async function submit() {
     });
     emit("changed");
   } catch (error) {
-    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -55,7 +55,7 @@ async function submit() {
       <form id="cross-storage-form" class="grid gap-3" @submit.prevent="submit">
         <UFormField :label="t('settings.syncTarget')">
           <USelect v-model="target" :items="targets" class="w-full" :placeholder="t('operations.chooseTarget')" />
-          <p v-if="storageError" role="alert" class="mt-1 text-xs text-error">{{ actionErrorMessage(storageError, t("errors.generic")) }}</p>
+          <p v-if="storageError" role="alert" class="mt-1 text-xs text-error">{{ actionErrorMessage(storageError, t("errors.generic"), t("errors.serverBusy")) }}</p>
           <p v-else-if="pending" role="status" class="mt-1 text-xs text-muted">{{ t("common.loading") }}</p>
           <p v-else-if="!targets.length" class="mt-1 text-xs text-muted">{{ t("operations.noWritableTarget") }}</p>
         </UFormField>

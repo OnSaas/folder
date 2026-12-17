@@ -1,6 +1,6 @@
 import type { FolderBucket, FolderBody, FolderHead, FolderPutOptions, FolderPutResult } from "./r2-bucket";
 
-type Entry = { body: string; etag: string; httpEtag: string; uploaded: Date; httpMetadata?: { contentType?: string } };
+type Entry = { body: string; etag: string; httpEtag: string; uploaded: Date; httpMetadata?: { contentType?: string }; customMetadata?: Record<string, string> };
 
 /**
  * In-memory R2 binding. Conditional puts return null instead of writing, and
@@ -36,7 +36,7 @@ export class MemoryFolderBucket implements FolderBucket {
   private metadata(key: string, entry: Entry): FolderHead {
     return { key, etag: entry.etag, httpEtag: entry.httpEtag,
       size: new TextEncoder().encode(entry.body).byteLength, uploaded: entry.uploaded,
-      httpMetadata: entry.httpMetadata };
+      httpMetadata: entry.httpMetadata, customMetadata: entry.customMetadata };
   }
 
   async head(key: string): Promise<FolderHead | null> {
@@ -61,7 +61,7 @@ export class MemoryFolderBucket implements FolderBucket {
     }
     const httpEtag = this.nextEtag();
     const body = typeof value === "string" ? value : new TextDecoder().decode(value);
-    const entry = { body, etag: httpEtag.slice(1, -1), httpEtag, uploaded: new Date(), httpMetadata: options?.httpMetadata };
+    const entry = { body, etag: httpEtag.slice(1, -1), httpEtag, uploaded: new Date(), httpMetadata: options?.httpMetadata, customMetadata: options?.customMetadata };
     this.objects.set(key, entry);
     return this.metadata(key, entry);
   }
@@ -71,17 +71,22 @@ export class MemoryFolderBucket implements FolderBucket {
     for (const item of keys) this.objects.delete(item);
   }
 
-  async list(options?: { prefix?: string; cursor?: string; limit?: number }) {
+  async list(options?: { prefix?: string; cursor?: string; limit?: number; include?: string[]; delimiter?: string }) {
     const prefix = options?.prefix ?? "";
     const limit = options?.limit ?? 1000;
-    const keys = [...this.objects.keys()].filter(key => key.startsWith(prefix)).sort();
+    const keys = [...this.objects.keys()]
+      .filter(key => key.startsWith(prefix))
+      .filter(key => !options?.delimiter || !key.slice(prefix.length).includes(options.delimiter))
+      .sort();
     const start = options?.cursor ? keys.findIndex(key => key > options.cursor!) : 0;
     const slice = keys.slice(Math.max(0, start), Math.max(0, start) + limit);
     const truncated = Math.max(0, start) + limit < keys.length;
     return {
       objects: slice.map(key => {
         const entry = this.objects.get(key)!;
-        return this.metadata(key, entry);
+        const metadata = this.metadata(key, entry);
+        if (!options?.include?.includes("customMetadata")) delete metadata.customMetadata;
+        return metadata;
       }),
       truncated,
       cursor: truncated ? slice[slice.length - 1] : undefined,

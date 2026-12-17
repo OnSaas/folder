@@ -39,7 +39,7 @@ export const useFileActions = () => {
         notify(t("file.restored"));
       } else notify(t("errors.generic"), "error");
     } catch (err) {
-      notify(actionErrorMessage(err, t("errors.generic")), "error");
+      notify(actionErrorMessage(err, t("errors.generic"), t("errors.serverBusy")), "error");
     } finally {
       restoring.value = false;
     }
@@ -69,7 +69,7 @@ export const useFileActions = () => {
         });
       } else notify(t("errors.generic"), "error");
     } catch (err) {
-      notify(actionErrorMessage(err, t("errors.generic")), "error");
+      notify(actionErrorMessage(err, t("errors.generic"), t("errors.serverBusy")), "error");
     } finally {
       deleting.value = false;
     }
@@ -96,7 +96,7 @@ export const useFileActions = () => {
         notify(t("file.purged"));
       } else notify(t("errors.generic"), "error");
     } catch (err) {
-      notify(actionErrorMessage(err, t("errors.generic")), "error");
+      notify(actionErrorMessage(err, t("errors.generic"), t("errors.serverBusy")), "error");
     } finally {
       purging.value = false;
     }
@@ -123,7 +123,7 @@ export const useFileActions = () => {
         notify(t("file.emptied"));
       } else notify(t("errors.generic"), "error");
     } catch (err) {
-      notify(actionErrorMessage(err, t("errors.generic")), "error");
+      notify(actionErrorMessage(err, t("errors.generic"), t("errors.serverBusy")), "error");
     } finally {
       purging.value = false;
     }
@@ -147,7 +147,7 @@ export const useFileActions = () => {
         notify(t("errors.generic"), "error");
       }
     } catch (err) {
-      notify(actionErrorMessage(err, t("errors.generic")), "error");
+      notify(actionErrorMessage(err, t("errors.generic"), t("errors.serverBusy")), "error");
     } finally {
       settingFavorite.value = false;
     }

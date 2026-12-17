@@ -8,7 +8,7 @@ defineEmits(["select"]);
 <template>
   <div class="max-h-48 overflow-y-auto">
     <p v-if="status === 'pending'" role="status" class="text-sm text-muted">{{ t("common.loading") }}</p>
-    <p v-else-if="error" role="alert" class="text-sm text-error">{{ actionErrorMessage(error, t("errors.generic")) }}</p>
+    <p v-else-if="error" role="alert" class="text-sm text-error">{{ actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <UTree
       v-else-if="data?.length"
       :items="data"

@@ -13,7 +13,7 @@ export function useLocalePreference() {
     } catch (error) {
       toast.add({
         title: t("feedback.localeFailed"),
-        description: actionErrorMessage(error, ""),
+        description: actionErrorMessage(error, "", t("errors.serverBusy")),
         color: "error",
       });
     } finally {

@@ -1,12 +1,15 @@
-import { nudgeAutoclean } from "~~/server/autoclean/nudge";
+import { nudgeAutocleanFromPoll } from "~~/server/autoclean/nudge";
 import { listFileEvents } from "~~/server/utils/file-events";
 import { toDisplayPath } from "~~/server/utils/namespace";
 import { storageRepository } from "~~/server/repositories/storage";
 import { displayStorageName } from "~~/server/utils/storages";
 
 export default defineEventHandler(async (event) => {
-  const events = await listFileEvents({ newestFirst: true, limit: 50 });
-  const primaryName = (await storageRepository.get("primary"))?.name || "System";
+  const [events, primary] = await Promise.all([
+    listFileEvents({ newestFirst: true, limit: 50 }),
+    storageRepository.get("primary"),
+  ]);
+  const primaryName = primary?.name || "System";
   const listing = events.map((entry) => ({
     id: entry.id,
     operation: entry.op,
@@ -18,6 +21,6 @@ export default defineEventHandler(async (event) => {
       : null,
     createdAt: entry.createdAt,
   }));
-  await nudgeAutoclean(event);
+  await nudgeAutocleanFromPoll(event);
   return listing;
 });

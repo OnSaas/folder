@@ -1,20 +1,12 @@
-import { listSyncJobs, listSyncRuns } from "~~/server/sync/service";
-import { getSyncStore } from "~~/server/sync/runtime";
-import type { SyncRun } from "~~/server/storage/types";
+import { requireSyncStore } from "~~/server/sync/runtime";
+import type { SyncRunSummary } from "~~/server/sync/store";
 
 export default defineEventHandler(async () => {
-  const jobs = await listSyncJobs();
-  const store = getSyncStore();
-  const latest = new Map<string, SyncRun>();
-  if (store) {
-    for (const run of await store.listRecentRuns(100, true)) {
-      if ((latest.get(run.jobId)?.startedAt ?? -1) < run.startedAt) latest.set(run.jobId, run);
-    }
-  } else {
-    await Promise.all(jobs.map(async job => {
-      const [run] = await listSyncRuns(job.id);
-      if (run) latest.set(job.id, run);
-    }));
+  const store = requireSyncStore();
+  const [jobs, runs] = await Promise.all([store.listJobs(), store.listRecentRunSummaries(100, true)]);
+  const latest = new Map<string, SyncRunSummary>();
+  for (const run of runs) {
+    if ((latest.get(run.jobId)?.startedAt ?? -1) < run.startedAt) latest.set(run.jobId, run);
   }
   return jobs.map(job => ({ ...job, runStatus: latest.get(job.id)?.status }));
 });

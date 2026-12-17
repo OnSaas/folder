@@ -87,6 +87,10 @@ const storageName = (id: string) =>
   choices.value.find(item => item.value === id)?.label || t("operations.missingStorage");
 const storagePath = (id: string, path: string) => `${storageName(id)} · /${path}`;
 const formatWhen = (value?: number) => value ? formatRelative(value, t, locale.value) : "—";
+const historyDateFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
+  dateStyle: "medium",
+  timeStyle: "medium",
+}));
 const scheduleLabel = (job: JobRow) => {
   if (job.schedule.kind === "interval") return t("settings.everyMinutesValue", { n: job.schedule.everyMinutes });
   if (job.schedule.kind === "cron") return t("settings.syncCron");
@@ -137,7 +141,7 @@ async function openForm(job?: SyncJob) {
         tz: policy.tz || form.tz,
       });
     } catch (error) {
-      toast.add({ title: t("feedback.syncDefaultsFailed"), description: actionErrorMessage(error, t("errors.generic")), color: "error" });
+      toast.add({ title: t("feedback.syncDefaultsFailed"), description: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
     } finally {
       openingForm.value = false;
     }
@@ -168,7 +172,7 @@ async function action(work: () => Promise<void>, jobId = "", reload = true) {
     await work();
     if (reload) await refresh();
   } catch (error) {
-    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     busy.value = false;
     busyJob.value = "";
@@ -310,7 +314,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
       <UButton icon="lucide:plus" color="primary" variant="solid" :loading="openingForm" :disabled="busy || !!storagesError" @click="openForm()">{{ t("common.new") }}</UButton>
     </div>
 
-    <p v-if="jobsError || storagesError" role="alert" class="text-sm text-error">{{ actionErrorMessage(jobsError || storagesError, t("errors.generic")) }}</p>
+    <p v-if="jobsError || storagesError" role="alert" class="text-sm text-error">{{ actionErrorMessage(jobsError || storagesError, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <EmptyState v-if="!jobsError && !(jobs || []).length" icon="lucide:refresh-cw" :text="t('operations.noJobs')" />
     <ul v-else class="flex flex-col gap-2">
       <li v-for="job in jobs || []" :key="job.id" class="min-w-0 rounded-md border border-default p-3">
@@ -363,8 +367,13 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
         <ul v-else class="divide-y divide-default">
           <li v-for="entry in runs" :key="entry.id" class="py-2 text-sm">
             <div class="flex min-h-10 min-w-0 items-center gap-2">
-              <StatusDot :label="t(`operations.status.${entry.status}`)" :tone="runTone(entry.status)" />
-              <span class="min-w-0 flex-1 truncate">{{ formatWhen(entry.startedAt) }}</span>
+              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <StatusDot :label="t(`operations.status.${entry.status}`)" :tone="runTone(entry.status)" />
+                <span>{{ t(`operations.status.${entry.status}`) }}</span>
+                <time :datetime="new Date(entry.startedAt).toISOString()" class="text-muted tabular-nums">
+                  {{ historyDateFormat.format(entry.startedAt) }}
+                </time>
+              </div>
               <UBadge size="sm" color="neutral" variant="subtle" :title="t('settings.syncStats', entry.stats)">{{ entry.stats.copied }}</UBadge>
               <UBadge v-if="entry.stats.failed" size="sm" color="error" variant="subtle">{{ entry.stats.failed }}</UBadge>
               <UButton v-if="historyJob && historyJob.enabled && ['failed', 'partial', 'paused', 'cancelled'].includes(entry.status) && entry.id === runs[0]?.id"

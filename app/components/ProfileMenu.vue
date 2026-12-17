@@ -40,7 +40,7 @@ const signOut = async () => {
     await navigateTo("/auth/signin");
     toast.add({ title: t("feedback.signedOut"), color: "success" });
   } catch (error) {
-    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    toast.add({ title: actionErrorMessage(error, t("errors.generic"), t("errors.serverBusy")), color: "error" });
   } finally {
     signingOut.value = false;
   }

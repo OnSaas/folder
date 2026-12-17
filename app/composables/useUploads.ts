@@ -55,7 +55,7 @@ async function imageDimensions(file: File) {
   }
 }
 
-async function start(item: UploadItem, file: File, options: StartOptions, feedback: { done: (name: string) => void; failed: (error: string) => void; fallback: string }) {
+async function start(item: UploadItem, file: File, options: StartOptions, feedback: { done: (name: string) => void; failed: (error: string) => void; fallback: string; serverFallback: string }) {
   const entry = entries.get(item.id);
   if (!entry) return;
   entry.cancelled = false;
@@ -97,7 +97,7 @@ async function start(item: UploadItem, file: File, options: StartOptions, feedba
       return;
     }
     item.status = "error";
-    item.error = actionErrorMessage(err, feedback.fallback);
+    item.error = actionErrorMessage(err, feedback.fallback, feedback.serverFallback);
     feedback.failed(item.error);
   } finally {
     stopWatching?.();
@@ -112,6 +112,7 @@ export const useUploads = () => {
     done: (name: string) => toast.add({ title: t("feedback.uploadDone"), description: name, color: "success" }),
     failed: (error: string) => toast.add({ title: error, color: "error" }),
     fallback: t("upload.failedRetry"),
+    serverFallback: t("errors.serverBusy"),
   });
   const enqueue = (files: File[], options: StartOptions) => {
     const list = [...files];

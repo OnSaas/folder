@@ -71,7 +71,7 @@ const onSubmit = async () => {
     if (body.type === "folder") await router.push(systemFileUrl([props.folder?.path, body.name].filter(Boolean).join("/")));
     else filesTick.value++;
   } catch (failure) {
-    error.value = actionErrorMessage(failure, t("errors.generic"));
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
     toast.add({ title: error.value, color: "error" });
   } finally {
     loading.value = false;
