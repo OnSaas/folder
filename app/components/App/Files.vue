@@ -201,6 +201,7 @@ watch(filesTick, () => refresh());
       <UButton size="sm" color="neutral" variant="outline" @click="retry">{{ t("operations.retry") }}</UButton>
     </div>
     <AppView
+      v-if="files.length || loading"
       :name="view"
       :class="isList && files.length ? 'sm:rounded-t-none sm:border-t-0' : ''"
       v-slot="{ dir }"
