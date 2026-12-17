@@ -375,6 +375,7 @@
     "syncSkip": "跳过",
     "syncCron": "定时",
     "syncCronExpr": "例如 0 3 * * *",
+    "syncCronHint": "五段格式「分 时 日 月 周」，* 表示任意\n0 3 * * * 每天 03:00\n*/30 * * * * 每 30 分钟\n0 9 * * 1 每周一 09:00\n0 0 1 * * 每月 1 日 00:00\n按下方时区执行",
     "syncTimezone": "时区（例如 Asia/Shanghai）"
   },
   "usage": {

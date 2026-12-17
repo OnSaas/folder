@@ -375,6 +375,7 @@
     "syncSkip": "Skip",
     "syncCron": "Scheduled",
     "syncCronExpr": "e.g. 0 3 * * *",
+    "syncCronHint": "Five fields: min hour day month weekday, * means any\n0 3 * * * daily at 03:00\n*/30 * * * * every 30 minutes\n0 9 * * 1 Mondays at 09:00\n0 0 1 * * 1st of month at 00:00\nRuns in the timezone below",
     "syncTimezone": "Timezone (e.g. Asia/Shanghai)"
   },
   "usage": {
