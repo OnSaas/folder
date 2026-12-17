@@ -138,6 +138,37 @@ export function relativePath(path: string, prefix: string) {
   return full.slice(base.length + 1);
 }
 
+/**
+ * The one source-to-target mapping for a sync job, shared by scan and by
+ * mirror-delete snapshot attribution.
+ *
+ * Syncing a named folder keeps that folder as one level under the target:
+ * sourcePrefix "a/nodewarden" into targetPrefix "Folder" lands at
+ * "Folder/nodewarden/...", without the parent path "a". A root source
+ * (empty sourcePrefix) adds no level. With sourceFolders the relative
+ * structure below sourcePrefix is already preserved, so only the case
+ * where the selected folder is the source folder itself gains its name
+ * back; deeper selections are never wrapped twice. A single-file source
+ * (sourcePath === sourcePrefix) lands as targetPrefix + file name.
+ *
+ * Returns null when sourcePath is outside the job's source scope.
+ */
+export function targetPathForJob(
+  job: Pick<SyncJob, "sourcePrefix" | "targetPrefix" | "sourceFolders">,
+  sourcePath: string
+): string | null {
+  const rel = relativePath(sourcePath, job.sourcePrefix);
+  if (rel === null) return null;
+  const prefix = sanitizeObjectPath(job.sourcePrefix);
+  const folders = job.sourceFolders?.length ? job.sourceFolders : null;
+  if (folders && !folders.some(folder => isFolderDescendant(sanitizeObjectPath(sourcePath), folder))) {
+    return null;
+  }
+  const keepsOuterName = Boolean(prefix) && (!folders || folders.some(folder => sanitizeObjectPath(folder) === prefix));
+  const scoped = keepsOuterName ? joinPrefix(prefix.split("/").pop() || "", rel) : rel;
+  return joinPrefix(job.targetPrefix, scoped || sanitizeObjectPath(sourcePath).split("/").pop() || "");
+}
+
 function overlaps(a: string, b: string) {
   const x = sanitizeObjectPath(a);
   const y = sanitizeObjectPath(b);
@@ -517,8 +548,8 @@ export async function scanRunStep(
       pending.skipped += 1;
       continue;
     }
-    const targetPath = joinPrefix(job.targetPrefix, rel || meta.path.split("/").pop() || "");
-    if (isStateEntry(targetPath, job.targetPrefix) || isStateEntry(targetPath)) {
+    const targetPath = targetPathForJob(job, meta.path);
+    if (!targetPath || isStateEntry(targetPath, job.targetPrefix) || isStateEntry(targetPath)) {
       pending.skipped += 1;
       continue;
     }
@@ -797,8 +828,9 @@ export async function processItemBatch(
 function scopedSnapshotFolder(job: SyncJob, sourcePath: string, targetPath: string) {
   const folder = job.sourceFolders?.find(path => isFolderDescendant(sourcePath, path));
   if (!folder || !isFolderDescendant(sanitizeObjectPath(sourcePath), folder)) return;
-  const relative = relativePath(sourcePath, job.sourcePrefix);
-  if (relative && joinPrefix(job.targetPrefix, relative) === targetPath) return folder;
+  // Only snapshots recorded under the current mapping belong to this folder;
+  // a pre-change scattered copy is left alone instead of mirror-deleted.
+  if (targetPathForJob(job, sourcePath) === targetPath) return folder;
 }
 
 export async function previewMirrorDeletes(jobId: string, store?: SyncStore, runId?: string) {
