@@ -4,7 +4,7 @@ import { cloudflareEnv } from "./runtime";
 export type SyncQueueMessage =
   | { type: "tick"; reason?: string }
   | { type: "event"; reason?: string }
-  | { type: "webhook"; notification: Notification; recipients: { id: string; revision: string }[] }
+  | { type: "webhook"; notification: Notification; recipients: { id: string; revision: string }[]; telegram?: string }
   | { type: "scan"; runId: string; replayId?: string }
   | { type: "batch"; runId: string; itemIds: string[] };
 

@@ -753,5 +753,26 @@
       "transfer-failed": "Transfer failed",
       "transfer-cancelled": "Transfer cancelled"
     }
+  },
+  "telegram": {
+    "hint": "Bind a private Telegram chat to receive sync updates and use Folder commands",
+    "empty": "No Telegram bot configured",
+    "token": "Bot token",
+    "tokenHint": "Create a bot with {'@'}BotFather and paste its token here. Changing the token requires a new binding",
+    "unbound": "Unbound",
+    "unbind": "Unbind",
+    "unbindHint": "Disconnect this chat and turn off the bot webhook until the next binding?",
+    "remove": "Remove",
+    "removeHint": "Remove the bot token and disconnect Telegram?",
+    "bind": "Bind",
+    "rebind": "Rebind",
+    "bindCommand": "Send to your bot",
+    "bindExpires": "Code expires at {time}",
+    "refresh": "Refresh",
+    "invalid": "Check the bot token and HTTPS site address",
+    "registrationFailed": "Telegram could not register the webhook",
+    "timeout": "Timed out",
+    "network": "Network error",
+    "rejected": "Telegram rejected the request"
   }
 }

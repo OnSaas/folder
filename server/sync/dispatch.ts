@@ -15,7 +15,7 @@ import { retryDelaySeconds, sendSyncMessage } from "./queue";
 
 export async function handleSyncMessage(message: SyncQueueMessage): Promise<void> {
   if (message.type === "webhook") {
-    await dispatchNotification(message.notification, message.recipients);
+    await dispatchNotification(message.notification, message.recipients, message.telegram);
     return;
   }
   const store = requireSyncStore();

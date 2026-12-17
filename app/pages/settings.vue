@@ -85,7 +85,10 @@ useSeoMeta({ title: t("settings.title") });
           </ul>
         </section>
 
-        <WebhookSettings v-if="active === 'notifications'" />
+        <template v-if="active === 'notifications'">
+          <WebhookSettings />
+          <TelegramSettings />
+        </template>
         <McpSettings v-if="active === 'mcp'" />
 
         <IndexSettings v-if="active === 'general'" />
