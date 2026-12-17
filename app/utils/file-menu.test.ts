@@ -5,6 +5,7 @@ import { selectableStorageTargets } from "./cross-targets";
 
 const t = (key: string) => key;
 const handlers: FileMenuHandlers = {
+  openFolder: () => {},
   select: () => {},
   favorite: () => {},
   trash: () => {},
@@ -34,7 +35,7 @@ const groupLabels = (groups: any[][]) =>
 const syncItem = (groups: any[][]) =>
   groups.flat().find((item) => item.label === "operations.sync") as any;
 
-describe("fileMenuGroups open with", () => {
+describe("fileMenuGroups", () => {
   it("omits open with for folders", () => {
     const groups = fileMenuGroups({ ...baseFile, type: "folder" }, t, handlers);
     assert.equal(labels(groups).includes("file.openWith"), false);
@@ -49,14 +50,20 @@ describe("fileMenuGroups open with", () => {
     assert.equal(openWith.children[0].label, "file.editor");
   });
 
-  it("keeps open disabled for folders and enables sync submenu children", () => {
-    const groups = fileMenuGroups({ ...baseFile, type: "folder" }, t, handlers);
+  it("opens folders through the folder handler and enables sync submenu children", () => {
+    let opened = false;
+    const groups = fileMenuGroups({ ...baseFile, type: "folder" }, t, {
+      ...handlers, openFolder: () => { opened = true; },
+    });
     const sync = syncItem(groups);
     assert.equal(sync.disabled, undefined);
     assert.equal(sync.children[0].disabled, undefined);
     assert.equal(sync.children[1].disabled, undefined);
     assert.equal(sync.children[2].disabled, undefined);
-    assert.equal(groups.flat().find((item) => item.label === "file.open")?.disabled, true);
+    const open = groups.flat().find((item) => item.label === "file.open");
+    assert.ok(open?.quick);
+    open.onSelect?.();
+    assert.equal(opened, true);
   });
 
   it("offers permanent delete for a trashed item", () => {
@@ -65,32 +72,45 @@ describe("fileMenuGroups open with", () => {
       t,
       handlers
     );
-    assert.deepEqual(groupLabels(groups), [["file.restore"], ["file.deleteForever"]]);
+    assert.deepEqual(groupLabels(groups), [["file.restore", "file.deleteForever"]]);
+    assert.ok(groups[0].every(item => item.quick));
+    assert.equal(groups[0][1].color, "error");
   });
 
-  it("groups open, edit, sync submenu, and trash", () => {
+  it("marks the five file shortcuts and keeps the remaining actions in list groups", () => {
     const groups = fileMenuGroups(baseFile, t, handlers);
     assert.deepEqual(groupLabels(groups), [
-      ["file.open", "file.openWith", "file.download"],
-      ["file.select", "file.addFavorite", "file.rename", "file.makeCopy", "file.moveTo"],
+      ["file.open", "file.rename", "file.addFavorite", "file.download", "file.moveToTrash"],
+      ["file.openWith", "file.select", "file.makeCopy", "file.moveTo"],
       ["operations.sync"],
-      ["file.moveToTrash"],
     ]);
+    assert.deepEqual(groups.flat().filter(item => item.quick), groups[0]);
+    assert.equal(groups[0][3].href, "/api/files/download/1");
+    assert.equal(groups[0][4].color, "error");
   });
 
-  it("keeps retention in its own group ahead of trash", () => {
+  it("keeps retention in the folder list and offers the unfavorite shortcut", () => {
     const groups = fileMenuGroups(
-      { ...baseFile, type: "folder" },
+      { ...baseFile, type: "folder", isFavorite: "1" },
       t,
       { ...handlers, retention: () => {} }
     );
     assert.deepEqual(groupLabels(groups), [
-      ["file.open", "file.download"],
-      ["file.select", "file.addFavorite", "file.rename", "file.makeCopy", "file.moveTo"],
+      ["file.open", "file.rename", "file.removeFavorite", "file.moveToTrash"],
+      ["file.select", "file.makeCopy", "file.moveTo"],
       ["operations.sync"],
       ["retention.title"],
-      ["file.moveToTrash"],
     ]);
+  });
+
+  it("offers only applicable actions on selected items in a batch", () => {
+    const groups = fileMenuGroups(baseFile, t, handlers, true, true);
+    assert.deepEqual(groupLabels(groups), [["file.moveToTrash"], ["file.deselect"]]);
+    assert.deepEqual(groups.flat().filter(item => item.quick), groups[0]);
+
+    const trash = fileMenuGroups({ ...baseFile, deletedAt: "today" }, t, handlers, true, true);
+    assert.deepEqual(groupLabels(trash), [["file.restore", "file.deleteForever"], ["file.deselect"]]);
+    assert.deepEqual(trash.flat().filter(item => item.quick), trash[0]);
   });
 
   it("keeps top-level labels free of flattened sync actions", () => {
@@ -99,7 +119,7 @@ describe("fileMenuGroups open with", () => {
       .map((item) => item.label);
     assert.equal(topLevel.includes("operations.copyAcross"), false);
     assert.equal(topLevel.includes("operations.moveAcross"), false);
-    assert.equal(topLevel.includes("operations.addSync"), false);
+    assert.equal(topLevel.includes("operations.newSyncTask"), false);
   });
 
   it("orders sync submenu children", () => {
@@ -123,7 +143,7 @@ describe("fileMenuGroups open with", () => {
     assert.deepEqual(calls, ["crossCopy", "crossMove", "addSync"]);
   });
 
-  it("disables only move across when requested", () => {
+  it("hides move across on read-only mounts", () => {
     const item = syncSubmenuItem(
       t,
       {
@@ -131,13 +151,12 @@ describe("fileMenuGroups open with", () => {
         crossMove: () => {},
         addSync: () => {},
       },
-      { disableMoveAcross: true }
+      { hideMoveAcross: true }
     ) as any;
     assert.equal(item.disabled, undefined);
-    assert.equal(item.children[0].disabled, undefined);
-    assert.equal(item.children[1].disabled, true);
-    assert.equal(item.children[2].disabled, undefined);
-    assert.equal(item.children[2].label, "operations.newSyncTask");
+    assert.deepEqual(item.children.map((child: { label: string }) => child.label), [
+      "operations.copyAcross", "operations.newSyncTask",
+    ]);
   });
 });
 

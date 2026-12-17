@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DropdownMenuItem } from "@nuxt/ui";
+import type { FileMenuItem } from "~/utils/file-menu";
 
 const { t, locale } = useI18n();
 const { ask } = useConfirm();
@@ -36,33 +36,39 @@ const kindIcon = computed(() => {
   return icons[fileKindKey(props.item.type)] || icons.default;
 });
 const when = computed(() => formatRelative(props.item.updatedAt, t, locale.value));
-const syncItems = computed(() => [
-  syncSubmenuItem(
-    t,
-    {
-      crossCopy: () => { crossAction.value = "copy"; crossOpen.value = true; },
-      crossMove: () => { crossAction.value = "move"; crossOpen.value = true; },
-      addSync: () => navigateTo({ path: "/sync", query: { create: "1", source: mountStorage.value?.id || "", path: props.item.path } }),
-    },
-    { disableMoveAcross: !!props.readonly }
-  ),
-]);
-const menuItems = computed<DropdownMenuItem[][]>(() => {
+const menuItems = computed<FileMenuItem[][]>(() => {
   const folder = props.item.type === "folder";
   return [
     [
       {
+        quick: true,
         label: t("file.open"),
-        icon: "lucide:eye",
-        disabled: folder,
-        onSelect: () => window.open(downloadUrl(), "_blank"),
+        icon: folder ? "lucide:folder-open" : "lucide:eye",
+        onSelect: () => emit("open", props.item),
       },
-      {
+      ...(!props.readonly ? [{
+        quick: true,
+        label: t("mount.rename"),
+        icon: "lucide:pencil",
+        onSelect: () => {
+          newName.value = props.item.name;
+          renameOpen.value = true;
+        },
+      }] : []),
+      ...(!folder ? [{
+        quick: true,
         label: t("file.download"),
         icon: "lucide:download",
-        disabled: folder,
-        onSelect: () => window.open(downloadUrl(true), "_blank"),
-      },
+        href: downloadUrl(),
+        target: "_blank",
+      }] : []),
+      ...(!props.readonly ? [{
+        quick: true,
+        label: t("common.delete"),
+        icon: "lucide:trash",
+        color: "error",
+        onSelect: remove,
+      }] : []),
     ],
     [
       {
@@ -70,24 +76,14 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
         icon: props.selected ? "lucide:square-check" : "lucide:square",
         onSelect: () => emit("select", props.item),
       },
-      {
-        label: t("mount.rename"),
-        icon: "lucide:pencil",
-        disabled: props.readonly,
-        onSelect: () => {
-          newName.value = props.item.name;
-          renameOpen.value = true;
-        },
-      },
-      {
+      ...(!props.readonly ? [{
         label: t("mount.move"),
         icon: "lucide:folder-input",
-        disabled: props.readonly,
         onSelect: () => {
           targetPath.value = props.item.path;
           moveOpen.value = true;
         },
-      },
+      }] : []),
       {
         label: t("mount.copy"),
         icon: "lucide:copy",
@@ -97,15 +93,16 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
         },
       },
     ],
-    syncItems.value,
     [
-      {
-        label: t("common.delete"),
-        icon: "lucide:trash",
-        color: "error",
-        disabled: props.readonly,
-        onSelect: remove,
-      },
+      syncSubmenuItem(
+        t,
+        {
+          crossCopy: () => { crossAction.value = "copy"; crossOpen.value = true; },
+          crossMove: () => { crossAction.value = "move"; crossOpen.value = true; },
+          addSync: () => navigateTo({ path: "/sync", query: { create: "1", source: mountStorage.value?.id || "", path: props.item.path } }),
+        },
+        { hideMoveAcross: !!props.readonly }
+      ),
     ],
   ];
 });
@@ -116,9 +113,8 @@ function onCardClick(event: MouseEvent) {
   else if (action === "open") emit("open", props.item);
 }
 
-function downloadUrl(download = false) {
-  const params = new URLSearchParams({ path: props.item.path });
-  if (download) params.set("download", "1");
+function downloadUrl() {
+  const params = new URLSearchParams({ path: props.item.path, download: "1" });
   return `/api/mounts/${props.mountPath}/file?${params.toString()}`;
 }
 

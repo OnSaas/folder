@@ -26,15 +26,19 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
   const items = computed(() => {
     const current = file.value;
     if (!current || blocked.value) return [];
+    const selected = selectedIds.value.includes(current.id);
+    const batch = selected && selectedIds.value.length > 1;
+    const ids = batch ? [...selectedIds.value] : [current.id];
     return fileMenuGroups(
       current,
       t,
       {
+        openFolder: () => { router.push(`/${current.id}`); },
         select: () => toggleSelected(current.id),
         favorite: () => apply(() => setFavorite(current.id, !current.isFavorite)),
-        trash: () => apply(() => deleteFiles([current.id])),
-        restore: () => apply(() => restoreFiles([current.id])),
-        purge: () => apply(() => purgeFiles([current.id])),
+        trash: () => apply(() => deleteFiles(ids)),
+        restore: () => apply(() => restoreFiles(ids)),
+        purge: () => apply(() => purgeFiles(ids)),
         rename: () => openRename(current),
         copy: () => openCopy(current),
         move: () => openMove(current),
@@ -51,7 +55,8 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
           router.push({ path: "/sync", query: { create: "1", source: "primary", path: current.path } });
         },
       },
-      selectedIds.value.includes(current.id)
+      selected,
+      batch
     );
   });
 
