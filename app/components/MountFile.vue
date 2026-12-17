@@ -36,23 +36,16 @@ const kindIcon = computed(() => {
   return icons[fileKindKey(props.item.type)] || icons.default;
 });
 const when = computed(() => formatRelative(props.item.updatedAt, t, locale.value));
-const crossItems = computed(() => [
-  {
-    label: t("operations.copyAcross"),
-    icon: "lucide:copy",
-    onSelect: () => { crossAction.value = "copy"; crossOpen.value = true; },
-  },
-  {
-    label: t("operations.moveAcross"),
-    icon: "lucide:folder-input",
-    disabled: !!props.readonly,
-    onSelect: () => { crossAction.value = "move"; crossOpen.value = true; },
-  },
-  {
-    label: t("operations.addSync"),
-    icon: "lucide:refresh-cw",
-    onSelect: () => navigateTo({ path: "/sync", query: { create: "1", source: mountStorage.value?.id || "", path: props.item.path } }),
-  },
+const syncItems = computed(() => [
+  syncSubmenuItem(
+    t,
+    {
+      crossCopy: () => { crossAction.value = "copy"; crossOpen.value = true; },
+      crossMove: () => { crossAction.value = "move"; crossOpen.value = true; },
+      addSync: () => navigateTo({ path: "/sync", query: { create: "1", source: mountStorage.value?.id || "", path: props.item.path } }),
+    },
+    { disableMoveAcross: !!props.readonly }
+  ),
 ]);
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   const folder = props.item.type === "folder";
@@ -104,7 +97,7 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
         },
       },
     ],
-    crossItems.value,
+    syncItems.value,
     [
       {
         label: t("common.delete"),

@@ -438,6 +438,7 @@
     "folderOutsideSource": "Selected folders must be inside the source path",
     "immediateFiles": "{copied} of {total} files copied",
     "addSync": "Sync",
+    "newSyncTask": "New sync task",
     "advanced": "Advanced",
     "transferTab": "Transfers",
     "sync": "Sync",

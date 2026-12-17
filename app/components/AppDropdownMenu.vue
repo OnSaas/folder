@@ -23,8 +23,13 @@ const normalizedItems = computed(() =>
 const menuContent = computed(() => ({
   side: "bottom",
   align: "end",
-  ...position.value,
-  ...props.content,
+  ...reserveSubmenuSpace(
+    {
+      ...position.value,
+      ...props.content,
+    },
+    props.items
+  ),
 }));
 
 const menuUi = computed(() => {

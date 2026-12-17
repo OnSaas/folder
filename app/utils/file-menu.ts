@@ -37,6 +37,44 @@ type MenuItem = {
   children?: MenuItem[];
 };
 
+export type SyncSubmenuHandlers = Pick<
+  FileMenuHandlers,
+  "crossCopy" | "crossMove" | "addSync"
+>;
+
+export type SyncSubmenuOptions = {
+  disableMoveAcross?: boolean;
+};
+
+export function syncSubmenuItem(
+  t: Translate,
+  handlers: SyncSubmenuHandlers,
+  options: SyncSubmenuOptions = {}
+): MenuItem {
+  return {
+    label: t("operations.sync"),
+    icon: "lucide:refresh-cw",
+    children: [
+      {
+        label: t("operations.copyAcross"),
+        icon: "lucide:copy",
+        onSelect: handlers.crossCopy,
+      },
+      {
+        label: t("operations.moveAcross"),
+        icon: "lucide:folder-input",
+        ...(options.disableMoveAcross ? { disabled: true } : {}),
+        onSelect: handlers.crossMove,
+      },
+      {
+        label: t("operations.newSyncTask"),
+        icon: "lucide:refresh-cw",
+        onSelect: handlers.addSync,
+      },
+    ],
+  };
+}
+
 export function fileMenuGroups(
   file: MenuFile,
   t: Translate,
@@ -125,23 +163,7 @@ export function fileMenuGroups(
       onSelect: handlers.move,
     },
   ];
-  const cross: MenuItem[] = [
-    {
-      label: t("operations.copyAcross"),
-      icon: "lucide:copy",
-      onSelect: handlers.crossCopy,
-    },
-    {
-      label: t("operations.moveAcross"),
-      icon: "lucide:folder-input",
-      onSelect: handlers.crossMove,
-    },
-    {
-      label: t("operations.addSync"),
-      icon: "lucide:refresh-cw",
-      onSelect: handlers.addSync,
-    },
-  ];
+  const sync: MenuItem[] = [syncSubmenuItem(t, handlers)];
   const retention: MenuItem[] = folder && handlers.retention
     ? [
         {
@@ -159,5 +181,5 @@ export function fileMenuGroups(
       onSelect: handlers.trash,
     },
   ];
-  return [open, edit, cross, retention, danger].filter((group) => group.length > 0);
+  return [open, edit, sync, retention, danger].filter((group) => group.length > 0);
 }

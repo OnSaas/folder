@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeMenuItems } from "./menu-items";
+import { hasSubmenuItems, normalizeMenuItems, reserveSubmenuSpace } from "./menu-items";
 
 const position = {
   collisionPadding: { top: 64, right: 8, bottom: 80, left: 8 },
@@ -82,5 +82,19 @@ describe("normalizeMenuItems", () => {
     const snapshot = JSON.parse(JSON.stringify(items));
     normalizeMenuItems(items, position);
     assert.deepEqual(items, snapshot);
+  });
+
+  it("detects submenu items recursively", () => {
+    assert.equal(hasSubmenuItems([[{ label: "plain" }]]), false);
+    assert.equal(hasSubmenuItems([[{ label: "sync", children: [{ label: "child" }] }]]), true);
+  });
+
+  it("reserves bottom collision space for menus with submenus", () => {
+    const items = [[{ label: "sync", children: [{ label: "child" }] }]];
+    const content = { ...position, side: "bottom", align: "end" };
+    const reserved = reserveSubmenuSpace(content, items, 112);
+    assert.equal(reserved.collisionPadding.bottom, 80 + 112);
+    assert.equal(reserved.collisionPadding.top, 64);
+    assert.equal(reserveSubmenuSpace(content, [[{ label: "plain" }]], 112), content);
   });
 });

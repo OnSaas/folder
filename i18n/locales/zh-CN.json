@@ -438,6 +438,7 @@
     "folderOutsideSource": "所选文件夹必须位于源路径内",
     "immediateFiles": "已复制 {copied}/{total} 个文件",
     "addSync": "同步",
+    "newSyncTask": "新建同步任务",
     "advanced": "高级",
     "transferTab": "传输",
     "sync": "同步",

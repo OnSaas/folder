@@ -29,9 +29,14 @@ const slots = defineSlots();
 const appConfig = useAppConfig();
 const position = useFileMenuPosition();
 const contentProps = computed(() => ({
-  ...position.value,
-  ...props.content,
+  ...reserveSubmenuSpace({
+    ...position.value,
+    ...props.content,
+  }, props.items),
 }));
+const normalizedItems = computed(() =>
+  normalizeMenuItems(props.items, position.value)
+);
 function onTriggerClick(event) {
   // A long press can synthesize a click on release via pointer capture.
   if (props.open && (event.pointerType === "touch" || event.pointerType === "pen")) {
@@ -62,12 +67,12 @@ const ui = computed(() => tv({ extend: tv(theme), ...appConfig.ui?.contextMenu |
       <slot />
     </ContextMenuTrigger>
 
-    <UContextMenuContent
+    <AppContextMenuContent
       :class="ui.content({ class: ['max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width) z-50', !slots.default && props.class, props.ui?.content] })"
       :ui="ui"
       :ui-override="props.ui"
       v-bind="contentProps"
-      :items="items"
+      :items="normalizedItems"
       :portal="portal"
       :label-key="labelKey"
       :checked-icon="checkedIcon"
@@ -77,6 +82,6 @@ const ui = computed(() => tv({ extend: tv(theme), ...appConfig.ui?.contextMenu |
       <template v-for="(_, name) in proxySlots" #[name]="slotData">
         <slot :name="name" v-bind="slotData" />
       </template>
-    </UContextMenuContent>
+    </AppContextMenuContent>
   </ContextMenuRoot>
 </template>
