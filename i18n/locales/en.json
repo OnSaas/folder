@@ -154,7 +154,9 @@
   "search": {
     "placeholder": "Search",
     "files": "Files",
-    "matching": "Matching “{q}”"
+    "matching": "Matching “{q}”",
+    "noMatch": "No files match “{q}”",
+    "noData": "Type to search files"
   },
   "empty": {
     "noFiles": "No files",

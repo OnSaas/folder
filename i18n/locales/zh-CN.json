@@ -154,7 +154,9 @@
   "search": {
     "placeholder": "搜索",
     "files": "文件",
-    "matching": "匹配“{q}”"
+    "matching": "匹配“{q}”",
+    "noMatch": "没有匹配“{q}”的文件",
+    "noData": "输入关键字搜索文件"
   },
   "empty": {
     "noFiles": "没有文件",

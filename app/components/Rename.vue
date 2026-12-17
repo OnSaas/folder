@@ -35,7 +35,7 @@ const onSubmit = () => {
         icon="lucide:message-circle-warning"
         class="mb-4"
       />
-      <UFormField :label="$t('rename.newName', { type: $t(`kinds.${fileKindKey(file.type)}`) })" :error="localError" class="w-full">
+      <UFormField :label="$t('rename.newName', { type: $t(`kinds.${fileKindKey(file.type)}`) })" :error="localError || undefined" class="w-full">
         <UInput v-model="name" class="w-full" @input="touched = true" />
       </UFormField>
     </template>

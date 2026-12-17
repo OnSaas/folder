@@ -86,7 +86,7 @@ const onSubmit = async () => {
     <template #body>
       <div class="flex flex-col gap-4">
         <UFormField
-          :error="error"
+          :error="error || undefined"
           :help="`${folder?.path ? folder.path + '/' : ''}${form.name}`"
         >
           <UInput

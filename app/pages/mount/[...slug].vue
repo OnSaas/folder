@@ -122,7 +122,7 @@ const onUpload = async (event: Event) => {
           </UButton>
           <label class="flex-1 sm:flex-initial">
             <span
-              class="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8"
+              class="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8"
             >
               <Icon :name="uploading ? 'lucide:loader-circle' : 'lucide:upload'" :class="{ 'animate-spin': uploading }" class="size-4" />
               {{ t(uploading ? "common.loading" : "settings.uploadHere") }}
@@ -133,7 +133,10 @@ const onUpload = async (event: Event) => {
       </div>
     </template>
     <div class="flex flex-col gap-4">
-      <p v-if="error" role="alert" class="text-sm break-all text-error">{{ error }}</p>
+      <div v-if="error" class="flex min-w-0 flex-wrap items-center gap-2">
+        <p role="alert" class="min-w-0 flex-1 text-sm break-all text-error">{{ error }}</p>
+        <UButton size="sm" color="neutral" variant="outline" :loading="loading" @click="refresh">{{ t("operations.retry") }}</UButton>
+      </div>
       <p v-if="loading" class="text-sm text-muted">{{ t("common.loading") }}</p>
 
       <div
@@ -171,7 +174,7 @@ const onUpload = async (event: Event) => {
           @changed="refresh"
         />
       </AppView>
-      <EmptyState v-else-if="!loading" icon="lucide:hard-drive" :text="t('empty.noFiles')" />
+      <EmptyState v-else-if="!loading && !error" icon="lucide:hard-drive" :text="t('empty.noFiles')" />
 
       <UButton v-if="cursor" :loading="loading" color="neutral" variant="outline" class="mx-auto max-w-48" @click="loadMore">
         {{ t("list.loadMore") }}
@@ -181,7 +184,7 @@ const onUpload = async (event: Event) => {
 
   <div
     v-if="selectedIds.length"
-    class="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex justify-center px-3"
+    class="pointer-events-none fixed inset-x-0 bottom-4 z-20 flex justify-center px-3 max-sm:bottom-[calc(1rem_+_env(safe-area-inset-bottom))]"
   >
     <div class="pointer-events-auto flex max-w-full items-center gap-1 rounded-lg border border-default bg-elevated px-2 py-1 shadow-md">
       <span class="shrink-0 px-2 text-sm font-medium tabular-nums">
@@ -201,7 +204,7 @@ const onUpload = async (event: Event) => {
 
   <UModal v-model:open="mkdirOpen" :title="t('settings.mkdir')">
     <template #body>
-      <UFormField :error="mkdirError">
+      <UFormField :error="mkdirError || undefined">
         <UInput v-model="mkdirName" :placeholder="t('settings.mkdir')" class="w-full" @input="mkdirTouched = true" />
       </UFormField>
     </template>
