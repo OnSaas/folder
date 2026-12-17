@@ -2,6 +2,8 @@
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const toast = useAppToast();
+const filesTick = useState("files-refresh-tick", () => 0);
 const open = ref(false);
 const loading = ref(false);
 const error = ref("");
@@ -50,6 +52,7 @@ watch(
   }
 );
 const onSubmit = async () => {
+  if (loading.value) return;
   touched.value = true;
   const issue = nameIssue(form.value.name, form.value.type, { atRoot: atRoot.value });
   if (issue) {
@@ -57,30 +60,21 @@ const onSubmit = async () => {
     return;
   }
   loading.value = true;
+  error.value = "";
+  const body = { ...form.value };
   try {
-    const data = await $fetch(
-      `/api/folder/${route.params.id || "root"}`,
-      {
-        method: "POST",
-        body: form.value,
-      }
-    );
-    if (data.id) {
-      open.value = false;
-      form.value.name = "";
-      if (form.value.type === "folder") {
-        router.push(`/${data.id}`);
-      } else {
-        window.location.reload();
-      }
-    }
-    loading.value = false;
-  } catch (errors) {
-    if (errors?.data?.message) {
-      error.value = errors.data.message;
-    } else {
-      error.value = t("errors.generic");
-    }
+    const data = await $fetch(`/api/folder/${route.params.id || "root"}`, { method: "POST", body });
+    if (!data?.id) throw new Error();
+    open.value = false;
+    form.value.name = "";
+    touched.value = false;
+    toast.add({ title: t(body.type === "folder" ? "feedback.folderCreated" : "feedback.fileCreated"), color: "success" });
+    if (body.type === "folder") await router.push(`/${data.id}`);
+    else filesTick.value++;
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
+  } finally {
     loading.value = false;
   }
 };

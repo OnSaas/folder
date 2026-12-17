@@ -7,8 +7,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
-const toast = useToast();
-const { data: storages } = await useFetch("/api/storages");
+const toast = useAppToast();
+const { data: storages, error: storageError, pending } = useFetch("/api/storages");
 const targets = computed(() => selectableStorageTargets(storages.value || [], props.source)
   .map(item => ({
     label: item.type && item.type !== "r2" ? `${displayName(item.name)} · ${item.type}` : displayName(item.name),
@@ -25,6 +25,7 @@ watch(open, (value) => {
 }, { immediate: true });
 
 async function submit() {
+  if (busy.value || !target.value || !path.value.trim()) return;
   busy.value = true;
   try {
     const result = await $fetch("/api/transfer", {
@@ -40,8 +41,8 @@ async function submit() {
       color: "success",
     });
     emit("changed");
-  } catch (error: any) {
-    toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -54,7 +55,9 @@ async function submit() {
       <form id="cross-storage-form" class="grid gap-3" @submit.prevent="submit">
         <UFormField :label="t('settings.syncTarget')">
           <USelect v-model="target" :items="targets" class="w-full" :placeholder="t('operations.chooseTarget')" />
-          <p v-if="!targets.length" class="mt-1 text-xs text-muted">{{ t("operations.noWritableTarget") }}</p>
+          <p v-if="storageError" role="alert" class="mt-1 text-xs text-error">{{ actionErrorMessage(storageError, t("errors.generic")) }}</p>
+          <p v-else-if="pending" role="status" class="mt-1 text-xs text-muted">{{ t("common.loading") }}</p>
+          <p v-else-if="!targets.length" class="mt-1 text-xs text-muted">{{ t("operations.noWritableTarget") }}</p>
         </UFormField>
         <UFormField :label="t('operations.examplePath')">
           <UInput v-model="path" class="w-full" required />

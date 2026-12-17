@@ -179,6 +179,11 @@ body {
   }
 }
 
+body:has([role="dialog"][data-state="open"]) .folder-toast-placement {
+  top: max(1rem, env(safe-area-inset-top));
+  bottom: auto;
+}
+
 .folder-modal-backdrop,
 .folder-modal-sheet {
   z-index: 30;

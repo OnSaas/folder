@@ -3,13 +3,14 @@ import { MAX_RETENTION_COUNT, validRetentionCount, type RetentionResult, type Re
 
 const props = defineProps<{ folder: { folderId: string; path: string } }>();
 const { t } = useI18n();
+const toast = useAppToast();
 const { rules, target, load, save, remove, preview, run } = useRetention();
 const keep = ref<number | string>(10);
 const enabled = ref(true);
 const loading = ref(true);
-const busy = ref(false);
+const busy = ref<"save" | "preview" | "run" | "remove">();
+const loaded = ref(false);
 const error = ref("");
-const note = ref("");
 const result = ref<RetentionResult>();
 const executed = ref(false);
 const rule = computed(() => rules.value.find(entry => entry.folderId === props.folder.folderId));
@@ -26,23 +27,24 @@ onMounted(async () => {
     await load();
     keep.value = rule.value?.keep ?? 10;
     enabled.value = rule.value?.enabled ?? true;
+    loaded.value = true;
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+  } finally {
     loading.value = false;
-  } catch {
-    error.value = t("errors.generic");
   }
 });
-watch([keep, enabled], () => { result.value = undefined; note.value = ""; });
+watch([keep, enabled], () => { result.value = undefined; });
 
 async function act(action: "save" | "preview" | "run" | "remove") {
-  if (busy.value) return;
-  busy.value = true;
+  if (!loaded.value || busy.value) return;
+  busy.value = action;
   error.value = "";
-  note.value = "";
   try {
     if (action === "save" && validRetentionCount(keep.value)) {
       await save(props.folder, keep.value, enabled.value);
       result.value = undefined;
-      note.value = t("retention.saved");
+      toast.add({ title: t("retention.saved"), color: "success" });
     } else if (action === "preview" && validRetentionCount(keep.value)) {
       result.value = await preview(props.folder, keep.value);
       executed.value = false;
@@ -54,11 +56,13 @@ async function act(action: "save" | "preview" | "run" | "remove") {
       }
     } else if (action === "remove" && await remove(props.folder.folderId)) {
       target.value = null;
+      toast.add({ title: t("feedback.retentionRemoved"), color: "success" });
     }
-  } catch (failure: any) {
-    error.value = failure?.data?.message || t("errors.generic");
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
-    busy.value = false;
+    busy.value = undefined;
   }
 }
 </script>
@@ -73,7 +77,8 @@ async function act(action: "save" | "preview" | "run" | "remove") {
           <Icon name="lucide:folder" class="size-4 shrink-0 text-(--folder-accent)" />
           <span class="min-w-0 break-all">/{{ folder.path }}</span>
         </p>
-        <template v-if="!loading">
+        <p v-if="loading" role="status">{{ t("common.loading") }}</p>
+        <template v-if="loaded">
           <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
             <UFormField :label="t('retention.keep')" :error="valid ? undefined : t('retention.invalidCount')">
               <template #hint>
@@ -93,16 +98,15 @@ async function act(action: "save" | "preview" | "run" | "remove") {
           <p v-if="rule && !rule.available" class="text-sm text-error">{{ unavailableMessage(rule) }}</p>
         </template>
         <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
-        <p v-if="note" role="status" class="text-sm text-primary">{{ note }}</p>
         <RetentionResults v-if="result" :result="result" :executed="executed" />
       </div>
     </template>
     <template #footer>
       <div class="flex w-full flex-wrap justify-end gap-2">
-        <UButton color="primary" variant="solid" :disabled="loading || busy || !valid || !dirty" @click="act('save')">{{ t('retention.save') }}</UButton>
-        <UButton type="button" color="neutral" variant="outline" :disabled="loading || busy || !valid || rule?.available === false" @click="act('preview')">{{ t('retention.preview') }}</UButton>
-        <UButton type="button" color="neutral" variant="outline" :disabled="loading || busy || dirty || !rule?.enabled || !rule.available" @click="act('run')">{{ t('retention.run') }}</UButton>
-        <UButton v-if="rule" type="button" color="error" variant="solid" :disabled="busy" @click="act('remove')">{{ t('retention.remove') }}</UButton>
+        <UButton color="primary" variant="solid" :disabled="!loaded || !!busy || !valid || !dirty" :loading="busy === 'save'" @click="act('save')">{{ t('retention.save') }}</UButton>
+        <UButton type="button" color="neutral" variant="outline" :disabled="!loaded || !!busy || !valid || rule?.available === false" :loading="busy === 'preview'" @click="act('preview')">{{ t('retention.preview') }}</UButton>
+        <UButton type="button" color="neutral" variant="outline" :disabled="!loaded || !!busy || dirty || !rule?.enabled || !rule.available" :loading="busy === 'run'" @click="act('run')">{{ t('retention.run') }}</UButton>
+        <UButton v-if="rule" type="button" color="error" variant="solid" :disabled="!loaded || !!busy" :loading="busy === 'remove'" @click="act('remove')">{{ t('retention.remove') }}</UButton>
       </div>
     </template>
   </UModal>

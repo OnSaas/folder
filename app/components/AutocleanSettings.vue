@@ -11,9 +11,10 @@ import {
 } from "~~/shared/utils/autoclean";
 
 const { t, locale } = useI18n();
-const toast = useToast();
+const toast = useAppToast();
 const saving = ref(false);
 const loading = ref(true);
+const loaded = ref(false);
 const previewing = ref(false);
 const error = ref("");
 const preview = ref<TrashPreview | null>(null);
@@ -48,6 +49,7 @@ function payload() {
 }
 
 async function loadPreview() {
+  if (previewing.value || saving.value) return;
   const days = Number(form.trashDays);
   if (!Number.isInteger(days) || days < AUTOCLEAN_DAYS_MIN || days > AUTOCLEAN_DAYS_MAX) {
     error.value = t("autoclean.invalid");
@@ -63,8 +65,9 @@ async function loadPreview() {
     });
     if (Number(form.trashDays) !== days) return;
     preview.value = result;
-  } catch {
-    error.value = t("errors.generic");
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
     previewing.value = false;
   }
@@ -80,6 +83,7 @@ watch(() => form.trashDays, () => {
 });
 
 async function save() {
+  if (!loaded.value || saving.value || previewing.value) return;
   const next = payload();
   if (!next) {
     error.value = t("autoclean.invalid");
@@ -95,8 +99,9 @@ async function save() {
     form.trashEnabled = saved.trashEnabled;
     form.trashDays = String(saved.trashDays);
     toast.add({ title: t("autoclean.saved"), color: "success" });
-  } catch {
-    error.value = t("autoclean.invalid");
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
     saving.value = false;
   }
@@ -110,9 +115,10 @@ onMounted(async () => {
     form.logKeepDays = String(saved.logKeepDays);
     form.trashEnabled = saved.trashEnabled;
     form.trashDays = String(saved.trashDays);
+    loaded.value = true;
     if (saved.trashEnabled) await loadPreview();
-  } catch {
-    error.value = t("errors.generic");
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
   } finally {
     loading.value = false;
   }
@@ -139,7 +145,7 @@ onMounted(async () => {
         <USwitch
           :model-value="form.logsEnabled"
           :aria-label="t('autoclean.logsSwitch')"
-          :disabled="loading || saving"
+          :disabled="!loaded || loading || saving || previewing"
           @update:model-value="form.logsEnabled = Boolean($event)"
         />
       </li>
@@ -147,6 +153,7 @@ onMounted(async () => {
         <Icon name="lucide:hash" class="size-4 shrink-0 text-muted" />
         <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.count") }}</span>
         <UInput
+          :disabled="!loaded || saving"
           v-model="form.logKeepCount"
           type="number"
           inputmode="numeric"
@@ -161,6 +168,7 @@ onMounted(async () => {
         <Icon name="lucide:calendar" class="size-4 shrink-0 text-muted" />
         <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.days") }}</span>
         <UInput
+          :disabled="!loaded || saving"
           v-model="form.logKeepDays"
           type="number"
           inputmode="numeric"
@@ -183,7 +191,7 @@ onMounted(async () => {
         <USwitch
           :model-value="form.trashEnabled"
           :aria-label="t('autoclean.trashSwitch')"
-          :disabled="loading || saving"
+          :disabled="!loaded || loading || saving || previewing"
           @update:model-value="onTrash(Boolean($event))"
         />
       </li>
@@ -191,6 +199,7 @@ onMounted(async () => {
         <Icon name="lucide:calendar" class="size-4 shrink-0 text-muted" />
         <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.trashDays") }}</span>
         <UInput
+          :disabled="!loaded || saving"
           v-model="form.trashDays"
           type="number"
           inputmode="numeric"
@@ -205,10 +214,10 @@ onMounted(async () => {
     <p v-if="form.trashEnabled && preview" class="text-sm text-error">{{ t("autoclean.enableWarn", { count: preview.count, size: formatStorageSize(preview.bytes) }) }}</p>
 
     <div class="flex flex-wrap gap-2">
-      <UButton type="button" color="neutral" variant="outline" :loading="previewing" :disabled="loading" :title="t('autoclean.previewSafe')" @click="loadPreview">
+      <UButton type="button" color="neutral" variant="outline" :loading="previewing" :disabled="!loaded || loading || saving" :title="t('autoclean.previewSafe')" @click="loadPreview">
         {{ t("autoclean.preview") }}
       </UButton>
-      <UButton type="button" color="primary" variant="solid" :loading="saving" :disabled="loading" @click="save">
+      <UButton type="button" color="primary" variant="solid" :loading="saving" :disabled="!loaded || loading || previewing" @click="save">
         {{ t("common.save") }}
       </UButton>
     </div>

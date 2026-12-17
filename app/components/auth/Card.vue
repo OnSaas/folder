@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { t } = useI18n();
 const { fetch: fetchSession } = useUserSession();
+const toast = useAppToast();
 const colorMode = useColorMode();
 const password = ref("");
 const error = ref("");
@@ -12,6 +13,7 @@ const localError = computed(() =>
 const isDark = computed(() => colorMode.value === "dark");
 
 const submit = async () => {
+  if (loading.value) return;
   touched.value = true;
   error.value = "";
   if (!password.value) return;
@@ -23,8 +25,10 @@ const submit = async () => {
     });
     await fetchSession();
     await navigateTo("/");
-  } catch (e: any) {
-    error.value = e?.data?.message || t("errors.invalidPassword");
+    toast.add({ title: t("feedback.signedIn"), color: "success" });
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.invalidPassword"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
     loading.value = false;
   }

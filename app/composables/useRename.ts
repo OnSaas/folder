@@ -2,44 +2,38 @@ import Rename from "~/components/Rename.vue";
 
 export const useRename = () => {
   const { t } = useI18n();
-  const toast = useToast();
+  const toast = useAppToast();
   const overlay = useOverlay();
   const modal = overlay.create(Rename);
 
+  const filesTick = useState("files-refresh-tick", () => 0);
   const loading = ref(false);
   const error = ref("");
 
   const renameFile = async (file: IFile, name: string) => {
     if (loading.value) return;
     loading.value = true;
+    error.value = "";
     try {
-      const data = (await ($fetch as any)(
-        `/api/files/rename`,
-        {
-          method: "POST",
-          body: { file, name },
-        }
-      )) as { status?: string };
-      if (data?.status && data?.status === "success") {
-        toast.add({
-          title: t("file.renamed"),
-          color: "success",
-        });
-        modal.close();
-      }
-    } catch (errors: any) {
-      if (errors?.data?.message) {
-        console.error(errors?.data.message);
-        error.value = errors.data.message;
-      } else {
-        error.value = t("errors.generic");
-      }
+      const data = await $fetch<{ status?: string }>("/api/files/rename", {
+        method: "POST",
+        body: { file, name },
+      });
+      if (data?.status !== "success") throw new Error();
+      filesTick.value++;
+      toast.add({ title: t("file.renamed"), color: "success" });
+      modal.close();
+    } catch (failure) {
+      error.value = actionErrorMessage(failure, t("errors.generic"));
+      toast.add({ title: error.value, color: "error" });
     } finally {
       loading.value = false;
     }
   };
 
   const openRename = (file: IFile) => {
+    if (loading.value) return;
+    error.value = "";
     modal.open({
       file,
       loading,

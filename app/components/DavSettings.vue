@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { useClipboard } from "@vueuse/core";
-
 type DavCredentialView = {
   id: string;
   note: string;
@@ -21,7 +19,7 @@ const { ask } = useConfirm();
 
 const note = ref("");
 const customPassword = ref("");
-const saving = ref(false);
+const saving = ref<"username" | "row" | "save" | "generate">();
 const error = ref("");
 const visible = ref<Record<string, boolean>>({});
 const editingId = ref("");
@@ -30,38 +28,10 @@ const editPassword = ref("");
 const passwordFormOpen = ref(false);
 const passwordFormMode = ref<"create" | "edit">("create");
 const usernameDraft = ref("");
-const toast = useToast();
-const { copy, isSupported } = useClipboard({ legacy: true });
+const toast = useAppToast();
+const { copyText, copying } = useClipboardFeedback();
 
-const fallbackCopy = (text: string) => {
-  const el = document.createElement("textarea");
-  el.value = text;
-  el.setAttribute("readonly", "");
-  el.style.position = "fixed";
-  el.style.left = "-9999px";
-  document.body.appendChild(el);
-  el.select();
-  const ok = document.execCommand("copy");
-  document.body.removeChild(el);
-  return ok;
-};
-
-const copyText = async (value: string) => {
-  if (!value) return;
-  try {
-    if (isSupported.value) await copy(value);
-    else if (!fallbackCopy(value)) return;
-  } catch {
-    if (!fallbackCopy(value)) return;
-  }
-  toast.add({ title: t("settings.copied"), color: "success" });
-};
-
-const failureMessage = (failure: unknown) => {
-  const data = (failure as { data?: { message?: string } })?.data;
-  return data?.message || t("errors.generic");
-};
-
+const notify = (key: string) => toast.add({ title: t(key), color: "success" });
 
 const davUrl = computed(() => {
   if (!import.meta.client) return "/dav";
@@ -90,7 +60,7 @@ const editingCredential = computed(() =>
 const createPassword = async (generate: boolean) => {
   if (saving.value || !note.value.trim()) return;
   if (!generate && !customPassword.value) return;
-  saving.value = true;
+  saving.value = generate ? "generate" : "save";
   error.value = "";
   try {
     const result = await $fetch<{ settings: DavSettingsView; password: string }>("/api/user/dav-password", {
@@ -105,10 +75,12 @@ const createPassword = async (generate: boolean) => {
     note.value = "";
     customPassword.value = "";
     passwordFormOpen.value = false;
+    notify("feedback.davCreated");
   } catch (failure) {
-    error.value = failureMessage(failure);
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
-    saving.value = false;
+    saving.value = undefined;
   }
 };
 
@@ -122,21 +94,23 @@ const changePassword = async (id: string, enabled?: boolean) => {
     });
     if (!confirmed || saving.value) return;
   }
-  saving.value = true;
+  saving.value = "row";
   error.value = "";
   try {
     dav.value = await $fetch<DavSettingsView>(`/api/user/dav-password/${encodeURIComponent(id)}`, {
       method: enabled === undefined ? "DELETE" : "PATCH",
       body: enabled === undefined ? undefined : { enabled },
     });
+    notify(enabled === undefined ? "feedback.davRemoved" : enabled ? "feedback.davEnabled" : "feedback.davDisabled");
     if (enabled === undefined && editingId.value === id) {
       editingId.value = "";
       passwordFormOpen.value = false;
     }
   } catch (failure) {
-    error.value = failureMessage(failure);
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
-    saving.value = false;
+    saving.value = undefined;
   }
 };
 
@@ -160,7 +134,7 @@ const beginEdit = (credential: DavCredentialView) => {
 const saveEdit = async () => {
   const credential = editingCredential.value;
   if (!credential || saving.value || !editNote.value.trim()) return;
-  saving.value = true;
+  saving.value = "save";
   error.value = "";
   try {
     const body: { note: string; password?: string } = { note: editNote.value };
@@ -174,17 +148,19 @@ const saveEdit = async () => {
     if (body.password) visible.value = { ...visible.value, [credential.id]: true };
     editingId.value = "";
     passwordFormOpen.value = false;
+    notify("feedback.davSaved");
   } catch (failure) {
-    error.value = failureMessage(failure);
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
-    saving.value = false;
+    saving.value = undefined;
   }
 };
 
 const regenerate = async () => {
   const credential = editingCredential.value;
   if (!credential || saving.value || !editNote.value.trim()) return;
-  saving.value = true;
+  saving.value = "generate";
   error.value = "";
   try {
     dav.value = await $fetch<DavSettingsView>(`/api/user/dav-password/${encodeURIComponent(credential.id)}`, {
@@ -194,10 +170,12 @@ const regenerate = async () => {
     const updated = dav.value?.credentials.find((item) => item.id === credential.id);
     editPassword.value = updated?.password ?? "";
     if (updated?.password) visible.value = { ...visible.value, [credential.id]: true };
+    notify("feedback.davSaved");
   } catch (failure) {
-    error.value = failureMessage(failure);
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
-    saving.value = false;
+    saving.value = undefined;
   }
 };
 
@@ -222,7 +200,7 @@ const toggleVisible = (id: string) => {
 const saveUsername = async () => {
   const next = usernameDraft.value.trim();
   if (saving.value || !next || next === dav.value?.username) return;
-  saving.value = true;
+  saving.value = "username";
   error.value = "";
   try {
     const result = await $fetch<{ username: string }>("/api/user/dav", {
@@ -231,10 +209,12 @@ const saveUsername = async () => {
     });
     if (dav.value) dav.value = { ...dav.value, username: result.username };
     usernameDraft.value = result.username;
+    notify("feedback.davUsernameSaved");
   } catch (failure) {
-    error.value = failureMessage(failure);
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
-    saving.value = false;
+    saving.value = undefined;
   }
 };
 </script>
@@ -251,7 +231,7 @@ const saveUsername = async () => {
     </div>
     <CopyField :label="t('settings.davPrimary')" :value="davUrl" :display-value="formatDavAddress(davUrl)" wrap />
     <CopyField :label="t('settings.davAlias')" :value="webdavUrl" :display-value="formatDavAddress(webdavUrl)" wrap />
-    <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
+    <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(davLoadError, t("errors.generic")) }}</p>
     <template v-if="dav">
       <form class="flex min-w-0 flex-col gap-2" @submit.prevent="saveUsername">
         <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
@@ -262,8 +242,8 @@ const saveUsername = async () => {
             <UInput v-model="usernameDraft" maxlength="128" autocomplete="off" spellcheck="false" class="w-full" />
           </UFormField>
           <div class="flex gap-2">
-            <UButton type="button" icon="lucide:copy" variant="outline" :aria-label="t('settings.copy')" :disabled="!usernameDraft.trim()" @click="copyText(usernameDraft.trim())" />
-            <UButton type="submit" color="primary" variant="solid" :disabled="saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
+            <UButton type="button" icon="lucide:copy" variant="outline" :aria-label="t('settings.copy')" :disabled="!usernameDraft.trim()" :loading="copying" @click="copyText(usernameDraft.trim())" />
+            <UButton type="submit" color="primary" variant="solid" :loading="saving === 'username'" :disabled="!!saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
               {{ t("settings.saveDav") }}
             </UButton>
           </div>
@@ -294,7 +274,7 @@ const saveUsername = async () => {
           <template v-if="credential.password">
             <span class="hidden max-w-28 truncate font-mono text-xs sm:inline">{{ visible[credential.id] ? credential.password : "••••••••" }}</span>
             <UButton type="button" size="xs" color="neutral" variant="ghost" :icon="visible[credential.id] ? 'lucide:eye-off' : 'lucide:eye'" :aria-pressed="Boolean(visible[credential.id])" :aria-label="t(visible[credential.id] ? 'settings.davHide' : 'settings.davShow')" @click="toggleVisible(credential.id)" />
-            <UButton type="button" size="xs" color="neutral" variant="ghost" icon="lucide:copy" :aria-label="t('settings.copy')" @click="copyText(credential.password)" />
+            <UButton type="button" size="xs" color="neutral" variant="ghost" icon="lucide:copy" :aria-label="t('settings.copy')" :loading="copying" @click="copyText(credential.password)" />
           </template>
           <span v-else class="max-w-28 truncate text-xs text-muted" :title="t(credential.legacy ? 'settings.davLegacyHidden' : 'settings.davUnavailable')">
             {{ t(credential.legacy ? "settings.davLegacyHidden" : "settings.davUnavailable") }}
@@ -302,7 +282,7 @@ const saveUsername = async () => {
           <AppDropdownMenu
             :items="credentialActions(credential)"
           >
-            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" :disabled="!!saving" :loading="saving === 'row'" />
           </AppDropdownMenu>
         </li>
       </ul>
@@ -344,10 +324,10 @@ const saveUsername = async () => {
             <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
               {{ t("settings.davCancel") }}
             </UButton>
-            <UButton type="button" color="primary" variant="outline" :disabled="saving || !note.trim()" @click="createPassword(true)">
+            <UButton type="button" color="primary" variant="outline" :disabled="!!saving || !note.trim()" :loading="saving === 'generate'" @click="createPassword(true)">
               {{ t("settings.davGenerate") }}
             </UButton>
-            <UButton type="submit" form="dav-create-form" color="primary" variant="solid" :disabled="saving || !note.trim() || !customPassword">
+            <UButton type="submit" form="dav-create-form" color="primary" variant="solid" :loading="saving === 'save'" :disabled="!!saving || !note.trim() || !customPassword">
               {{ t("settings.saveDav") }}
             </UButton>
           </template>
@@ -355,10 +335,10 @@ const saveUsername = async () => {
             <UButton type="button" color="neutral" variant="ghost" @click="passwordFormOpen = false">
               {{ t("settings.davCancel") }}
             </UButton>
-            <UButton type="button" variant="outline" :disabled="saving || !editNote.trim()" @click="regenerate()">
+            <UButton type="button" variant="outline" :disabled="!!saving || !editNote.trim()" :loading="saving === 'generate'" @click="regenerate()">
               {{ t("settings.davGenerate") }}
             </UButton>
-            <UButton type="submit" form="dav-edit-form" color="primary" variant="solid" :disabled="saving || !editNote.trim()">
+            <UButton type="submit" form="dav-edit-form" color="primary" variant="solid" :loading="saving === 'save'" :disabled="!!saving || !editNote.trim()">
               {{ t("settings.saveDav") }}
             </UButton>
           </template>

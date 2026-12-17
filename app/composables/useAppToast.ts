@@ -1,7 +1,5 @@
 import { TOAST_DURATION_MS, type ToastColor } from "../utils/toast";
 
-export type { ToastColor } from "../utils/toast";
-
 export type ToastAction = {
   label: string;
   onClick: () => void | Promise<void>;
@@ -28,7 +26,7 @@ const clearDismissTimer = () => {
   }
 };
 
-export const useToast = () => {
+export const useAppToast = () => {
   const toasts = useState<AppToast[]>("toasts", () => []);
 
   const scheduleDismiss = (duration: number) => {

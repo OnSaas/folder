@@ -4,7 +4,7 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
   const { t } = useI18n();
   const router = useRouter();
   const { target } = useRetention();
-  const { setFavorite, deleteFiles, restoreFiles, purgeFiles } = useFileActions();
+  const { setFavorite, settingFavorite, deleteFiles, deleting, restoreFiles, restoring, purgeFiles, purging } = useFileActions();
   const { openMove } = useMove();
   const { openCopy } = useCopy();
   const { openRename } = useRename();
@@ -12,18 +12,29 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
   const crossOpen = ref(false);
   const crossAction = ref<"copy" | "move">("copy");
 
+  const blocked = computed(() => deleting.value || restoring.value || settingFavorite.value || purging.value);
+  const busy = ref(false);
+  async function apply(work: () => Promise<void>) {
+    if (busy.value || blocked.value) return;
+    busy.value = true;
+    try {
+      await work();
+    } finally {
+      busy.value = false;
+    }
+  }
   const items = computed(() => {
     const current = file.value;
-    if (!current) return [];
+    if (!current || blocked.value) return [];
     return fileMenuGroups(
       current,
       t,
       {
         select: () => toggleSelected(current.id),
-        favorite: () => setFavorite(current.id, !current.isFavorite),
-        trash: () => deleteFiles([current.id]),
-        restore: () => restoreFiles([current.id]),
-        purge: () => purgeFiles([current.id]),
+        favorite: () => apply(() => setFavorite(current.id, !current.isFavorite)),
+        trash: () => apply(() => deleteFiles([current.id])),
+        restore: () => apply(() => restoreFiles([current.id])),
+        purge: () => apply(() => purgeFiles([current.id])),
         rename: () => openRename(current),
         copy: () => openCopy(current),
         move: () => openMove(current),
@@ -44,5 +55,5 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
     );
   });
 
-  return { items, crossOpen, crossAction };
+  return { items, busy, blocked, crossOpen, crossAction };
 }

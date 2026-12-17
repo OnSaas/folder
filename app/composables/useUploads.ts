@@ -55,7 +55,7 @@ async function imageDimensions(file: File) {
   }
 }
 
-async function start(item: UploadItem, file: File, options: StartOptions, failedMessage: string) {
+async function start(item: UploadItem, file: File, options: StartOptions, feedback: { done: (name: string) => void; failed: (error: string) => void; fallback: string }) {
   const entry = entries.get(item.id);
   if (!entry) return;
   entry.cancelled = false;
@@ -64,6 +64,7 @@ async function start(item: UploadItem, file: File, options: StartOptions, failed
   state.open = true;
 
   const dimensions = await imageDimensions(file);
+  if (entry.cancelled) return;
   const headers: Record<string, string> = {
     "x-amz-meta-content-type": file.type,
   };
@@ -76,10 +77,11 @@ async function start(item: UploadItem, file: File, options: StartOptions, failed
     fetchOptions: { headers },
   });
 
+  let stopWatching: (() => void) | undefined;
   try {
     const { progress, completed, abort } = upload(file);
     entry.abort = abort;
-    watch(progress, (value) => {
+    stopWatching = watch(progress, (value) => {
       const next = Number(value) || 0;
       if (next > item.progress) item.progress = next;
     });
@@ -87,41 +89,51 @@ async function start(item: UploadItem, file: File, options: StartOptions, failed
     if (entry.cancelled) return;
     item.progress = 100;
     item.status = "done";
+    feedback.done(item.name);
     options.onDone?.();
-  } catch (err: any) {
+  } catch (err) {
     if (entry.cancelled) {
       item.status = "cancelled";
       return;
     }
     item.status = "error";
-    item.error = err?.data?.message || failedMessage;
+    item.error = actionErrorMessage(err, feedback.fallback);
+    feedback.failed(item.error);
+  } finally {
+    stopWatching?.();
+    entry.abort = undefined;
   }
 }
 
 export const useUploads = () => {
   const { t } = useI18n();
-  const failedMessage = () => t("upload.failedRetry");
+  const toast = useAppToast();
+  const feedback = () => ({
+    done: (name: string) => toast.add({ title: t("feedback.uploadDone"), description: name, color: "success" }),
+    failed: (error: string) => toast.add({ title: error, color: "error" }),
+    fallback: t("upload.failedRetry"),
+  });
   const enqueue = (files: File[], options: StartOptions) => {
     const list = [...files];
     if (!list.length) return;
     for (const file of list) {
-      const item: UploadItem = {
+      const item = reactive<UploadItem>({
         id: newId(),
         name: file.webkitRelativePath || file.name,
         size: file.size,
         progress: 0,
         status: "queued",
         targetLabel: options.targetLabel,
-      };
+      });
       state.items.unshift(item);
       entries.set(item.id, { item, file, options });
-      void start(item, file, options, failedMessage());
+      void start(item, file, options, feedback());
     }
   };
 
   const cancel = (id: string) => {
     const entry = entries.get(id);
-    if (!entry) return;
+    if (!entry || entry.item.status !== "uploading") return;
     entry.cancelled = true;
     entry.abort?.();
     entry.item.status = "cancelled";
@@ -129,9 +141,9 @@ export const useUploads = () => {
 
   const retry = (id: string) => {
     const entry = entries.get(id);
-    if (!entry?.file || !entry.options) return;
+    if (!entry?.file || !entry.options || entry.item.status !== "error") return;
     entry.item.progress = 0;
-    void start(entry.item, entry.file, entry.options, failedMessage());
+    void start(entry.item, entry.file, entry.options, feedback());
   };
 
   const clearFinished = () => {

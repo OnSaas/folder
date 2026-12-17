@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const { t, locale } = useI18n();
-const toast = useToast();
+const toast = useAppToast();
 const { data: runs, refresh: refreshRuns, error: runError } = await useFetch("/api/transfers");
 const { data: activity, refresh: refreshActivity, error: activityError } = await useFetch("/api/transfers/activity");
 const tab = ref("transfers");
@@ -33,7 +33,16 @@ const progressValue = (run: NonNullable<typeof runs.value>[number]) => {
   return Math.min(100, Math.round((Number(run.stats.copied || 0) / total) * 100));
 };
 const retryable = (status: string) => ["failed", "partial", "paused", "cancelled"].includes(status);
-const refresh = () => Promise.all([refreshRuns(), refreshActivity()]);
+const refreshing = ref(false);
+async function refresh() {
+  if (refreshing.value || busy.value) return;
+  refreshing.value = true;
+  try {
+    await Promise.all([refreshRuns(), refreshActivity()]);
+  } finally {
+    refreshing.value = false;
+  }
+}
 let timer: ReturnType<typeof setInterval>;
 onMounted(() => { timer = setInterval(() => { if (!document.hidden) void refresh(); }, 5000); });
 onBeforeUnmount(() => clearInterval(timer));
@@ -44,13 +53,14 @@ async function operate(run: NonNullable<typeof runs.value>[number], operation: "
   try {
     if (operation === "retry") {
       const result = await $fetch(`/api/sync/jobs/${run.jobId}/run`, { method: "POST", body: { retry: true } });
-      if (result.skipped) toast.add({ title: t("operations.runSkipped") });
+      toast.add({ title: t(result.skipped ? "operations.runSkipped" : "settings.syncRan"), color: result.skipped ? "neutral" : "success" });
     } else {
       await $fetch(`/api/transfers/${run.id}`, { method: "POST", body: { operation } });
+      toast.add({ title: t(operation === "pause" ? "feedback.pauseRequested" : "feedback.cancelRequested"), color: "success" });
     }
     await refreshRuns();
-  } catch (error: any) {
-    toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
   } finally {
     busy.value = "";
   }
@@ -72,12 +82,12 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
   <section class="min-w-0 space-y-3" aria-labelledby="sync-records-heading">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <SectionTitle icon="lucide:list" title-id="sync-records-heading" :title="t('operations.recordSection')" />
-      <UButton icon="lucide:rotate-cw" color="neutral" variant="ghost" :aria-label="t('operations.refresh')" @click="refresh" />
+      <UButton icon="lucide:rotate-cw" color="neutral" variant="ghost" :aria-label="t('operations.refresh')" :loading="refreshing" :disabled="!!busy" @click="refresh" />
     </div>
     <UTabs v-model="tab" :items="tabs" :content="false" class="w-full max-w-md" />
 
     <div v-if="tab === 'transfers'" class="min-w-0">
-      <p v-if="runError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
+      <p v-if="runError" role="alert" class="text-sm text-error">{{ actionErrorMessage(runError, t("errors.generic")) }}</p>
       <EmptyState v-else-if="!runs?.length" icon="lucide:arrow-left-right" :text="t('operations.noTransfers')" />
       <ul v-else class="divide-y divide-default rounded-md border border-default">
         <li v-for="run in runs" :key="run.id" class="min-w-0 px-3 py-2">
@@ -97,10 +107,10 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
             <UBadge size="sm" color="neutral" variant="subtle">{{ formatBytes(run.stats.bytes) }}</UBadge>
             <UBadge v-if="active(run.status) && run.stopRequested" size="sm" color="warning" variant="subtle">{{ t("operations.stopPending") }}</UBadge>
             <AppDropdownMenu
-              v-if="actions(run).length"
+              v-if="busy === run.id || actions(run).length"
               :items="actions(run)"
             >
-              <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :aria-label="t('operations.actions')" />
+              <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :loading="busy === run.id" :disabled="!!busy" :aria-label="t('operations.actions')" />
             </AppDropdownMenu>
           </div>
           <div v-if="active(run.status)" class="mt-1 flex items-center gap-2 pl-4">
@@ -118,7 +128,7 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
     </div>
 
     <div v-else class="min-w-0">
-      <p v-if="activityError" role="alert" class="text-sm text-error">{{ t("errors.generic") }}</p>
+      <p v-if="activityError" role="alert" class="text-sm text-error">{{ actionErrorMessage(activityError, t("errors.generic")) }}</p>
       <EmptyState v-else-if="!activity?.length" icon="lucide:activity" :text="t('operations.noActivity')" />
       <ul v-else class="divide-y divide-default rounded-md border border-default">
         <li v-for="item in activity" :key="item.id" class="flex h-12 min-w-0 items-center gap-2 px-3">

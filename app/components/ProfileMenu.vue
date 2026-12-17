@@ -1,7 +1,9 @@
 <script setup lang="ts">
-const { t, locale, setLocale } = useI18n();
-const { user } = useUserSession();
-const { clear } = useUserSession();
+const { t } = useI18n();
+const { locale, persistLocale, savingLocale } = useLocalePreference();
+const toast = useAppToast();
+const signingOut = ref(false);
+const { session } = useUserSession();
 const colorMode = useColorMode();
 
 const settingsTo = () => "/settings";
@@ -29,25 +31,19 @@ const themeItems = computed(() => [
   },
 })));
 
-const persistLocale = async (code: "en" | "zh-CN") => {
-  await setLocale(code);
-  if (user.value) {
-    try {
-      await $fetch("/api/user/locale", { method: "POST", body: { locale: code } });
-    } catch {
-      // cookie still holds the choice
-    }
-  }
-};
-
 const signOut = async () => {
+  if (signingOut.value) return;
+  signingOut.value = true;
   try {
     await $fetch("/api/auth/logout", { method: "POST" });
-  } catch {
-    // session already gone
+    session.value = null;
+    await navigateTo("/auth/signin");
+    toast.add({ title: t("feedback.signedOut"), color: "success" });
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+  } finally {
+    signingOut.value = false;
   }
-  await clear();
-  await navigateTo("/auth/signin");
 };
 
 const items = computed(() => [
@@ -92,6 +88,7 @@ const items = computed(() => [
         color="neutral"
         class="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9"
         :aria-label="t('header.account')"
+        :loading="signingOut || savingLocale"
       />
     </AppDropdownMenu>
   </div>

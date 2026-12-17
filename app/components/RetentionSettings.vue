@@ -2,8 +2,9 @@
 import type { RetentionResult, RetentionRule } from "~~/shared/utils/retention";
 
 const { t } = useI18n();
+const toast = useAppToast();
 const { rules, target, load, save, remove, preview, run } = useRetention();
-const busy = ref(false);
+const busy = ref("");
 const error = ref("");
 const loaded = ref(false);
 const feedback = ref<{ id: string; result: RetentionResult; executed: boolean }>();
@@ -18,35 +19,42 @@ onMounted(async () => {
   try {
     await load();
     loaded.value = true;
-  } catch {
-    error.value = t("errors.generic");
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
   }
 });
 
 async function act(rule: RetentionRule, action: "toggle" | "preview" | "run" | "remove") {
   if (busy.value) return;
-  busy.value = true;
+  busy.value = rule.folderId;
   error.value = "";
   try {
-    if (action === "toggle") await save(rule, rule.keep, !rule.enabled);
-    if (action === "remove" && await remove(rule.folderId)) feedback.value = undefined;
+    if (action === "toggle") {
+      await save(rule, rule.keep, !rule.enabled);
+      toast.add({ title: t("retention.saved"), color: "success" });
+    }
+    if (action === "remove" && await remove(rule.folderId)) {
+      feedback.value = undefined;
+      toast.add({ title: t("feedback.retentionRemoved"), color: "success" });
+    }
     if (action === "preview" || action === "run") {
       const result = await (action === "run" ? run(rule) : preview(rule));
       if (result) feedback.value = { id: rule.folderId, result, executed: action === "run" };
     }
-  } catch (failure: any) {
-    error.value = failure?.data?.message || t("errors.generic");
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"));
+    toast.add({ title: error.value, color: "error" });
   } finally {
-    busy.value = false;
+    busy.value = "";
   }
 }
 
 function rowActions(rule: RetentionRule) {
   return [
-    { label: t("retention.preview"), disabled: busy.value || !rule.available, onSelect: () => { void act(rule, "preview"); } },
-    { label: t("retention.run"), disabled: busy.value || !rule.available || !rule.enabled, onSelect: () => { void act(rule, "run"); } },
-    { label: t("retention.edit"), disabled: busy.value || !rule.available, onSelect: () => { target.value = { folderId: rule.folderId, path: rule.path }; } },
-    { label: t("retention.remove"), disabled: busy.value, onSelect: () => { void act(rule, "remove"); } },
+    { label: t("retention.preview"), disabled: !!busy.value || !rule.available, onSelect: () => { void act(rule, "preview"); } },
+    { label: t("retention.run"), disabled: !!busy.value || !rule.available || !rule.enabled, onSelect: () => { void act(rule, "run"); } },
+    { label: t("retention.edit"), disabled: !!busy.value || !rule.available, onSelect: () => { target.value = { folderId: rule.folderId, path: rule.path }; } },
+    { label: t("retention.remove"), disabled: !!busy.value, onSelect: () => { void act(rule, "remove"); } },
   ];
 }
 
@@ -65,6 +73,7 @@ function ruleLabel(rule: RetentionRule) {
         <p>{{ t("retention.locations") }}</p>
       </InfoHint>
     </SectionTitle>
+    <p v-if="!loaded && !error" role="status" class="text-sm text-muted">{{ t("common.loading") }}</p>
     <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
     <EmptyState v-if="loaded && !rules.length" icon="lucide:history" :text="t('retention.empty')" />
     <ul v-if="loaded && rules.length" class="divide-y divide-default rounded-md border border-default">
@@ -81,13 +90,14 @@ function ruleLabel(rule: RetentionRule) {
         <USwitch
           :model-value="rule.enabled"
           :aria-label="t('retention.enabled')"
-          :disabled="busy || !rule.available"
+          :loading="busy === rule.folderId"
+          :disabled="!!busy || !rule.available"
           @update:model-value="act(rule, 'toggle')"
         />
         <AppDropdownMenu
           :items="rowActions(rule)"
         >
-          <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+          <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" :loading="busy === rule.folderId" :disabled="!!busy" />
         </AppDropdownMenu>
       </li>
     </ul>

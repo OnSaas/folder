@@ -6,7 +6,7 @@ const props = defineProps<{
 const route = useRoute();
 const router = useRouter();
 const { folder } = useFolder();
-const { files, isEnd, loadMore, loading, onSort, onFilter, refresh } = useFiles(
+const { files, isEnd, loadMore, loading, error, onSort, onFilter, refresh, retry } = useFiles(
   props.endpoint
 );
 const { opened, limit } = usePreview();
@@ -217,6 +217,11 @@ watch(filesTick, () => refresh());
         <span class="w-8 shrink-0" aria-hidden="true" />
       </div>
     </div>
+    <p v-if="loading && files.length" role="status" class="text-sm text-muted">{{ t("common.loading") }}</p>
+    <div v-if="error" class="flex flex-wrap items-center gap-2">
+      <p role="alert" class="text-sm text-error">{{ error }}</p>
+      <UButton size="sm" color="neutral" variant="outline" @click="retry">{{ t("operations.retry") }}</UButton>
+    </div>
     <AppView
       :name="view"
       :class="isList && files.length ? 'sm:rounded-t-none sm:border-t-0' : ''"
@@ -249,9 +254,10 @@ watch(filesTick, () => refresh());
         </DropTarget>
       </template>
     </AppView>
-    <EmptyState v-if="!loading && files.length === 0" :icon="emptyCopy.icon" :text="emptyCopy.text" />
+    <EmptyState v-if="!loading && !error && files.length === 0" :icon="emptyCopy.icon" :text="emptyCopy.text" />
     <UButton
-      v-if="!isEnd && !loading"
+      v-if="!isEnd && !error"
+      :loading="loading"
       color="neutral"
       variant="outline"
       @click="loadMore"

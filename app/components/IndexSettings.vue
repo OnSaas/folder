@@ -9,6 +9,7 @@ type Progress =
   | { type: "error"; conflict: boolean };
 
 const { t, locale } = useI18n();
+const toast = useAppToast();
 const { ask } = useConfirm();
 const index = ref<Status>();
 const result = ref<IndexResult>();
@@ -32,9 +33,9 @@ async function refresh() {
   loading.value = true;
   try {
     index.value = await $fetch<Status>("/api/settings/file-index");
-  } catch {
+  } catch (error) {
     index.value = undefined;
-    failed.value = t("indexSettings.unavailable");
+    failed.value = actionErrorMessage(error, t("indexSettings.unavailable"));
   } finally {
     loading.value = false;
   }
@@ -66,7 +67,8 @@ async function maintain(mode: "rebuild" | "update") {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ mode, confirmed: mode === "rebuild" }),
     });
-    if (!response.ok || !response.body) throw new Error("Index maintenance request failed");
+    if (!response.ok) throw { data: await response.json().catch(() => undefined) };
+    if (!response.body) throw new Error();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let pending = "";
     try {
@@ -91,10 +93,14 @@ async function maintain(mode: "rebuild" | "update") {
       reader.releaseLock();
     }
     if (!result.value && !failed.value) throw new Error("Index maintenance stream ended early");
-    if (result.value) await refresh();
-  } catch {
-    failed.value = t("indexSettings.failed");
+    if (result.value) {
+      toast.add({ title: t("feedback.indexUpdated"), color: "success" });
+      await refresh();
+    }
+  } catch (error) {
+    failed.value = actionErrorMessage(error, t("indexSettings.failed"));
   } finally {
+    if (failed.value) toast.add({ title: failed.value, color: "error" });
     progress.value = undefined;
     busy.value = undefined;
   }

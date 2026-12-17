@@ -9,7 +9,7 @@ type ToastActionInput = {
 };
 
 export const useFileActions = () => {
-  const toast = useToast();
+  const toast = useAppToast();
   const { t } = useI18n();
   const { ask } = useConfirm();
   const listedFiles = useState<IFile[]>("files", () => []);
@@ -38,8 +38,8 @@ export const useFileActions = () => {
         dropListed(files);
         notify(t("file.restored"));
       } else notify(t("errors.generic"), "error");
-    } catch (err: any) {
-      notify(err?.data?.message || t("errors.generic"), "error");
+    } catch (err) {
+      notify(actionErrorMessage(err, t("errors.generic")), "error");
     } finally {
       restoring.value = false;
     }
@@ -54,7 +54,7 @@ export const useFileActions = () => {
       cancelLabel: t("common.cancel"),
       danger: true,
     });
-    if (!ok) return;
+    if (!ok || deleting.value) return;
     deleting.value = true;
     try {
       const data = await $fetch<{ status?: string }>(`/api/files/delete`, {
@@ -68,8 +68,8 @@ export const useFileActions = () => {
           onClick: () => restoreFiles(files),
         });
       } else notify(t("errors.generic"), "error");
-    } catch (err: any) {
-      notify(err?.data?.message || t("errors.generic"), "error");
+    } catch (err) {
+      notify(actionErrorMessage(err, t("errors.generic")), "error");
     } finally {
       deleting.value = false;
     }
@@ -84,7 +84,7 @@ export const useFileActions = () => {
       cancelLabel: t("common.cancel"),
       danger: true,
     });
-    if (!ok) return;
+    if (!ok || purging.value) return;
     purging.value = true;
     try {
       const data = await $fetch<{ status?: string }>(`/api/files/purge`, {
@@ -95,8 +95,8 @@ export const useFileActions = () => {
         dropListed(files);
         notify(t("file.purged"));
       } else notify(t("errors.generic"), "error");
-    } catch (err: any) {
-      notify(err?.data?.message || t("errors.generic"), "error");
+    } catch (err) {
+      notify(actionErrorMessage(err, t("errors.generic")), "error");
     } finally {
       purging.value = false;
     }
@@ -111,7 +111,7 @@ export const useFileActions = () => {
       cancelLabel: t("common.cancel"),
       danger: true,
     });
-    if (!ok) return;
+    if (!ok || purging.value) return;
     purging.value = true;
     try {
       const data = await $fetch<{ status?: string }>(`/api/files/purge`, {
@@ -122,8 +122,8 @@ export const useFileActions = () => {
         listedFiles.value = [];
         notify(t("file.emptied"));
       } else notify(t("errors.generic"), "error");
-    } catch (err: any) {
-      notify(err?.data?.message || t("errors.generic"), "error");
+    } catch (err) {
+      notify(actionErrorMessage(err, t("errors.generic")), "error");
     } finally {
       purging.value = false;
     }
@@ -146,8 +146,8 @@ export const useFileActions = () => {
       } else {
         notify(t("errors.generic"), "error");
       }
-    } catch (err: any) {
-      notify(err?.data?.message || t("errors.generic"), "error");
+    } catch (err) {
+      notify(actionErrorMessage(err, t("errors.generic")), "error");
     } finally {
       settingFavorite.value = false;
     }

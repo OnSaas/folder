@@ -13,6 +13,7 @@ export const useMountFiles = () => {
   const { t } = useI18n();
   const items = ref<MountItem[]>([]);
   const cursor = ref<string | undefined>();
+  let request = 0;
   const loading = ref(false);
   const error = ref("");
   const storage = ref<any>(null);
@@ -25,6 +26,8 @@ export const useMountFiles = () => {
   const api = (suffix: string) => `/api/mounts/${base()}${suffix}`;
 
   const fetchList = async (reset = true) => {
+    if (!reset && loading.value) return;
+    const currentRequest = ++request;
     if (reset) {
       items.value = [];
       cursor.value = undefined;
@@ -35,14 +38,14 @@ export const useMountFiles = () => {
       const res = await $fetch<{ items: MountItem[]; cursor?: string }>(api("/list"), {
         query: { path: restPath.value, cursor: cursor.value },
       });
+      if (currentRequest !== request) return;
       if (reset) items.value = res.items || [];
       else items.value.push(...(res.items || []));
       cursor.value = res.cursor;
     } catch (e) {
-      console.error(e);
-      error.value = t("mount.listFailed");
+      if (currentRequest === request) error.value = actionErrorMessage(e, t("mount.listFailed"));
     } finally {
-      loading.value = false;
+      if (currentRequest === request) loading.value = false;
     }
   };
 

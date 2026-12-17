@@ -22,7 +22,7 @@ const mkdirName = ref("");
 const busy = ref(false);
 const uploading = ref(false);
 const selectedIds = ref<string[]>([]);
-const toast = useToast();
+const toast = useAppToast();
 
 watch([mountPath, restPath], () => {
   selectedIds.value = [];
@@ -59,6 +59,7 @@ const mkdirError = computed(() => {
   return "";
 });
 const makeDir = async () => {
+  if (busy.value) return;
   mkdirTouched.value = true;
   if (mkdirError.value) return;
   busy.value = true;
@@ -66,9 +67,10 @@ const makeDir = async () => {
     await $fetch(api("/mkdir"), { method: "POST", body: { path: joinPath(mkdirName.value.trim()) } });
     mkdirName.value = "";
     mkdirOpen.value = false;
+    toast.add({ title: t("feedback.folderCreated"), color: "success" });
     await refresh();
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch (e) {
+    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -77,7 +79,7 @@ const makeDir = async () => {
 const onUpload = async (event: Event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
-  if (!file) return;
+  if (!file || uploading.value) return;
   uploading.value = true;
   try {
     await $fetch(api("/upload/part"), {
@@ -90,8 +92,8 @@ const onUpload = async (event: Event) => {
     });
     toast.add({ title: t("mount.uploaded"), color: "success" });
     await refresh();
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch (e) {
+    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
   } finally {
     uploading.value = false;
     input.value = "";
@@ -120,8 +122,8 @@ const onUpload = async (event: Event) => {
             <span
               class="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8"
             >
-              <Icon name="lucide:upload" class="size-4" />
-              {{ t("settings.uploadHere") }}
+              <Icon :name="uploading ? 'lucide:loader-circle' : 'lucide:upload'" :class="{ 'animate-spin': uploading }" class="size-4" />
+              {{ t(uploading ? "common.loading" : "settings.uploadHere") }}
             </span>
             <input type="file" class="hidden" :disabled="uploading" @change="onUpload" />
           </label>
@@ -169,7 +171,7 @@ const onUpload = async (event: Event) => {
       </AppView>
       <EmptyState v-else-if="!loading" icon="lucide:hard-drive" :text="t('empty.noFiles')" />
 
-      <UButton v-if="cursor" color="neutral" variant="outline" class="mx-auto max-w-48" @click="loadMore">
+      <UButton v-if="cursor" :loading="loading" color="neutral" variant="outline" class="mx-auto max-w-48" @click="loadMore">
         {{ t("list.loadMore") }}
       </UButton>
     </div>

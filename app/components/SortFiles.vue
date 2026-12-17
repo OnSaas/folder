@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const { t } = useI18n();
 const sort = ref({
-  sortBy: "createdAt",
+  sortBy: "name",
   order: "asc",
 });
 const sortOptions = computed(() => [
