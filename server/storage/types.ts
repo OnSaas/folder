@@ -71,6 +71,7 @@ export type StorageRecord = {
   mountPath: string;
   readOnly: boolean;
   enabled: boolean;
+  showInSidebar?: boolean;
   config: Record<string, unknown>;
   secret: string | null;
   status: StorageStatus;

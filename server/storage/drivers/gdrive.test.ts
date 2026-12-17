@@ -182,6 +182,33 @@ test("Google Drive probes require mode-specific credentials and return rotations
   assert.deepEqual(result, { ok: false, message: "permission", refreshToken: "mock-rotated" });
 });
 
+test("storage sidebar visibility defaults on, persists, validates and keeps credentials across light updates", async () => {
+  setKvOverride(new MemoryKv());
+  const body = { type: "gdrive", mountPath: "sidebar", ...credentials };
+  const created = await saveStorageFromBody(body);
+  assert.equal(created.showInSidebar, true);
+  assert.equal(toPublicStorage(created).showInSidebar, true);
+
+  const hidden = await saveStorageFromBody({ showInSidebar: false }, created);
+  assert.equal(hidden.showInSidebar, false);
+  assert.equal(hidden.secret, created.secret);
+  assert.equal(toPublicStorage(hidden).showInSidebar, false);
+  assert.equal((await storageRepository.get(created.id))?.showInSidebar, false);
+
+  const shown = await saveStorageFromBody({ showInSidebar: true }, hidden);
+  assert.equal(shown.showInSidebar, true);
+  assert.equal(shown.secret, created.secret);
+  assert.equal(toPublicStorage(shown).showInSidebar, true);
+  assert.equal((await storageRepository.get(created.id))?.showInSidebar, true);
+
+  for (const invalid of ["no", 0, null]) {
+    await assert.rejects(
+      saveStorageFromBody({ showInSidebar: invalid }, shown),
+      { statusCode: 400, message: "showInSidebar must be a boolean" },
+    );
+  }
+});
+
 test("Google Drive storage parses modes, validates switches, preserves existing blanks and exposes only public config", async () => {
   setKvOverride(new MemoryKv());
   const body = { type: "gdrive", mountPath: "/One/", ...credentials };

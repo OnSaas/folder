@@ -8,6 +8,7 @@ import {
   isAsideItemActive,
   parseAsidePreference,
   resolveAsideOpen,
+  selectAsideMounts,
 } from "./aside";
 import type { AsideLabels, AsideMount } from "./aside";
 
@@ -155,5 +156,44 @@ describe("aside groups", () => {
     assert.equal(storage.items[0]!.icon, "lucide:hard-drive");
     assert.equal(storage.items[1]!.label, "· r2");
     assert.equal(storage.items[1]!.icon, "lucide:server");
+  });
+});
+
+describe("selectAsideMounts", () => {
+  const storage = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    mountPath: id,
+    name: id,
+    type: "s3",
+    enabled: true,
+    ...overrides,
+  });
+
+  it("shows external storages by default and when the field is missing", () => {
+    const selected = selectAsideMounts([
+      storage("b2"),
+      storage("legacy", { showInSidebar: undefined }),
+      storage("shown", { showInSidebar: true }),
+    ]);
+    assert.deepEqual(selected.map((item) => item.id), ["b2", "legacy", "shown"]);
+  });
+
+  it("filters hidden, disabled and primary storages", () => {
+    const selected = selectAsideMounts([
+      storage("primary", { mountPath: "primary" }),
+      storage("hidden", { showInSidebar: false }),
+      storage("off", { enabled: false }),
+      storage("visible"),
+    ]);
+    assert.deepEqual(selected.map((item) => item.id), ["visible"]);
+  });
+
+  it("drops the storage group when every mount is hidden", () => {
+    const selected = selectAsideMounts([storage("hidden", { showInSidebar: false })]);
+    const groups = buildAsideGroups(labels, selected);
+    assert.deepEqual(
+      groups.map((group) => group.key),
+      ["places", "library", "system"]
+    );
   });
 });

@@ -5,11 +5,12 @@ const { t } = useI18n();
 const toast = useAppToast();
 const config = useRuntimeConfig();
 const quota = computed(() => Number(config.public.storageLimitGb || 0) * 1_000_000_000);
-const { data: storages, error: loadError, refresh } = await useFetch("/api/storages");
+const { data: storages, error: loadError, refresh } = await useFetch("/api/storages", { key: "storages" });
 const defaults = () => ({
   name: "",
   mountPath: "",
   type: "",
+  showInSidebar: true,
   template: "",
   endpoint: "",
   region: "us-west-000",
@@ -58,7 +59,16 @@ function ratio(item: Row) {
 }
 function openForm(item?: Row) {
   editingId.value = item?.id || "";
-  editing.value = item ? { ...defaults(), ...item.config, type: item.type, name: item.name, mountPath: item.mountPath } : defaults();
+  editing.value = item
+    ? {
+        ...defaults(),
+        ...item.config,
+        type: item.type,
+        name: item.name,
+        mountPath: item.mountPath,
+        showInSidebar: item.showInSidebar !== false,
+      }
+    : defaults();
   step.value = item ? 2 : 1;
   formTouched.value = false;
   formSubmitted.value = false;
@@ -227,6 +237,15 @@ const toggle = (item: Row) => rowAction(item.id, async () => {
   toast.add({ title: t(item.enabled ? "feedback.storageDisabled" : "feedback.storageEnabled"), color: "success" });
 });
 
+const toggleSidebar = (item: Row) => rowAction(item.id, async () => {
+  const showInSidebar = item.showInSidebar === false;
+  await $fetch(`/api/storages/${item.id}`, { method: "PUT", body: { showInSidebar } });
+  toast.add({
+    title: t(showInSidebar ? "feedback.storageSidebarShown" : "feedback.storageSidebarHidden"),
+    color: "success",
+  });
+});
+
 const remove = () => rowAction(deleting.value, async () => {
   await $fetch(`/api/storages/${deleting.value}`, { method: "DELETE" });
   deleteOpen.value = false;
@@ -234,9 +253,14 @@ const remove = () => rowAction(deleting.value, async () => {
 });
 
 function actions(item: Row) {
-  const entries: { label: string; onSelect: () => void | Promise<void> }[] = [{ label: t("settings.testConnection"), onSelect: () => testOne(item) }];
+  const entries: {
+    label: string;
+    checked?: boolean;
+    onSelect: () => void | Promise<void>;
+  }[] = [{ label: t("settings.testConnection"), onSelect: () => testOne(item) }];
   if (item.id !== "primary") entries.push(
     { label: t("operations.edit"), onSelect: () => openForm(item) },
+    { label: t("settings.showInSidebar"), checked: item.showInSidebar !== false, onSelect: () => toggleSidebar(item) },
     { label: t(item.enabled ? "operations.disable" : "operations.enable"), onSelect: () => toggle(item) },
     { label: t("common.delete"), onSelect: () => { deleting.value = item.id; deleteOpen.value = true; } },
   );
@@ -326,6 +350,7 @@ function status(item: Row) {
           <UFormField :label="t('settings.mountPath')">
             <UInput v-model="editing.mountPath" class="w-full" required @input="formTouched = true" />
           </UFormField>
+          <USwitch v-model="editing.showInSidebar" :label="t('settings.showInSidebar')" />
           <template v-if="editing.type === 's3'">
             <UFormField :label="t('settings.preset')">
               <USelect

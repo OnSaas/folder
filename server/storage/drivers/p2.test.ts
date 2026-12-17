@@ -392,6 +392,14 @@ describe("P2 storage connection management", () => {
     assert.doesNotThrow(() => assertStorageEnabled(legacy));
   });
 
+  it("showInSidebar defaults to true for new and legacy records", () => {
+    const legacy = makeRecord();
+    delete (legacy as any).showInSidebar;
+    assert.equal(toPublicStorage(legacy).showInSidebar, true);
+    assert.equal(toPublicStorage(makeRecord({ showInSidebar: true })).showInSidebar, true);
+    assert.equal(toPublicStorage(makeRecord({ showInSidebar: false })).showInSidebar, false);
+  });
+
   it("disabled storage rejects access with 503", () => {
     assert.throws(() => assertStorageEnabled(makeRecord({ enabled: false })), (err: any) => err.statusCode === 503);
   });

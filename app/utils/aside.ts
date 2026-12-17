@@ -44,6 +44,23 @@ export function isAsideItemActive(to: string, path: string, hash: string): boole
   return current === normalized;
 }
 
+export type AsideWorkplace = {
+  id?: string;
+  mountPath: string;
+  name: string;
+  type?: string;
+  status?: string;
+  readOnly?: boolean;
+  enabled?: boolean;
+  showInSidebar?: boolean;
+};
+
+export function selectAsideMounts<T extends AsideWorkplace>(storages: T[]): T[] {
+  return storages.filter(
+    (item) => item.id !== "primary" && item.enabled && item.showInSidebar !== false
+  );
+}
+
 export type AsideMount = {
   mountPath: string;
   name: string;

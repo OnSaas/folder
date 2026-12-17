@@ -33,6 +33,7 @@ export function toPublicStorage(rec: StorageRecord, liveQuota?: QuotaInfo | null
     mountPath: rec.mountPath,
     readOnly: rec.readOnly,
     enabled: rec.enabled !== false,
+    showInSidebar: rec.showInSidebar !== false,
     config: scrubConfig(rec.config),
     status: rec.status,
     lastCheckedAt: rec.lastCheckedAt,
@@ -67,6 +68,14 @@ async function assertSafeEndpoint(type: DriverType, config: Record<string, unkno
       throw createError({ status: 400, message: "Use an OpenList instance URL without a query or fragment" });
     }
   }
+}
+
+function booleanField(value: unknown, field: string, fallback: boolean): boolean {
+  if (value === undefined) return fallback;
+  if (typeof value !== "boolean") {
+    throw createError({ status: 400, message: `${field} must be a boolean` });
+  }
+  return value;
 }
 
 function pick(body: any, existing: StorageRecord | null | undefined, key: string, fallback = "") {
@@ -201,6 +210,7 @@ export async function saveStorageFromBody(body: any, existing?: StorageRecord | 
     mountPath,
     readOnly: Boolean(body.readOnly ?? existing?.readOnly ?? false),
     enabled: body.enabled ?? existing?.enabled ?? true,
+    showInSidebar: booleanField(body?.showInSidebar, "showInSidebar", existing?.showInSidebar !== false),
     config,
     secret,
     status: existing?.status || "unknown",

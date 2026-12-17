@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { buildAsideGroups, isAsideItemActive } from "~/utils/aside";
+import { buildAsideGroups, isAsideItemActive, selectAsideMounts } from "~/utils/aside";
 import type { AsideMount } from "~/utils/aside";
 
 const route = useRoute();
 const { aside } = useAside();
 const { t } = useI18n();
 
-const { data: storages } = await useFetch("/api/storages");
+const { data: storages } = await useFetch("/api/storages", { key: "storages" });
 
 const statusColor = (status?: string) =>
   status === "ok" ? "bg-success" : status === "error" ? "bg-error" : "bg-(--ui-text-muted)";
 
 const mounts = computed<AsideMount[]>(() =>
-  (storages.value || []).filter((item) => item.id !== "primary" && item.enabled)
+  selectAsideMounts(storages.value || [])
 );
 
 const groups = computed(() =>
