@@ -28,6 +28,9 @@ const blank = (): Policy => ({
   tz: browserTz(),
 });
 const editing = ref<Policy>(blank());
+const cronValid = ref(true);
+const cronError = computed(() => editing.value.scheduleKind === "cron" && !cronValid.value
+  ? t("settings.syncCronInvalid") : "");
 
 const modeLabel = (mode?: string) => t(mode === "full" ? "settings.syncFull" : "settings.syncIncremental");
 const deleteLabel = (value?: string) =>
@@ -45,11 +48,16 @@ const summary = computed(() => {
 function openForm() {
   const policy = data.value;
   editing.value = policy ? { ...blank(), ...policy, tz: policy.tz || browserTz() } : blank();
+  cronValid.value = true;
   formOpen.value = true;
 }
 
 async function save() {
   if (saving.value) return;
+  if (cronError.value) {
+    toast.add({ title: cronError.value, color: "error" });
+    return;
+  }
   saving.value = true;
   try {
     data.value = await $fetch<Policy>("/api/user/sync-defaults", { method: "PUT", body: editing.value });
@@ -124,7 +132,8 @@ async function save() {
                   </InfoHint>
                 </span>
               </template>
-              <UInput v-model="editing.cronExpr" :placeholder="t('settings.syncCronExpr')" class="w-full" />
+              <CronFields v-model="editing.cronExpr" @update:valid="cronValid = $event" />
+              <p v-if="cronError" class="mt-1 text-sm text-error">{{ cronError }}</p>
             </UFormField>
             <UFormField :label="t('settings.syncTimezone')">
               <UInput v-model="editing.tz" class="w-full" />

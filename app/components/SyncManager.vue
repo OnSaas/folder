@@ -164,6 +164,7 @@ async function openForm(job?: SyncJob) {
   editing.value = form;
   folderScope.value = form.sourceFolders.length > 0;
   formTouched.value = false;
+  cronValid.value = true;
   formOpen.value = true;
 }
 
@@ -190,6 +191,9 @@ async function action(work: () => Promise<void>, jobId = "", reload = true) {
 }
 
 const formTouched = ref(false);
+const cronValid = ref(true);
+const cronError = computed(() => editing.value.scheduleKind === "cron" && !cronValid.value
+  ? t("settings.syncCronInvalid") : "");
 const formError = computed(() => {
   if (!formTouched.value) return "";
   if (!String(editing.value.name || "").trim()) return t("create.nameRequired");
@@ -224,7 +228,7 @@ function changeSource() {
 }
 function save() {
   formTouched.value = true;
-  if (formError.value || scopeError.value || (folderScope.value && !editing.value.sourceFolders.length)) return;
+  if (formError.value || cronError.value || scopeError.value || (folderScope.value && !editing.value.sourceFolders.length)) return;
   const form = editing.value;
   const previous = editingJob.value;
   const schedule = form.scheduleKind === "interval"
@@ -497,7 +501,8 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
                   </InfoHint>
                 </span>
               </template>
-              <UInput v-model="editing.cronExpr" :placeholder="t('settings.syncCronExpr')" class="w-full" />
+              <CronFields v-model="editing.cronExpr" @update:valid="cronValid = $event" />
+              <p v-if="formTouched && cronError" class="mt-1 text-sm text-error">{{ cronError }}</p>
             </UFormField>
             <UFormField :label="t('settings.syncTimezone')">
               <UInput v-model="editing.tz" class="w-full" />
