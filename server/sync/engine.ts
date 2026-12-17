@@ -95,7 +95,7 @@ export function backoffMs(attempts: number) {
 }
 
 function emptyStats(): SyncRun["stats"] {
-  return { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0 };
+  return { scanned: 0, copied: 0, skipped: 0, deleted: 0, failed: 0, bytes: 0, totalFiles: 0, totalBytes: 0 };
 }
 
 async function addRunStats(store: SyncStore, run: SyncRun, delta: SyncStatsDelta) {
@@ -111,6 +111,8 @@ async function addRunStats(store: SyncStore, run: SyncRun, delta: SyncStatsDelta
     deleted: run.stats.deleted + (delta.deleted ?? 0),
     failed: run.stats.failed + (delta.failed ?? 0),
     bytes: run.stats.bytes + (delta.bytes ?? 0),
+    totalFiles: (run.stats.totalFiles ?? 0) + (delta.totalFiles ?? 0),
+    totalBytes: (run.stats.totalBytes ?? 0) + (delta.totalBytes ?? 0),
   };
   return run.stats;
 }
@@ -529,13 +531,15 @@ export async function scanRunStep(
     return false;
   }
   const items: TransferItem[] = [];
-  const pending = { scanned: 0, skipped: 0, failed: 0 };
+  const pending = { scanned: 0, skipped: 0, failed: 0, totalFiles: 0, totalBytes: 0 };
   const flushStats = async () => {
-    if (!pending.scanned && !pending.skipped && !pending.failed) return;
+    if (!pending.scanned && !pending.skipped && !pending.failed && !pending.totalFiles && !pending.totalBytes) return;
     await addRunStats(store, run, pending);
     pending.scanned = 0;
     pending.skipped = 0;
     pending.failed = 0;
+    pending.totalFiles = 0;
+    pending.totalBytes = 0;
   };
   const bucketName = job.targetStorageId === "primary" ? (await ensureOwnerAndBucket()).bucket.name : "";
 
@@ -600,6 +604,12 @@ export async function scanRunStep(
     items.push(baseItem(itemId, run, job, meta, targetPath, version, "pending", now));
   }
 
+  for (const item of items) {
+    if (item.status === "pending" || item.status === "failed") {
+      pending.totalFiles += 1;
+      pending.totalBytes += item.size;
+    }
+  }
   pending.scanned += job.sourceFolders?.length ? items.length : page.items.length;
   run.cursor = page.nextCursor;
   await store.upsertItems(items);

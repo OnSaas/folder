@@ -65,9 +65,13 @@ function itemMetadata(item: TransferItem): Record<string, string> {
 }
 
 const statFields = ["scanned", "copied", "skipped", "deleted", "failed", "bytes"] as const;
+const totalStatFields = ["totalFiles", "totalBytes"] as const;
 
 function statsMetadata(stats: StatsEvent): Record<string, string> {
-  return Object.fromEntries(statFields.map(field => [field, String(stats[field])]));
+  return Object.fromEntries([
+    ...statFields.map(field => [field, String(stats[field])] as const),
+    ...totalStatFields.map(field => [field, String(stats[field] ?? 0)] as const),
+  ]);
 }
 
 function listedSummary(object: FolderHead): SyncRunSummary | null {
@@ -195,9 +199,16 @@ export class R2SyncStore implements SyncStore {
         customMetadata[field] && Number.isFinite(Number(customMetadata[field]))
       )) {
         for (const field of statFields) total[field] += Number(customMetadata[field]);
+        for (const field of totalStatFields) {
+          if (customMetadata[field] && Number.isFinite(Number(customMetadata[field]))) {
+            total[field] = (total[field] ?? 0) + Number(customMetadata[field]);
+          }
+        }
       } else {
         const event = await readJson<StatsEvent>(this.bucket, key);
-        if (event) for (const field of statFields) total[field] += event.value[field] ?? 0;
+        if (event) for (const field of [...statFields, ...totalStatFields]) {
+          total[field] = (total[field] ?? 0) + (event.value[field] ?? 0);
+        }
       }
     }
     return total;
@@ -481,6 +492,8 @@ export class R2SyncStore implements SyncStore {
         deleted: delta.deleted ?? 0,
         failed: delta.failed ?? 0,
         bytes: delta.bytes ?? 0,
+        totalFiles: delta.totalFiles ?? 0,
+        totalBytes: delta.totalBytes ?? 0,
         at: Date.now(),
       };
       const written = await putJson(this.bucket, statsKey(id, eventId), event, "*", statsMetadata(event));

@@ -159,6 +159,8 @@ export type SyncRun = {
     deleted: number;
     failed: number;
     bytes: number;
+    totalFiles?: number;
+    totalBytes?: number;
   };
   errors: { path: string; message: string }[];
 };
