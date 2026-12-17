@@ -39,7 +39,7 @@ const submit = async () => {
     <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="Folder" class="h-10 w-auto" />
     <UCard class="w-full shadow-none ring-default">
       <form class="flex flex-col gap-4" @submit.prevent="submit">
-        <UFormField :label="$t('auth.password')" :error="error || localError">
+        <UFormField :label="$t('auth.password')" :error="error || localError || undefined">
           <UInput
             v-model="password"
             type="password"
