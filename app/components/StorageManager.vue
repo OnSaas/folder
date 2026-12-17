@@ -101,7 +101,8 @@ function applyTemplate(name: string) {
 
 const formTouched = ref(false);
 const formSubmitted = ref(false);
-const oneDriveCredentialsComplete = computed(() => {
+const oauthStorage = computed(() => editing.value.type === "onedrive" || editing.value.type === "gdrive");
+const oauthCredentialsComplete = computed(() => {
   const { useOnlineApi, clientId, clientSecret, refreshToken } = editing.value;
   return Boolean(refreshToken.trim() && (useOnlineApi || (clientId.trim() && clientSecret.trim())));
 });
@@ -110,12 +111,15 @@ const formError = computed(() => {
   if (!String(editing.value.name || "").trim()) return t("create.nameRequired");
   if (String(editing.value.name).includes("/")) return t("create.noSlash");
   if (!String(editing.value.mountPath || "").trim()) return t("settings.mountPathRequired");
-  if (formSubmitted.value && editing.value.type === "onedrive") {
+  if (formSubmitted.value && oauthStorage.value) {
     const { useOnlineApi, clientId, clientSecret, refreshToken } = editing.value;
     const saved = storages.value?.find((item) => item.id === editingId.value);
     const needsCredentials = !saved?.hasSecret || refreshToken.trim() ||
       (!useOnlineApi && (clientId.trim() || clientSecret.trim() || saved.config.useOnlineApi === true));
-    if (needsCredentials && !oneDriveCredentialsComplete.value) {
+    if (needsCredentials && !oauthCredentialsComplete.value) {
+      if (editing.value.type === "gdrive") {
+        return t(useOnlineApi ? "settings.gdriveTokenRequired" : "settings.gdriveCredentialsRequired");
+      }
       return t(useOnlineApi ? "settings.oneDriveTokenRequired" : "settings.oneDriveCredentialsRequired");
     }
   }
@@ -170,8 +174,8 @@ async function testConnectionForm() {
     const name = displayName(String(editing.value.name || "").trim()) || typeName(type);
     const res = await $fetch<{ ok: boolean; message?: string; refreshToken?: string }>("/api/storages/test", {
       method: "POST",
-      body: type === "onedrive"
-        ? { type, rootPrefix, useOnlineApi: form.useOnlineApi, clientId: form.clientId, clientSecret: form.clientSecret, refreshToken: form.refreshToken }
+      body: oauthStorage.value
+        ? { type, rootPrefix, ...(type === "gdrive" ? { rootFolderId: form.rootFolderId } : {}), useOnlineApi: form.useOnlineApi, clientId: form.clientId, clientSecret: form.clientSecret, refreshToken: form.refreshToken }
         : { type, endpoint, username, password, token, rootPrefix },
     });
     if (res.refreshToken && editing.value === form) form.refreshToken = res.refreshToken;
@@ -377,37 +381,37 @@ function status(item: Row) {
           </template>
           <template v-else>
             <USwitch
-              v-if="editing.type === 'onedrive'"
+              v-if="oauthStorage"
               v-model="editing.useOnlineApi"
               :label="t('settings.oneDriveOnline')"
-              :description="editing.useOnlineApi ? t('settings.oneDriveOnlineHelp') : undefined"
+              :description="editing.useOnlineApi ? t(editing.type === 'gdrive' ? 'settings.gdriveOnlineHelp' : 'settings.oneDriveOnlineHelp') : undefined"
               :disabled="testingForm"
             />
-            <template v-if="editing.type !== 'onedrive' || !editing.useOnlineApi">
+            <template v-if="!editing.useOnlineApi">
               <UFormField :label="t('settings.clientId')"><UInput v-model="editing.clientId" autocomplete="off" class="w-full" :disabled="testingForm" /></UFormField>
               <UFormField :label="t('settings.clientSecret')">
                 <UInput v-model="editing.clientSecret" type="password" autocomplete="off" class="w-full" :disabled="testingForm" />
               </UFormField>
             </template>
             <UFormField :label="t('settings.refreshToken')">
-              <template v-if="editing.type === 'onedrive' && editingId" #hint>
+              <template v-if="oauthStorage && editingId" #hint>
                 <InfoHint :label="t('settings.keepSecret')">{{ t("settings.keepSecret") }}</InfoHint>
               </template>
               <UInput v-model="editing.refreshToken" type="password" autocomplete="off" class="w-full" :disabled="testingForm" />
             </UFormField>
             <UFormField :label="t('settings.rootPrefix')"><UInput v-model="editing.rootPrefix" class="w-full" /></UFormField>
-            <UButton
-              v-if="editing.type === 'onedrive'"
-              type="button" color="neutral" variant="outline" class="justify-self-start"
-              :loading="testingForm" :disabled="!oneDriveCredentialsComplete || saving"
-              @click="testConnectionForm"
-            >{{ t("settings.testConnection") }}</UButton>
             <UFormField v-if="editing.type === 'gdrive'" :label="t('settings.rootFolderId')">
               <template v-if="editingId" #hint>
                 <InfoHint :label="t('settings.keepSecret')">{{ t("settings.keepSecret") }}</InfoHint>
               </template>
               <UInput v-model="editing.rootFolderId" class="w-full" />
             </UFormField>
+            <UButton
+              v-if="oauthStorage"
+              type="button" color="neutral" variant="outline" class="justify-self-start"
+              :loading="testingForm" :disabled="!oauthCredentialsComplete || saving"
+              @click="testConnectionForm"
+            >{{ t("settings.testConnection") }}</UButton>
           </template>
         </form>
       </template>
