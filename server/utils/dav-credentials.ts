@@ -5,6 +5,7 @@ import { keys } from "../storage/keys";
 import { decryptSecret, encryptSecret, getStorageSecret } from "./storage-secret";
 import { parsePasswordHash, sha256Hex, timingSafeEqual, verifyPassword } from "./password";
 import { tError } from "./i18n";
+import { readDavLastUsedAt } from "./dav-usage";
 
 export const DAV_USERNAME_MAX = 128;
 
@@ -95,17 +96,23 @@ export async function generateDavCredential(note: string, password = randomDavPa
   return { credential, password };
 }
 
-// Display name only. DAV auth does not read this value. The first settings
-// read stores the system user id so later account renames leave it unchanged.
-export async function davDisplayUsername(fallback: string) {
-  const stored = await getJson<string>(keys.davDisplayName());
-  if (typeof stored === "string" && stored.trim()) return stored;
-  await setJson(keys.davDisplayName(), fallback);
-  return fallback;
+const DEFAULT_DAV_USERNAME = "folder";
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+// The old default was the user ID. Read it as "folder" without writing over a
+// concurrent settings edit. Explicit saves mark the name, including UUIDs.
+export async function davDisplayUsername(userId: string) {
+  const stored = await getJson<string | { username: string }>(keys.davDisplayName());
+  if (typeof stored === "string" && stored.trim()) {
+    return stored === userId && UUID.test(stored) ? DEFAULT_DAV_USERNAME : stored;
+  }
+  return typeof stored === "object" && stored?.username
+    ? stored.username
+    : DEFAULT_DAV_USERNAME;
 }
 
 export async function setDavDisplayUsername(username: string) {
-  await setJson(keys.davDisplayName(), username);
+  await setJson(keys.davDisplayName(), { username });
   return username;
 }
 
@@ -117,6 +124,7 @@ export async function davSettings(user: UserRecord, reveal = false) {
       id: credential.id,
       note: credential.note,
       createdAt: credential.createdAt,
+      lastUsedAt: await readDavLastUsedAt(user.id, credential),
       enabled: credential.enabled,
       legacy,
       viewable: password !== null,

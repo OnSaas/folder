@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { classifyWhen } from "./relative-time";
+import { classifyWhen, formatRelative } from "./relative-time";
 
 const now = Date.parse("2026-06-15T12:00:00.000Z");
 
@@ -29,4 +29,15 @@ describe("classifyWhen", () => {
     assert.equal(old.kind, "date");
     assert.equal(classifyWhen(0, now).kind, "date");
   });
+});
+
+
+it("can keep older activity relative through the locale's days-ago message", () => {
+  const older = now - 10 * 24 * 60 * 60_000;
+  const translate = (key: string, params?: Record<string, unknown> | number) => {
+    assert.equal(key, "time.daysAgo");
+    assert.deepEqual(params, { n: 10 });
+    return "10 天前";
+  };
+  assert.equal(formatRelative(older, translate, "zh-CN", now, { alwaysRelative: true }), "10 天前");
 });

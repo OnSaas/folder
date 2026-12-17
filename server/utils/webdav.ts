@@ -8,6 +8,7 @@ import { bucketRepository } from "../repositories/bucket";
 import { getJson } from "../storage/kv";
 import { keys } from "../storage/keys";
 import { davPasswordMatches } from "./dav-credentials";
+import { recordDavUse } from "./dav-usage";
 import { fileRepository } from "../repositories/file";
 import {
   deleteFiles,
@@ -176,7 +177,7 @@ export async function resolveDavUser(_username: string, password: string) {
     if (await davPasswordMatches(credential, password)) {
       const bucket = await bucketRepository.getByUser(user.id);
       if (!bucket) return null;
-      return { user, bucket };
+      return { user, bucket, credential };
     }
   }
   return null;
@@ -324,6 +325,7 @@ export async function handleDav(event: any) {
     }
     throw createError({ status: 401, message: tError(event, "errors.unauthorized") });
   }
+  recordDavUse(event, session.user.id, session.credential);
   if (limited.count > 0) await clearAuthFailures("dav", ip);
 
   const { user, bucket } = session;
