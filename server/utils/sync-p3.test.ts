@@ -40,6 +40,7 @@ import {
   scanRunStep,
   sourceVersionOf,
   startSyncRun,
+  targetPathForJob,
   validateStoredJob,
 } from "../sync/engine";
 import { listSyncSourceFolders } from "../sync/source-folders";
@@ -210,23 +211,24 @@ describe("P3 sync engine", () => {
     assert.equal(result.skipped, false);
     if (result.skipped) return;
     assert.equal(result.run.status, "success");
-    assert.ok(await dest.head("backup/a.txt"));
-    assert.equal(await dest.head("backup/b.tmp"), null);
+    assert.ok(await dest.head("backup/docs/a.txt"));
+    assert.equal(await dest.head("backup/a.txt"), null);
+    assert.equal(await dest.head("backup/docs/b.tmp"), null);
     const snapshot = await store.getSnapshot(j.id, "docs/a.txt");
     assert.ok(snapshot);
-    assert.equal(snapshot?.targetPath, "backup/a.txt");
+    assert.equal(snapshot?.targetPath, "backup/docs/a.txt");
   });
 
   it("repairs a destination removed after a completed previous run", async () => {
     const j = job({ id: "repair", sourcePrefix: "docs", targetPrefix: "repair", conflict: "overwrite" });
     await store.saveJob(j);
     await startSyncRun(j.id, "manual", { store, inline: true });
-    assert.ok(await dest.head("repair/a.txt"));
-    await dest.delete("repair/a.txt");
+    assert.ok(await dest.head("repair/docs/a.txt"));
+    await dest.delete("repair/docs/a.txt");
     const result = await startSyncRun(j.id, "manual", { store, inline: true });
     assert.equal(result.skipped, false);
     if (!result.skipped) assert.equal(result.run.stats.copied, 1);
-    assert.ok(await dest.head("repair/a.txt"));
+    assert.ok(await dest.head("repair/docs/a.txt"));
   });
 
   it("handles duplicate batch delivery idempotently", async () => {
@@ -241,7 +243,7 @@ describe("P3 sync engine", () => {
     await processItemBatch(store, started.run.id, [...ids, ...ids]);
     const after = await store.getRun(started.run.id);
     assert.equal(after?.stats.copied, beforeStats);
-    assert.ok(await dest.head("dup/a.txt"));
+    assert.ok(await dest.head("dup/docs/a.txt"));
   });
 
   it("retries 429 with backoff and then succeeds", async () => {
@@ -264,7 +266,7 @@ describe("P3 sync engine", () => {
     assert.ok((failedItem?.nextAttemptAt ?? 0) > Date.now());
     await processItemBatch(store, started.run.id, items.map((item) => item.id), failedItem!.nextAttemptAt!);
     await finalizeRun(store, started.run.id);
-    assert.ok(await flaky.head("retry/a.txt"));
+    assert.ok(await flaky.head("retry/docs/a.txt"));
     assert.equal((await store.getItem(failedItem!.id))?.status, "done");
   });
 
@@ -286,7 +288,7 @@ describe("P3 sync engine", () => {
           switch (new URL(input.url).pathname) {
             case "/api/fs/put": {
               const path = decodeURIComponent(input.headers.get("File-Path")!);
-              if (path === "/out/a.txt") {
+              if (path === "/out/docs/a.txt") {
                 attempts++;
                 if (failedOperation === "put") return upstreamError();
               }
@@ -296,7 +298,7 @@ describe("P3 sync engine", () => {
             case "/api/fs/get": {
               const { path } = await input.json();
               if (!paths.has(path)) return Response.json({ code: 404 });
-              if (path === "/out/a.txt" && failedOperation === "head") return upstreamError();
+              if (path === "/out/docs/a.txt" && failedOperation === "head") return upstreamError();
               return Response.json({ code: 200, data: { size: 1, is_dir: false } });
             }
             case "/api/fs/list":
@@ -395,13 +397,13 @@ describe("P3 sync engine", () => {
     assert.equal(paused?.status, "paused");
     assert.equal(paused?.currentPath, undefined);
     assert.equal(paused?.stats.copied, 1);
-    assert.equal(await target.head("out/中文.txt"), null);
+    assert.equal(await target.head("out/checkpoint/中文.txt"), null);
 
     const retried = await startSyncRun(task.id, "manual", { store, inline: true, retry: true });
     if (retried.skipped) assert.fail("Expected a retry");
     assert.equal(retried.run.status, "success");
     assert.equal(retried.run.stats.copied, 1);
-    assert.ok(await target.head("out/中文.txt"));
+    assert.ok(await target.head("out/checkpoint/中文.txt"));
   });
 
   it("surfaces queued destination failure and expired credentials, then retries safely", async () => {
@@ -433,7 +435,7 @@ describe("P3 sync engine", () => {
       const retry = await startSyncRun(task.id, "manual", { store, inline: true, retry: true });
       if (retry.skipped) assert.fail("Expected a retry");
       assert.equal(retry.run.status, "success");
-      assert.ok(await driver.head("out/a.txt"));
+      assert.ok(await driver.head("out/docs/a.txt"));
     }
   });
 
@@ -490,7 +492,7 @@ describe("P3 sync engine", () => {
     const scan = { type: "scan" as const, runId: started.run.id };
     await handleSyncMessage(scan);
     await handleSyncMessage(scan);
-    assert.equal(await target.head("out/a.txt"), null);
+    assert.equal(await target.head("out/docs/a.txt"), null);
     assert.equal((await store.getRun(started.run.id))?.status, "cancelled");
   });
 
@@ -641,8 +643,8 @@ describe("P3 sync engine", () => {
     assert.equal(imported.skipped, false);
     if (!imported.skipped) assert.equal(imported.run.status, "success", JSON.stringify(imported.run.errors));
     assert.ok(await source.head("incoming/file.txt"));
-    assert.ok(await primary.head("files/imported-keep/file.txt"));
-    assert.ok(await fileRepository.getByPath("files", "files/imported-keep/file.txt"));
+    assert.ok(await primary.head("files/imported-keep/incoming/file.txt"));
+    assert.ok(await fileRepository.getByPath("files", "files/imported-keep/incoming/file.txt"));
 
     const move = job({
       id: "transfer-move",
@@ -656,7 +658,7 @@ describe("P3 sync engine", () => {
     await store.saveJob(move);
     await startSyncRun(move.id, "manual", { store, inline: true });
     assert.ok(await source.head("incoming/file.txt"));
-    assert.ok(await primary.head("files/imported-move/file.txt"));
+    assert.ok(await primary.head("files/imported-move/incoming/file.txt"));
   });
 
   it("keeps the source when the transfer target fails verification", async () => {
@@ -790,7 +792,7 @@ describe("P3 sync engine", () => {
       const next = queueMessages.shift()!;
       await handleSyncMessage(next.message);
     }
-    assert.ok(await qdest.head("q/a.txt"));
+    assert.ok(await qdest.head("q/docs/a.txt"));
     const run = await store.getRun(started.run.id);
     assert.equal(run?.status, "success");
     assert.equal(run?.stats.copied, 1);
@@ -838,8 +840,8 @@ describe("P3 sync engine", () => {
       ...names.slice(7, SYNC_SCAN_PAGE).map((name) => [`poison/${name}`, "pending"]),
     ]);
     assert.equal(firstPage.find((item) => item.sourcePath === `poison/${poison}`)?.error, "OpenList could not complete the request: Internal server error");
-    assert.ok(heads.includes("out/p05.txt") && heads.includes("out/p06.txt") && heads.includes("out/p07.txt"));
-    assert.equal(heads.includes("out/p12.txt"), false);
+    assert.ok(heads.includes("out/poison/p05.txt") && heads.includes("out/poison/p06.txt") && heads.includes("out/poison/p07.txt"));
+    assert.equal(heads.includes("out/poison/p12.txt"), false);
 
     let run = scanned;
     for (let step = 0; step < 40 && run && (run.status === "running" || run.status === "queued"); step++) {
@@ -856,8 +858,8 @@ describe("P3 sync engine", () => {
     assert.equal(run?.stats.copied, SYNC_SCAN_PAGE);
     assert.equal(run?.stats.scanned, names.length);
     assert.equal((await store.getItem(firstPage.find((item) => item.status === "failed")!.id))?.status, "failed");
-    assert.ok(await target.head("out/p00.txt"));
-    assert.ok(await target.head("out/p12.txt"));
+    assert.ok(await target.head("out/poison/p00.txt"));
+    assert.ok(await target.head("out/poison/p12.txt"));
   });
 
   it("still pauses the scan when a destination head is an auth error", async () => {
@@ -1575,6 +1577,65 @@ describe("sync folder selection", () => {
 
     const prefix = await run(job({ id: "prefix", sourcePrefix: "a", sourceFolders: ["a/sub"], targetPrefix: "prefix" }));
     assert.deepEqual((await store.listItems(prefix.id)).map(item => item.targetPath), ["prefix/sub/keep.txt"]);
+  });
+
+  it("maps sources to targets keeping the synced folder name exactly once", () => {
+    const map = (overrides: Partial<SyncJob>, sourcePath: string) =>
+      targetPathForJob(job({ targetPrefix: "Folder", ...overrides }), sourcePath);
+    // A named folder keeps its outer name, without its parent path.
+    assert.equal(map({ sourcePrefix: "nodewarden" }, "nodewarden/x/y.txt"), "Folder/nodewarden/x/y.txt");
+    assert.equal(map({ sourcePrefix: "a/nodewarden" }, "a/nodewarden/x/y.txt"), "Folder/nodewarden/x/y.txt");
+    // A root source adds no level.
+    assert.equal(map({ sourcePrefix: "" }, "docs/a.txt"), "Folder/docs/a.txt");
+    assert.equal(map({ sourcePrefix: "" }, "a.txt"), "Folder/a.txt");
+    // Selected folders keep their names and are never wrapped twice.
+    assert.equal(map({ sourcePrefix: "", sourceFolders: ["nodewarden", "docs"] }, "nodewarden/x.txt"), "Folder/nodewarden/x.txt");
+    assert.equal(map({ sourcePrefix: "", sourceFolders: ["nodewarden", "docs"] }, "docs/x.txt"), "Folder/docs/x.txt");
+    assert.equal(map({ sourcePrefix: "parent", sourceFolders: ["parent/nodewarden"] }, "parent/nodewarden/x.txt"), "Folder/nodewarden/x.txt");
+    assert.equal(map({ sourcePrefix: "nodewarden", sourceFolders: ["nodewarden"] }, "nodewarden/x.txt"), "Folder/nodewarden/x.txt");
+    assert.equal(map({ sourcePrefix: "a", sourceFolders: ["a/b/nodewarden"] }, "a/b/nodewarden/x.txt"), "Folder/b/nodewarden/x.txt");
+    // A single-file source lands under its own name once.
+    assert.equal(map({ sourcePrefix: "docs/a.txt" }, "docs/a.txt"), "Folder/a.txt");
+    assert.equal(map({ sourcePrefix: "a.txt" }, "a.txt"), "Folder/a.txt");
+    // Outside the job scope there is no target.
+    assert.equal(map({ sourcePrefix: "docs" }, "other/a.txt"), null);
+    assert.equal(map({ sourcePrefix: "", sourceFolders: ["docs"] }, "other/a.txt"), null);
+  });
+
+  it("keeps the outer folder name when syncing one folder, scoped or not", async (t) => {
+    const { dest, store, run } = await fixture(t);
+    const plain = await run(job({ id: "outer", sourcePrefix: "a", targetPrefix: "Folder" }));
+    assert.deepEqual((await store.listItems(plain.id)).map(item => item.targetPath), ["Folder/a/sub/keep.txt"]);
+    assert.ok(await dest.head("Folder/a/sub/keep.txt"));
+    assert.equal(await dest.head("Folder/sub/keep.txt"), null);
+    assert.equal((await store.getSnapshot("outer", "a/sub/keep.txt"))?.targetPath, "Folder/a/sub/keep.txt");
+
+    const scoped = await run(job({ id: "outer-scoped", sourcePrefix: "a", sourceFolders: ["a"], targetPrefix: "Folder2" }));
+    assert.deepEqual((await store.listItems(scoped.id)).map(item => item.targetPath), ["Folder2/a/sub/keep.txt"]);
+    assert.ok(await dest.head("Folder2/a/sub/keep.txt"));
+    assert.equal(await dest.head("Folder2/sub/keep.txt"), null);
+
+    const single = await run(job({ id: "outer-single", sourcePrefix: "a/sub/keep.txt", targetPrefix: "single" }));
+    assert.deepEqual((await store.listItems(single.id)).map(item => item.targetPath), ["single/keep.txt"]);
+    assert.ok(await dest.head("single/keep.txt"));
+    assert.equal(await dest.head("single/keep.txt/keep.txt"), null);
+  });
+
+  it("mirror-trashes only snapshots recorded under the kept-folder mapping", async (t) => {
+    const { dest, run, snapshot, trashCalls } = await fixture(t);
+    const task = job({
+      id: "outer-trash", sourcePrefix: "a", sourceFolders: ["a"],
+      deletePolicy: "trash", mirrorDeletes: true,
+    });
+    await snapshot(task, "a/stale.txt", "backup/a/stale.txt");
+    // A copy scattered by the old mapping is not attributed to the folder,
+    // so mirror cleanup leaves it for manual removal instead of deleting it.
+    await snapshot(task, "a/stale-old.txt", "backup/stale-old.txt");
+    const result = await run(task);
+    assert.equal(result.status, "success", JSON.stringify(result.errors));
+    assert.ok(await dest.head("backup/a/sub/keep.txt"));
+    assert.deepEqual(trashCalls, ["backup/a/stale.txt"]);
+    assert.ok(await dest.head("backup/stale-old.txt"));
   });
 
   it("traverses a paginated S3 folder tree without listing or diffing its siblings", async (t) => {
