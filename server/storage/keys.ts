@@ -26,5 +26,6 @@ export const keys = {
   // Legacy key. Reads still accept it; writes go to syncDefaults.
   backupDefaults: () => `settings:backup-defaults`,
   syncDefaults: () => `settings:sync-defaults`,
+  webhooks: () => "settings:webhooks",
   autoclean: () => `settings:autoclean`,
 };

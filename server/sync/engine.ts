@@ -1,3 +1,4 @@
+import { notifyRun } from "../notifications/notify";
 import { isFolderDescendant } from "../../shared/utils/sync-scope";
 import { normalizeSyncFolders } from "../utils/sync-scope";
 import { checkSyncSourceFolder, listScopedSourcePage } from "./source-folders";
@@ -344,6 +345,7 @@ async function extendLease(store: SyncStore, run: SyncRun, now: number) {
     run.errors.push({ path: "", message: "This run was superseded by a newer run" });
     await store.setCurrentPath(run.id, null);
     await store.saveRun(run);
+    await notifyRun(run, (await store.getJob(run.jobId))?.name ?? run.jobId);
     return false;
   }
   run.leaseUntil = Math.max(run.leaseUntil || 0, until);
@@ -499,6 +501,7 @@ async function failRun(store: SyncStore, run: SyncRun, err: unknown, now: number
   }
   await store.saveRun(run);
   await store.unlockJob(run.jobId, now, run.id);
+  await notifyRun(run, (await store.getJob(run.jobId))?.name ?? run.jobId);
 }
 
 export async function scanRunStep(
@@ -681,6 +684,7 @@ async function pauseForAuth(
   await store.saveRun(run);
   await store.saveJob({ ...job, pausedReason: reason, updatedAt: now });
   await store.unlockJob(job.id, now, run.id);
+  await notifyRun(run, job.name, undefined, true);
 }
 
 function driverPathFor(storageId: string, logicalPath: string, bucketName: string) {
@@ -995,6 +999,7 @@ export async function finalizeRun(
   };
   await store.saveJob(updated);
   await store.unlockJob(job.id, now, run.id);
+  await notifyRun(run, job.name);
   if (run.status === "success") await nudgeAutoclean();
   return (await store.getRun(run.id)) || run;
 }

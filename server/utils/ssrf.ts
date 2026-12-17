@@ -46,6 +46,22 @@ export function isPrivateIp(ip: string): boolean {
   return false;
 }
 
+// The stricter policy also excludes special-use, test and multicast ranges.
+function isNonPublicIp(ip: string) {
+  if (isPrivateIp(ip)) return true;
+  const v4 = parseIpv4(ip);
+  if (v4) {
+    const [a, b, c] = v4;
+    return a >= 224 || (a === 192 && (
+      (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99)
+    )) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
+  }
+  const bare = ip.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!isIpv6Literal(bare)) return true;
+  return !/^[23][0-9a-f]{3}:/.test(bare)
+    || /^(2001:(?:[0-9a-f]{0,2}|db8):|2002:|3fff:)/.test(bare);
+}
+
 function isBlockedHostname(hostname: string) {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   if (host === "localhost") return true;
@@ -85,6 +101,7 @@ export class UnsafeUrlError extends Error {
 
 export type SafeUrlOptions = {
   allowHttp?: boolean;
+  publicOnly?: boolean;
   lookup?: LookupFn;
 };
 
@@ -105,11 +122,11 @@ function parseAndCheckBase(raw: string, opts: SafeUrlOptions): URL {
     throw new UnsafeUrlError("Endpoint must use https");
   }
   const hostname = url.hostname;
-  if (isBlockedHostname(hostname)) {
+  if (isBlockedHostname(hostname) || (opts.publicOnly && !hostname.includes(".") && !isIpv6Literal(hostname))) {
     throw new UnsafeUrlError(`Endpoint host is not allowed: ${hostname}`);
   }
   if (isIpv4Literal(hostname) || isIpv6Literal(hostname)) {
-    if (isPrivateIp(hostname)) {
+    if ((opts.publicOnly ? isNonPublicIp : isPrivateIp)(hostname)) {
       throw new UnsafeUrlError(`Endpoint resolves to a private or metadata address: ${hostname}`);
     }
   }
@@ -136,7 +153,7 @@ export async function assertSafeUrl(raw: string, opts: SafeUrlOptions = {}): Pro
   }
   if (addresses.length) {
     for (const addr of addresses) {
-      if (isPrivateIp(addr)) {
+      if ((opts.publicOnly ? isNonPublicIp : isPrivateIp)(addr)) {
         throw new UnsafeUrlError(`Endpoint host ${hostname} resolves to a private or metadata address (${addr})`);
       }
     }
