@@ -1,15 +1,15 @@
 <script setup lang="ts">
+import { systemFileUrl } from "~~/shared/utils/system-file-url";
+
 const props = defineProps<{
   title?: string;
   endpoint?: string;
+  folder?: IFile;
 }>();
-const route = useRoute();
 const router = useRouter();
-const { folder } = useFolder();
 const { files, isEnd, loadMore, loading, error, onSort, onFilter, refresh, retry } = useFiles(
-  props.endpoint
+  props.endpoint, () => props.folder?.id ?? "root"
 );
-const { opened, limit } = usePreview();
 const { selected, toggleSelected, selectRange, resetSelected } = useSelected();
 const { openRename } = useRename();
 const { deleteFiles, deleting, restoring, settingFavorite, purgeFiles, purging, emptyTrash } = useFileActions();
@@ -19,17 +19,7 @@ const { t } = useI18n();
 const { rules } = useRetention();
 const retentionByFolder = computed(() => new Map(rules.value.map(rule => [rule.folderId, rule])));
 
-const inFolder = computed(() => {
-  const id = route.params.id;
-  if (Array.isArray(id)) return id.length > 0;
-  return Boolean(id);
-});
-
-const heading = computed(() => {
-  if (props.title) return props.title;
-  if (inFolder.value) return folder.value?.name || "";
-  return t("navigation.home");
-});
+const heading = computed(() => props.title || props.folder?.name || t("navigation.home"));
 const isList = computed(() => view.value === "list");
 const trashBytes = computed(() =>
   files.value.reduce((sum, file) => sum + (Number(file.size) || 0), 0)
@@ -65,25 +55,13 @@ const groups = computed(() => {
     .filter((group) => group.files.length);
 });
 
-const parentLink = computed(() => {
-  if (props.endpoint || !inFolder.value || !folder.value) return null;
-  return parentFromBreadcrumb(folder.value.breadcrumb, {
-    label: t("navigation.home"),
-    to: "/",
-  });
-});
+const parentLink = computed(() => props.folder
+  ? parentFromSystemPath(props.folder.path, t("navigation.home"))
+  : null
+);
 
-watch(files, () => {
-  if (files.value && files.value.length >= 0) {
-    limit.value = 0;
-  }
-});
-const onOpen = (file: IFile, index: number) => {
-  if (file.type === "folder") {
-    router.push(`/${file.id}`);
-  } else {
-    opened.value = index;
-  }
+const onOpen = (file: IFile) => {
+  if (!file.deletedAt) router.push(systemFileUrl(file.path));
 };
 
 const onDropInto = () => {
@@ -134,7 +112,7 @@ defineShortcuts({
   enter: () => {
     if (selected.value.length === 1) {
       const index = files.value.findIndex((file) => file.id === selected.value[0]);
-      if (index >= 0) onOpen(files.value[index], index);
+      if (index >= 0) onOpen(files.value[index]);
     }
   },
 });
@@ -148,7 +126,6 @@ watch(filesTick, () => refresh());
   <Title v-if="title">{{ title }}</Title>
   <Title v-else-if="folder">{{ folder.name }}</Title>
   <Title v-else>{{ folder?.name || "/" }}</Title>
-  <FilePreview v-if="files" :files="files" />
   <AppMain :title="heading" :parent="parentLink">
     <template #actions>
       <div class="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
@@ -184,8 +161,8 @@ watch(filesTick, () => refresh());
           {{ t("file.emptyTrash") }}
         </UButton>
         <div v-if="!endpoint" class="grid grid-cols-2 gap-2 sm:contents">
-          <NewFile />
-          <Upload @success="refresh" />
+          <NewFile :folder="folder" />
+          <Upload :folder="folder" @success="refresh" />
         </div>
       </div>
     </template>
@@ -248,7 +225,7 @@ watch(filesTick, () => refresh());
             :retention-rule="retentionByFolder.get(entry.file.id) ?? null"
             :selected="selected.includes(entry.file.id)"
             @select="(_id, event) => onSelect(entry.file, entry.index, event)"
-            @open="onOpen(entry.file, entry.index)"
+            @open="onOpen(entry.file)"
             @delete="refresh"
           />
         </DropTarget>

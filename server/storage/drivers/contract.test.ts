@@ -113,6 +113,31 @@ describe("driver contract", () => {
     await runContract(new R2Driver("primary", fakeBlob()));
   });
 
+  it("supports literal percent keys through the decoding blob adapter", async () => {
+    const blob = fakeBlob();
+    const driver = new R2Driver("primary", {
+      get: path => blob.get(decodeURIComponent(path)),
+      put: (path, body, opts) => blob.put(decodeURIComponent(path), body, opts),
+      del: path => blob.del(decodeURIComponent(path)),
+      head: path => blob.head(decodeURIComponent(path)),
+      serve: (_, path) => blob.get(decodeURIComponent(path)),
+    });
+    const path = "files/说明 %.txt";
+    const moved = "files/改名 %.txt";
+    const body = new TextEncoder().encode("literal percent");
+    await driver.put(path, body, { contentType: "text/plain" });
+    assert.equal(await readAll((await driver.get(path))!.body), "literal percent");
+    assert.deepEqual(await driver.serve({}, path), body);
+    await driver.move(path, moved);
+    assert.equal(await driver.head(path), null);
+    assert.equal((await driver.head(moved))?.size, body.length);
+    await driver.delete(moved);
+    assert.equal(await driver.head(moved), null);
+
+    await blob.put("files/old name.txt", body);
+    assert.equal((await driver.head("files/old%20name.txt"))?.size, body.length);
+  });
+
   it("treats a missing blob as empty instead of an error", async () => {
     const driver = new R2Driver("primary", missingBlob());
     assert.equal(await driver.head("files/missing.txt"), null);

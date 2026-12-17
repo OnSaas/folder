@@ -1,6 +1,5 @@
 <script setup lang="ts">
-const route = useRoute();
-const { folder } = useFolder();
+const props = defineProps<{ folder?: IFile }>();
 const { enqueue } = useUploads();
 const emit = defineEmits(["success"]);
 
@@ -9,18 +8,18 @@ const fileInput = ref(null);
 const folderInput = ref(null);
 
 const targetLabel = computed(() => {
-  return folder.value?.path ? `/${folder.value.path}` : "/";
+  return props.folder?.path ? `/${props.folder.path}` : "/";
 });
 
 const targetPath = computed(() => {
-  return folder.value?.path || "";
+  return props.folder?.path || "";
 });
 
 const uploadFiles = (event) => {
   const files = event.target.files;
   if (!files?.length) return;
   enqueue([...files], {
-    parentId: String(route.params.id || "root"),
+    parentId: props.folder?.id ?? "root",
     targetPath: targetPath.value,
     targetLabel: targetLabel.value,
     onDone: () => emit("success"),

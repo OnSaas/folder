@@ -29,7 +29,7 @@ function fail(status: number, key: string): never {
 
 type QueryString = Record<string, unknown>;
 
-function toApiFile(file: FileRecord, extra: Record<string, unknown> = {}) {
+export function toApiFile(file: FileRecord, extra: Record<string, unknown> = {}) {
   return {
     id: file.id,
     name: file.name,

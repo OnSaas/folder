@@ -44,6 +44,18 @@ function defaultBlob(): BlobBackend {
   return hubBlob() as unknown as BlobBackend;
 }
 
+// NuxtHub decodes its pathname argument. Keep the existing key mapping
+// and escape literal percent signs only where that decode used to fail.
+function blobPath(path: string): string {
+  if (!path.includes("%")) return path;
+  try {
+    decodeURIComponent(path);
+    return path;
+  } catch {
+    return path.replace(/%/g, "%25");
+  }
+}
+
 function isMissingBlob(err: any) {
   return (
     err?.statusCode === 404 ||
@@ -86,7 +98,7 @@ export class R2Driver implements StorageDriver {
   async head(path: string): Promise<ObjectMeta | null> {
     let meta: Awaited<ReturnType<BlobBackend["head"]>>;
     try {
-      meta = await this.blob.head(path);
+      meta = await this.blob.head(blobPath(path));
     } catch (err) {
       if (isMissingBlob(err)) return null;
       throw err;
@@ -105,7 +117,7 @@ export class R2Driver implements StorageDriver {
   }
 
   private async getViaBlob(path: string) {
-    const body = await this.blob.get(path);
+    const body = await this.blob.get(blobPath(path));
     if (!body) return null;
     const meta = (await this.head(path)) || {
       path,
@@ -132,13 +144,13 @@ export class R2Driver implements StorageDriver {
     }
     const write = async (value: unknown) => {
       if (expected === undefined) {
-        await this.blob.put(path, value, { contentType: opts.contentType });
+        await this.blob.put(blobPath(path), value, { contentType: opts.contentType });
         return undefined;
       }
       const onlyIf = expected
         ? new Headers({ "If-Match": expected.etag! })
         : new Headers({ "If-None-Match": "*" });
-      const result = await native!.put(decodeURIComponent(path), value, { onlyIf, httpMetadata: { contentType: opts.contentType } });
+      const result = await native!.put(decodeURIComponent(blobPath(path)), value, { onlyIf, httpMetadata: { contentType: opts.contentType } });
       if (!result) throw new Error("目标已变化，需人工处理");
       return { path, size: result.size, etag: result.httpEtag, updatedAt: result.uploaded.getTime(), contentType: opts.contentType };
     };
@@ -172,7 +184,7 @@ export class R2Driver implements StorageDriver {
       } | null>;
     } | undefined;
     if (!native) return this.getViaBlob(path);
-    const object = await native.get(decodeURIComponent(path));
+    const object = await native.get(decodeURIComponent(blobPath(path)));
     if (!object) return null;
     return {
       body: object.body,
@@ -184,20 +196,20 @@ export class R2Driver implements StorageDriver {
   }
 
   async delete(path: string) {
-    await this.blob.del(path);
+    await this.blob.del(blobPath(path));
   }
 
   async move(from: string, to: string) {
-    const src = await this.blob.get(from);
+    const src = await this.blob.get(blobPath(from));
     if (!src) return;
-    await this.blob.put(to, src);
-    await this.blob.del(from);
+    await this.blob.put(blobPath(to), src);
+    await this.blob.del(blobPath(from));
   }
 
   async copy(from: string, to: string) {
-    const src = await this.blob.get(from);
+    const src = await this.blob.get(blobPath(from));
     if (!src) return;
-    await this.blob.put(to, src);
+    await this.blob.put(blobPath(to), src);
   }
 
   async initUpload(): Promise<UploadPlan> {
@@ -222,7 +234,7 @@ export class R2Driver implements StorageDriver {
     if (!this.blob.serve) {
       throw new Error("Blob serve is not available");
     }
-    return this.blob.serve(event, path);
+    return this.blob.serve(event, blobPath(path));
   }
 
   handleMultipartUpload(event: unknown, options?: { prefix: string }) {

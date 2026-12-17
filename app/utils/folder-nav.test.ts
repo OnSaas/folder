@@ -1,30 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mountSegments, parentFromBreadcrumb, parentFromMountPath } from "./folder-nav";
+import { mountSegments, parentFromSystemPath, parentFromMountPath } from "./folder-nav";
 
-const home = { label: "Home", to: "/" };
-
-describe("parentFromBreadcrumb", () => {
-  it("returns home at the root of the drive", () => {
-    assert.deepEqual(parentFromBreadcrumb([], home), home);
-    assert.deepEqual(parentFromBreadcrumb(null, home), home);
-    assert.deepEqual(
-      parentFromBreadcrumb([{ id: "a", name: "docs" }], home),
-      home
-    );
+describe("parentFromSystemPath", () => {
+  it("returns home from a root item", () => {
+    assert.deepEqual(parentFromSystemPath("docs", "Home"), { label: "Home", to: "/" });
   });
 
-  it("returns the immediate parent inside a nested folder", () => {
-    assert.deepEqual(
-      parentFromBreadcrumb(
-        [
-          { id: "a", name: "docs" },
-          { id: "b", name: "clash-verge-rev-backup" },
-        ],
-        home
-      ),
-      { label: "docs", to: "/a" }
-    );
+  it("links to the immediate parent with encoded name segments", () => {
+    assert.deepEqual(parentFromSystemPath("docs/备份 +#/note.txt", "Home"), {
+      label: "备份 +#",
+      to: "/file/docs/%E5%A4%87%E4%BB%BD%20%2B%23",
+    });
   });
 });
 
