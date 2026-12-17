@@ -4,7 +4,7 @@ export const storageTypeIcons = {
   webdav: "lucide:plug",
   openlist: "lucide:list-tree",
   onedrive: "lucide:cloud",
-  gdrive: "lucide:folder-sync",
+  gdrive: "lucide:triangle",
 } as const;
 
 export function storageTypeIcon(type?: string | null): string {

@@ -12,6 +12,7 @@ test("all six storage types have distinct Lucide icons", () => {
     assert.match(icons[index], /^lucide:/);
     assert.notEqual(icons[index], "lucide:hard-drive");
   }
+  assert.equal(storageTypeIcon("gdrive"), "lucide:triangle");
 });
 
 test("unknown and empty storage types fall back to a hard drive", () => {
