@@ -32,13 +32,17 @@ async function readRpcBody(event: Parameters<typeof getRequestWebStream>[0]) {
 }
 
 export default defineEventHandler(async event => {
+  const requestUrl = getRequestURL(event);
+  // Handle MCP before Nitro can fall through to the SPA renderer.
+  if (requestUrl.pathname !== "/mcp" && requestUrl.pathname !== "/mcp/") return;
+
   setResponseHeader(event, "Cache-Control", "no-store");
   const error = (status: number, code: number, message: string) => {
     setResponseStatus(event, status);
     return rpcError(null, code, message);
   };
 
-  const origin = getRequestURL(event).origin;
+  const { origin } = requestUrl;
   const suppliedOrigin = getHeader(event, "origin");
   if (suppliedOrigin !== undefined && suppliedOrigin !== origin) {
     return error(403, -32000, "Origin is forbidden");

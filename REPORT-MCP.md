@@ -108,6 +108,15 @@ done
 | DAV password lifecycle | Creation returned the disposable password once. Listing omitted it. Disable, enable and confirmed deletion passed |
 | Rebuild without confirmation | JSON-RPC `-32602`, with no rebuild |
 
+## POST routing fix
+
+The deployed server could return the SPA HTML with status 200 for an unauthenticated `POST /mcp` with `Accept: */*`. The MCP handler now runs in Nitro middleware for `/mcp` and `/mcp/`, before the SPA renderer can handle those requests.
+
+- `pnpm test` passed all 530 tests across 95 suites, and `pnpm build` succeeded for the Cloudflare module preset.
+- An isolated Wrangler run with synthetic bindings returned JSON-RPC 401 for missing credentials with both wildcard and JSON Accept headers, and for wrong and disabled keys. Throttled requests returned 401 with `Retry-After`.
+- A valid key initialized protocol `2025-06-18` and listed all 35 tools with status 200. The initialized notification returned an empty 202, cross-origin requests returned 403, and GET returned 405 with `Allow: POST`.
+- The SPA returned 200 for `/` and `/settings`. Unauthenticated POSTs to `/dav` and `/webdav` and an unauthenticated GET to the MCP key management API returned 401.
+
 ## Limits and scope choices
 
 - The endpoint handles one JSON-RPC message per POST with a 1.5 MiB request cap. It has no SSE stream, session identifier, or batch support
