@@ -49,7 +49,13 @@ function encodeKey(key: string) {
 
 function xmlText(xml: string, tag: string) {
   const match = xml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
-  return match ? match[1] : "";
+  if (!match) return "";
+  return match[1]
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
 }
 
 function xmlAll(xml: string, tag: string) {
@@ -167,11 +173,21 @@ export class S3Driver implements StorageDriver {
   }
 
   async list(prefix: string, opts?: { cursor?: string; limit?: number }) {
+    return this.listObjects(prefix, opts, false);
+  }
+
+  async listRecursive(prefix: string, opts: { cursor?: string; limit: number }) {
+    return this.listObjects(prefix, opts, true);
+  }
+
+  private async listObjects(prefix: string, opts: { cursor?: string; limit?: number } | undefined, recursive: boolean) {
     const keyPrefix = this.fullKey(prefix);
+    const root = this.fullKey("");
+    const stripRoot = (key: string) => root && key.startsWith(`${root}/`) ? key.slice(root.length + 1) : key;
     const endpoint = this.opts.endpoint.replace(/\/+$/, "");
     const url = new URL(`${endpoint}/${this.opts.bucket}`);
     url.searchParams.set("list-type", "2");
-    url.searchParams.set("delimiter", "/");
+    if (!recursive) url.searchParams.set("delimiter", "/");
     if (keyPrefix) url.searchParams.set("prefix", keyPrefix.endsWith("/") ? keyPrefix : `${keyPrefix}/`);
     if (opts?.cursor) url.searchParams.set("continuation-token", opts.cursor);
     if (opts?.limit) url.searchParams.set("max-keys", String(opts.limit));
@@ -181,22 +197,18 @@ export class S3Driver implements StorageDriver {
     const items: ObjectMeta[] = [];
     for (const block of xmlAll(xml, "Contents")) {
       const key = xmlText(block, "Key");
-      const logical = this.opts.rootPrefix
-        ? key.replace(new RegExp(`^${this.opts.rootPrefix.replace(/\/+$/, "")}/`), "")
-        : key;
+      const logical = stripRoot(key);
       items.push({
         path: logical,
         size: Number(xmlText(block, "Size") || 0),
         etag: xmlText(block, "ETag") || undefined,
         updatedAt: Date.parse(xmlText(block, "LastModified")) || Date.now(),
-        isDir: false,
+        isDir: key.endsWith("/"),
       });
     }
     for (const block of xmlAll(xml, "CommonPrefixes")) {
       const key = xmlText(block, "Prefix");
-      const logical = this.opts.rootPrefix
-        ? key.replace(new RegExp(`^${this.opts.rootPrefix.replace(/\/+$/, "")}/`), "")
-        : key;
+      const logical = stripRoot(key);
       items.push({
         path: logical.replace(/\/+$/, ""),
         size: 0,
@@ -206,6 +218,9 @@ export class S3Driver implements StorageDriver {
     }
     const truncated = xmlText(xml, "IsTruncated") === "true";
     const cursor = truncated ? xmlText(xml, "NextContinuationToken") : undefined;
+    if (truncated && (!cursor || cursor === opts?.cursor)) {
+      throw createError({ status: 502, message: "Could not continue listing S3" });
+    }
     return { items, cursor };
   }
 

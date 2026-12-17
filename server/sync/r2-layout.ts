@@ -8,6 +8,7 @@ import type {
   SyncStopRequest,
   TransferItem,
 } from "../storage/types";
+import type { SyncQueueMessage } from "./queue";
 import type { FileEvent } from "../utils/file-events";
 
 export const ARCHIVE_AGE_MS = 30 * 86_400_000;
@@ -61,9 +62,13 @@ export type JobLockDocument = {
 export type DeadLetterDocument = {
   id: string;
   runId: string | null;
+  message?: SyncQueueMessage;
+  attempts?: number;
+  queue?: string;
   createdAt: number;
   replayRequestedAt: number | null;
   replayClaimUntil: number;
+  replayAttempts?: number;
   replayedAt: number | null;
 };
 

@@ -296,6 +296,9 @@ export async function journalHealth(bucket: FolderBucket) {
     .map(doc => ({
       id: doc.id,
       runId: doc.runId,
+      type: doc.message?.type,
+      attempts: doc.attempts,
+      queue: doc.queue,
       createdAt: doc.createdAt,
       replayRequestedAt: doc.replayRequestedAt,
       replayedAt: doc.replayedAt,

@@ -72,11 +72,12 @@ export class MemoryFolderBucket implements FolderBucket {
     for (const item of keys) this.objects.delete(item);
   }
 
-  async list(options?: { prefix?: string; cursor?: string; limit?: number; include?: string[]; delimiter?: string }) {
+  async list(options?: { prefix?: string; cursor?: string; startAfter?: string; limit?: number; include?: string[]; delimiter?: string }) {
     const prefix = options?.prefix ?? "";
     const limit = options?.limit ?? 1000;
     const keys = [...this.objects.keys()]
       .filter(key => key.startsWith(prefix))
+      .filter(key => options?.startAfter === undefined || key > options.startAfter)
       .filter(key => !options?.delimiter || !key.slice(prefix.length).includes(options.delimiter))
       .sort();
     const next = options?.cursor ? keys.findIndex(key => key > options.cursor!) : 0;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { MemoryKv } from "../storage/memory";
 import { setKvOverride } from "../storage/kv";
 import { hashPassword, passwordFingerprint } from "./password";
-import { AUTH_MAX_FAILURES } from "./rate-limit";
+import { AUTH_MAX_FAILURES, clearAuthFailures } from "./rate-limit";
 
 // Minimal Nitro / nuxt-auth-utils stubs so the real handlers can run in Node.
 function installGlobals() {
@@ -20,6 +20,10 @@ function installGlobals() {
     new URL("http://localhost" + (event.path || "/"));
   g.getRequestIP = () => undefined;
   g.getCookie = () => undefined;
+  g.setResponseHeader = (event: any, name: string, value: string | number) => {
+    event._responseHeaders ??= new Headers();
+    event._responseHeaders.set(name, String(value));
+  };
   g.setUserSession = async (event: any, data: any) => {
     event._session = data;
   };
@@ -55,6 +59,7 @@ function makeEvent(overrides: Record<string, unknown> = {}) {
 
 async function resetAuthState() {
   kv.store.clear();
+  await clearAuthFailures("web", "203.0.113.5");
   delete process.env.NUXT_ADMIN_PASSWORD_HASH;
   process.env.NUXT_BUCKET_NAME = "files";
   return hashPassword("correct horse battery");
@@ -101,6 +106,9 @@ describe("login handler", () => {
       }
     }
     assert.equal(lastCode, 429);
+    const limited = makeEvent({ _body: { password: "correct horse battery" } });
+    await assert.rejects(loginHandler(limited), { status: 429 });
+    assert.ok(Number(limited._responseHeaders.get("Retry-After")) > 0);
   });
 
   it("accepts the correct password and stores a session fingerprint", async () => {

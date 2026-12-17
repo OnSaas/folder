@@ -228,7 +228,8 @@ export class OneDriveDriver implements StorageDriver {
   }
 
   async list(prefix: string) {
-    const url = prefix ? `${this.itemPath(prefix)}:/children` : `${this.itemPath("")}/children`;
+    const suffix = prefix || this.opts.rootPrefix ? ":/children" : "/children";
+    const url = `${this.itemPath(prefix)}${suffix}`;
     const { items } = await this.listFolderPage(prefix, url);
     return { items };
   }

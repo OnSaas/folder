@@ -258,3 +258,26 @@ for (const persisted of [credentials.refreshToken, "mock-rotated", "mock-newer"]
     assert.equal(await getStoredDriver(rec.id), driver);
   });
 }
+
+test("uses the mounted folder for empty prefixes and exposes Drive page tokens", async () => {
+  const calls: string[] = [];
+  const driver = driverFor(req => {
+    if (!isDrive(req)) return Response.json({ access_token: "mock-access", refresh_token: online.refreshToken, expires_in: 300 });
+    const url = new URL(req.url);
+    const query = url.searchParams.get("q") || "";
+    if (query.includes("name = 'mounted'")) {
+      return Response.json({ files: [{ id: "mount-id", mimeType: "application/vnd.google-apps.folder" }] });
+    }
+    assert.match(query, /^'mount-id' in parents/);
+    const page = url.searchParams.get("pageToken");
+    calls.push(page ?? "first");
+    return Response.json(page
+      ? { files: [{ id: "b", name: "b", size: "1" }] }
+      : { files: [{ id: "a", name: "a", size: "1" }], nextPageToken: "page2" });
+  }, { ...online, rootPrefix: "mounted" });
+  assert.equal((await driver.list("")).items[0]?.path, "a");
+  const first = await driver.listDirectory("", { limit: 1 });
+  assert.equal(first.cursor, "page2");
+  assert.equal((await driver.listDirectory("", { limit: 1, cursor: first.cursor })).items[0]?.path, "b");
+  assert.deepEqual(calls, ["first", "first", "page2"]);
+});

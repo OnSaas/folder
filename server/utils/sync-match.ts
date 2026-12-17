@@ -1,3 +1,5 @@
+import { CRON_FIELD_RANGES, cronFieldsValid } from "../../shared/utils/cron-fields";
+
 export function globToRegExp(pattern: string) {
   const escaped = pattern
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
@@ -39,125 +41,110 @@ export function shouldCopy(
   return source.updatedAt > dest.updatedAt;
 }
 
-function fieldMatches(field: string, value: number) {
-  if (field === "*") return true;
-  return field.split(",").some((part) => {
-    const [range, stepRaw] = part.split("/");
-    const step = stepRaw ? Number(stepRaw) : 1;
-    if (!Number.isFinite(step) || step < 1) return false;
-    if (range === "*") return value % step === 0;
-    if (range.includes("-")) {
-      const [start, end] = range.split("-").map(Number);
-      if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
-      return value >= start && value <= end && (value - start) % step === 0;
-    }
-    const n = Number(range);
-    return Number.isFinite(n) && value === n;
+
+export const INVALID_CRON_SCHEDULE = "Invalid cron expression or time zone";
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+
+function formatterFor(timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+    hour: "numeric", minute: "numeric",
   });
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const formatterCache = new Map<string, Intl.DateTimeFormat>();
+function wallTime(ts: number, formatter: Intl.DateTimeFormat) {
+  const values = Object.fromEntries(formatter.formatToParts(ts).map(part => [part.type, Number(part.value)]));
+  return Date.UTC(values.year, values.month - 1, values.day, values.hour, values.minute);
+}
 
-function formatterFor(timeZone: string) {
-  const cached = formatterCache.get(timeZone);
-  if (cached) return cached;
-  const options: Intl.DateTimeFormatOptions = {
-    timeZone,
-    hour12: false,
-    minute: "2-digit",
-    hour: "2-digit",
-    day: "2-digit",
-    month: "2-digit",
-    weekday: "short",
-    year: "numeric",
-  };
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = new Intl.DateTimeFormat("en-US", options);
-  } catch {
-    formatter = new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
+function expandField(field: string, index: number) {
+  const { min, max } = CRON_FIELD_RANGES[index];
+  const values = new Set<number>();
+  for (const part of field.split(",")) {
+    const [range, stepRaw] = part.split("/");
+    const [first, last] = range.split("-").map(Number);
+    const start = range === "*" ? min : first;
+    const end = range === "*" || (last === undefined && stepRaw) ? max : last ?? first;
+    const step = stepRaw === undefined ? 1 : Number(stepRaw);
+    for (let value = start; value <= end; value += step) {
+      values.add(index === 4 && value === 7 ? 0 : value);
+    }
   }
-  formatterCache.set(timeZone, formatter);
-  return formatter;
+  return values;
+}
+
+export function parseCron(expr: string, timeZone = "UTC") {
+  const fields = expr.trim().split(/\s+/);
+  if (fields.length !== 5 || !cronFieldsValid(fields)) return undefined;
+  let formatter;
+  try {
+    formatter = formatterFor(timeZone);
+  } catch {
+    return undefined;
+  }
+  const [minutes, hours, days, months, weekdays] = fields.map(expandField);
+  const times = [...hours].flatMap(hour => [...minutes].map(minute => hour * 60 + minute)).sort((a, b) => a - b);
+  return { times, formatter, matchesDate(date: Date) {
+    if (!months.has(date.getUTCMonth() + 1)) return false;
+    const day = days.has(date.getUTCDate());
+    const week = weekdays.has(date.getUTCDay());
+    // Fully unrestricted fields are equivalent to a wildcard, matching the UI.
+    if (days.size === 31) return fields[2] === "*" ? week : true;
+    if (weekdays.size === 7) return day;
+    return day || week;
+  } };
 }
 
 export function zonedParts(date: Date, timeZone = "UTC") {
-  const parts = formatterFor(timeZone || "UTC").formatToParts(date);
-  const read = (type: string) => parts.find((part) => part.type === type)?.value || "";
-  const weekday = WEEKDAYS.indexOf(read("weekday"));
-  let hour = Number(read("hour"));
-  if (hour === 24) hour = 0;
+  const local = new Date(wallTime(date.getTime(), formatterFor(timeZone)));
   return {
-    minute: Number(read("minute")),
-    hour,
-    day: Number(read("day")),
-    month: Number(read("month")),
-    weekday: weekday < 0 ? date.getUTCDay() : weekday,
+    minute: local.getUTCMinutes(), hour: local.getUTCHours(),
+    day: local.getUTCDate(), month: local.getUTCMonth() + 1, weekday: local.getUTCDay(),
   };
 }
 
 export function cronMatches(expr: string, date: Date, timeZone = "UTC") {
-  const parts = String(expr || "").trim().split(/\s+/);
-  if (parts.length !== 5) return false;
-  const [minute, hour, dom, month, dow] = parts;
-  const local = zonedParts(date, timeZone);
-  return (
-    fieldMatches(minute, local.minute) &&
-    fieldMatches(hour, local.hour) &&
-    fieldMatches(dom, local.day) &&
-    fieldMatches(month, local.month) &&
-    fieldMatches(dow, local.weekday)
-  );
-}
-
-const MINUTE_MS = 60_000;
-const DAY_MINUTES = 24 * 60;
-const CRON_SEARCH_MINUTES = DAY_MINUTES * 370;
-
-function nextUtcCronRun(fields: string[], start: number) {
-  const [minute, hour, dom, month, dow] = fields;
-  const minutes = Array.from({ length: 60 }, (_, value) => value).filter(value => fieldMatches(minute, value));
-  const hours = Array.from({ length: 24 }, (_, value) => value).filter(value => fieldMatches(hour, value));
-  if (!minutes.length || !hours.length) return undefined;
-  const dayMs = DAY_MINUTES * MINUTE_MS;
-  const end = start + CRON_SEARCH_MINUTES * MINUTE_MS;
-  for (let day = Math.floor(start / dayMs) * dayMs; day < end; day += dayMs) {
-    const date = new Date(day);
-    if (!fieldMatches(dom, date.getUTCDate()) || !fieldMatches(month, date.getUTCMonth() + 1) ||
-        !fieldMatches(dow, date.getUTCDay())) continue;
-    for (const h of hours) {
-      for (const m of minutes) {
-        const candidate = day + (h * 60 + m) * MINUTE_MS;
-        if (candidate >= start && candidate < end) return candidate;
-      }
-    }
-  }
+  const cron = parseCron(expr, timeZone);
+  if (!cron) return false;
+  const local = new Date(wallTime(date.getTime(), cron.formatter));
+  return cron.matchesDate(local) && cron.times.includes(local.getUTCHours() * 60 + local.getUTCMinutes());
 }
 
 export function nextRunAt(
   schedule: { kind: string; everyMinutes?: number; expr?: string; tz?: string },
   from: number
 ) {
-  if (schedule.kind === "manual") return undefined;
-  if (schedule.kind === "interval") {
-    const minutes = Math.max(1, Number(schedule.everyMinutes) || 60);
-    return from + minutes * 60_000;
-  }
-  if (schedule.kind === "cron" && schedule.expr) {
-    const tz = schedule.tz || "UTC";
-    const fields = String(schedule.expr).trim().split(/\s+/);
-    if (fields.length !== 5) return undefined;
-    const start = Math.ceil(from / MINUTE_MS) * MINUTE_MS;
-    if (formatterFor(tz).resolvedOptions().timeZone === "UTC") return nextUtcCronRun(fields, start);
-    const [minute, hour, dom, month, dow] = fields;
-    for (let i = 0; i < CRON_SEARCH_MINUTES; i++) {
-      const ts = start + i * MINUTE_MS;
-      const local = zonedParts(new Date(ts), tz);
-      if (fieldMatches(minute, local.minute) && fieldMatches(hour, local.hour) &&
-          fieldMatches(dom, local.day) && fieldMatches(month, local.month) &&
-          fieldMatches(dow, local.weekday)) return ts;
+  if (schedule.kind === "interval") return from + Math.max(1, Number(schedule.everyMinutes) || 60) * MINUTE_MS;
+  if (schedule.kind !== "cron" || !schedule.expr) return undefined;
+  const cron = parseCron(schedule.expr, schedule.tz ?? "UTC");
+  if (!cron) return undefined;
+  const start = Math.ceil(from / MINUTE_MS) * MINUTE_MS;
+  const utc = cron.formatter.resolvedOptions().timeZone === "UTC";
+  const firstDay = Math.floor(start / DAY_MS) * DAY_MS;
+  let best = Infinity;
+  // Eight years covers leap-day schedules across a non-leap century year.
+  for (let day = firstDay - (utc ? 0 : DAY_MS); day <= firstDay + 8 * 366 * DAY_MS; day += DAY_MS) {
+    if (day - (utc ? 0 : DAY_MS) >= best) break;
+    if (!cron.matchesDate(new Date(day))) continue;
+    // Sample the offsets surrounding a matching local date, then round-trip
+    // each candidate. Gaps are skipped and both instants of a fold are eligible.
+    const offsets = utc ? [0] : new Set([-1, 0, 1, 2].map(delta => {
+      const sample = day + delta * DAY_MS;
+      return wallTime(sample, cron.formatter) - sample;
+    }));
+    for (const offset of offsets) {
+      for (const minute of cron.times) {
+        const local = day + minute * MINUTE_MS;
+        const candidate = local - offset;
+        if (candidate < start) continue;
+        if (candidate >= best) break;
+        if (!utc && wallTime(candidate, cron.formatter) !== local) continue;
+        best = candidate;
+        break;
+      }
     }
   }
-  return undefined;
+  return Number.isFinite(best) ? best : undefined;
 }

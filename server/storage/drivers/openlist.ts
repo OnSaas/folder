@@ -1,3 +1,4 @@
+import { pathPage } from "./path-page";
 import { assertSafeUrlSync, safeFetch } from "../../utils/ssrf";
 import { driverError, joinKey, toBytes } from "./http";
 import type { DriverCaps, ObjectMeta, StorageDriver } from "./types";
@@ -269,17 +270,16 @@ export class OpenListDriver implements StorageDriver {
   }
 
   async listRecursive(prefix: string, opts: { cursor?: string; limit: number }) {
-    const pending: { path: string; cursor?: string; offset?: number }[] = opts.cursor
+    const pending: { path: string; cursor?: string; after?: string }[] = opts.cursor
       ? JSON.parse(opts.cursor)
       : [{ path: prefix }];
     const current = pending.pop();
     if (!current) return { items: [] };
     // Keep the upstream page size stable for persisted page-number cursors.
     const page = await this.list(current.path, { cursor: current.cursor });
-    const offset = current.offset ?? 0;
-    const items = page.items.slice(offset, offset + opts.limit);
-    if (offset + items.length < page.items.length) {
-      pending.push({ ...current, offset: offset + items.length });
+    const { items, after } = pathPage(page.items, opts.limit, current.after);
+    if (after !== undefined) {
+      pending.push({ ...current, after });
     } else if (page.cursor) {
       pending.push({ path: current.path, cursor: page.cursor });
     }

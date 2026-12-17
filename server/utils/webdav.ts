@@ -21,6 +21,7 @@ import type { FileRecord } from "../storage/types";
 import { tError } from "./i18n";
 import {
   assertNotRateLimited,
+  authRetryAfter,
   clearAuthFailures,
   clientIp,
   recordAuthFailure,
@@ -289,6 +290,7 @@ export async function handleDav(event: any) {
   const ip = clientIp(event);
   const limited = await assertNotRateLimited("dav", ip);
   if (limited.limited) {
+    setResponseHeader(event, "Retry-After", authRetryAfter(limited.start));
     throw createError({ status: 429, message: tError(event, "errors.tooManyAttempts") });
   }
   const session = await resolveDavUser(creds.user, creds.pass);
@@ -296,6 +298,7 @@ export async function handleDav(event: any) {
     const next = await recordAuthFailure("dav", ip);
     setResponseHeader(event, "WWW-Authenticate", 'Basic realm="Folder DAV"');
     if (next.limited) {
+      setResponseHeader(event, "Retry-After", authRetryAfter(next.start));
       throw createError({ status: 429, message: tError(event, "errors.tooManyAttempts") });
     }
     throw createError({ status: 401, message: tError(event, "errors.unauthorized") });
