@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryDriver } from "./memory";
-import { R2Driver, type BlobBackend } from "./r2";
+import { MissingSourceObjectError, R2Driver, type BlobBackend } from "./r2";
 import { trashObjectKey } from "./types";
 import type { StorageDriver } from "./types";
 
@@ -80,7 +80,7 @@ function fakeBlob(): BlobBackend {
         contentType: entry.contentType,
         size: entry.data.byteLength,
         httpEtag: `"${entry.data.byteLength}"`,
-        uploadedAt: new Date(),
+        uploadedAt: new Date(1),
       };
     },
   };
@@ -143,6 +143,15 @@ describe("driver contract", () => {
     assert.equal(await driver.head("files/missing.txt"), null);
     const probe = await driver.test();
     assert.equal(probe.ok, true);
+  });
+
+  it("distinguishes a missing move source and preserves a same-key source", async () => {
+    const driver = new R2Driver("primary", fakeBlob());
+    await assert.rejects(driver.move("files/missing.txt", "files/target.txt"), MissingSourceObjectError);
+    await driver.put("files/original.txt", new Uint8Array([1]), {});
+    await driver.move("files/original.txt", "files/original.txt");
+    assert.equal((await driver.head("files/original.txt"))?.size, 1);
+    assert.equal(await driver.head("files/target.txt"), null);
   });
 
   it("builds the live trash object key format", () => {

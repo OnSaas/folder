@@ -59,7 +59,7 @@ watch([deleting, restoring, purging], (flags) => {
         class="shrink-0 max-sm:min-h-11 max-sm:min-w-11"
       />
       <UButton
-        v-if="menuFile && !onTrash"
+        v-if="menuFile && menuFile.type !== 'folder' && !onTrash"
         icon="lucide:copy"
         size="sm"
         color="neutral"

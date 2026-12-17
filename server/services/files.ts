@@ -1,4 +1,4 @@
-import { copyBlob } from "../utils/blob";
+import { copyNewBlob } from "../utils/blob";
 import type { FileRecord } from "../storage/types";
 import { assertCopiedContent, hashTransferBody } from "../utils/copy-verification";
 import { getDriver, R2Driver } from "../storage/drivers";
@@ -7,6 +7,8 @@ import { fileRepository } from "../repositories/file";
 import { getBlobBinding } from "../sync/runtime";
 import { insertWriteLog, listRecoverableWrites, updateWriteLog } from "../sync/r2-journal";
 import { ensurePath, insertUpdateFile } from "../utils/db";
+import { cleanPath } from "../../shared/utils/helper";
+import { ulid } from "ulidx";
 import { recordFileEvent, type FileEventOp } from "../utils/file-events";
 
 type SystemWrite = {
@@ -40,7 +42,7 @@ async function commitIndexAndEvent(write: WrittenObject) {
   }
   const parent = await ensurePath(bucketName, path, userId, true);
   const saved = await insertUpdateFile(bucketName, parent.id, {
-    fullPath: path, size: target.size, contentType: target.contentType || "application/octet-stream", userId,
+    fullPath: path, size: target.size, etag: target.etag, contentType: target.contentType || "application/octet-stream", userId,
   });
   await recordFileEvent({
     op: write.op ?? "copy", source: write.source, bucketName, path, fileId: saved.id, size: target.size,
@@ -128,25 +130,58 @@ export async function recoverVerifiedSystemWrites() {
   }
 }
 
-export async function copySystemNode(
-  bucketName: string,
-  file: FileRecord,
-  destFullPath: string,
-  userId: string
-) {
-  if (file.type === "folder") {
-    await ensurePath(bucketName, destFullPath, userId);
-    const children = await fileRepository.listChildren(bucketName, file.id);
-    for (const child of children.filter((c) => !c.deletedAt)) {
-      await copySystemNode(bucketName, child, `${destFullPath}/${child.name}`, userId);
-    }
-    return;
+export function assertDisjointSystemPaths(source: FileRecord, destination: string, overwrite?: FileRecord | null) {
+  const from = cleanPath(source.path);
+  const to = cleanPath(destination);
+  if (from === to || overwrite?.id === source.id ||
+      (source.type === "folder" && to.startsWith(`${from}/`)) ||
+      (overwrite?.type === "folder" && from.startsWith(`${to}/`))) {
+    throw createError({ status: 409, message: "Source and destination overlap" });
   }
-  await copyBlob(file.path, destFullPath);
-  await insertUpdateFile(bucketName, "root", {
-    fullPath: destFullPath,
-    contentType: file.contentType,
-    size: file.size,
-    userId,
-  });
+}
+
+export async function planSystemCopy(bucketName: string, file: FileRecord, destFullPath: string, userId: string) {
+  assertDisjointSystemPaths(file, destFullPath);
+  const rows = await fileRepository.listByUser(userId);
+  const root = rows.find(row => row.id === file.id && !row.deletedAt && row.bucketName === bucketName);
+  if (!root || root.path !== file.path || root.updatedAt !== file.updatedAt) {
+    throw createError({ status: 409, message: "Copy source changed" });
+  }
+  const children = new Map<string, FileRecord[]>();
+  for (const row of rows) {
+    if (row.deletedAt || row.bucketName !== bucketName) continue;
+    const siblings = children.get(row.parentId) ?? [];
+    siblings.push(row);
+    children.set(row.parentId, siblings);
+  }
+  const seen = new Set([root.id]);
+  const plan = [{ file: root, target: destFullPath }];
+  for (const entry of plan) {
+    if (entry.file.type !== "folder") continue;
+    for (const child of children.get(entry.file.id) ?? []) {
+      if (seen.has(child.id) || child.name !== child.path.split("/").at(-1) ||
+          child.path !== `${entry.file.path}/${child.name}`) {
+        throw createError({ status: 409, message: "Invalid copy source tree" });
+      }
+      seen.add(child.id);
+      plan.push({ file: child, target: `${entry.target}/${child.name}` });
+    }
+  }
+  return async () => {
+    for (const { file: source, target } of plan) {
+      const parent = await ensurePath(bucketName, target, userId, true);
+      const copied = source.type === "folder" ? undefined : await copyNewBlob(source.path, target, source.etag);
+      const now = Date.now();
+      await fileRepository.create({
+        ...source, id: ulid(), parentId: parent.id, path: target, name: target.split("/").at(-1)!,
+        count: 0, preview: source.preview === source.path ? target : null,
+        recoveredFromBody: false, etag: copied?.target.etag, createdAt: now, updatedAt: now,
+      });
+    }
+  };
+}
+
+export async function copySystemNode(bucketName: string, file: FileRecord, destFullPath: string, userId: string) {
+  const execute = await planSystemCopy(bucketName, file, destFullPath, userId);
+  await execute();
 }

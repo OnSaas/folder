@@ -2,14 +2,14 @@ import { nudgeAutoclean } from "../autoclean/nudge";
 import { retentionAfterUpload } from "./retention";
 import { withFileMutationLock } from "./file-mutation-lock";
 import { createHash } from "node:crypto";
-import { copySystemNode, prepareSystemWrite } from "../services/files";
+import { assertDisjointSystemPaths, planSystemCopy, prepareSystemWrite } from "../services/files";
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { getJson } from "../storage/kv";
 import { keys } from "../storage/keys";
 import { davPasswordMatches } from "./dav-credentials";
 import { recordDavUse } from "./dav-usage";
-import { fileRepository } from "../repositories/file";
+import { assertLiveParent, fileRepository } from "../repositories/file";
 import {
   deleteFiles,
   ensurePath,
@@ -466,23 +466,29 @@ export async function handleDav(event: any) {
     if (dest.kind !== "missing" && !overwrite) {
       throw createError({ status: 412, message: "Precondition Failed" });
     }
-    if (dest.kind !== "missing" && dest.file && overwrite) {
-      const id = dest.file.id;
-      await withFileEventOutbox(`dav:${mount}`, () => deleteFiles(bucket.name, [id]));
-    }
     const destFull = cleanPath(`${bucket.name}/${destRel}`);
+    if (dest.kind === "root") throw createError({ status: 409, message: "Conflict" });
+    assertDisjointSystemPaths(node.file, destFull, dest.file);
     const destName = destRel.split("/").pop() || node.file.name;
     const destParentRel = destRel.split("/").slice(0, -1).join("/");
     const destParent = destParentRel
       ? await fileRepository.getByPath(bucket.name, cleanPath(`${bucket.name}/${destParentRel}`))
       : null;
-    if (destParentRel && (!destParent || destParent.type !== "folder")) {
+    if (destParentRel && (!destParent || destParent.deletedAt || destParent.type !== "folder")) {
       throw createError({ status: 409, message: "Conflict" });
     }
     const parentId = destParentRel ? destParent!.id : "root";
     const file = node.file;
-    if (method === "COPY") {
-      await withFileEventOutbox(`dav:${mount}`, () => copySystemNode(bucket.name, file, destFull, user.id), { copyFrom: file.path });
+    const ancestry = new Map((await fileRepository.listByUser(user.id)).map(row => [row.id, row]));
+    assertLiveParent(ancestry, file, parentId);
+    if (dest.file) assertLiveParent(ancestry, dest.file, file.parentId);
+    const copy = method === "COPY" ? await planSystemCopy(bucket.name, file, destFull, user.id) : undefined;
+    if (dest.file && overwrite) {
+      const id = dest.file.id;
+      await withFileEventOutbox(`dav:${mount}`, () => deleteFiles(bucket.name, [id]));
+    }
+    if (copy) {
+      await withFileEventOutbox(`dav:${mount}`, copy, { copyFrom: file.path });
     } else {
       await withFileEventOutbox(`dav:${mount}`, async () => {
         await moveFile(bucket.name, file.id, parentId, destName);

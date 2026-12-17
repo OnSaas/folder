@@ -292,12 +292,13 @@ async function runRetention(scope: Scope, target: RuleTarget, source: string): P
     retention: true,
     async eligible(file) {
       const owners = await livePathOwners(scope, file.path);
-      if (owners.some(owner => owner.id !== file.id)) return false;
+      if (owners.some(owner => owner.id !== file.id)) return null;
       const current = owners.find(owner => owner.id === file.id) ?? await fileRepository.get(file.id);
       if (!current || current.id !== file.id || current.deletedAt || isFolderRecord(current) || !isPrimaryRecord(current) ||
-          current.updatedAt !== file.updatedAt || current.path !== file.path) return false;
-      if (current.parentId && current.parentId !== folder.id) return false;
-      return Boolean(await resolveLiveFolder(scope, folder)) && Boolean(await getDriver().head(file.path));
+          current.updatedAt !== file.updatedAt || current.path !== file.path) return null;
+      if (current.parentId && current.parentId !== folder.id) return null;
+      if (!await resolveLiveFolder(scope, folder)) return null;
+      return getDriver().head(file.path);
     },
   });
   const movedIds = new Set(result.moved.map(file => file.id));

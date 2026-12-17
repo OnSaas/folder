@@ -67,6 +67,10 @@ export type FileRecord = {
   etag?: string;
   bodyMissing?: boolean;
   recoveredFromBody?: boolean;
+  trashBatchId?: string | null;
+  trashState?: "purging" | "restoring" | null;
+  trashEtag?: string;
+  trashVersion?: string;
   trashKey?: string | null;
   trashReason?: "retention" | null;
 };

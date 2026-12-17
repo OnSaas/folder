@@ -149,10 +149,10 @@ describe("folder retention", () => {
     await file("old.txt", 2);
     await file("new.txt", 3);
     await configure(1);
-    const move = driver.move.bind(driver);
-    driver.move = async (from, to) => {
-      if (from.endsWith("/bad.txt")) throw new Error("move failed");
-      return move(from, to);
+    const get = driver.get.bind(driver);
+    driver.get = async (path, opts) => {
+      if (path.endsWith("/bad.txt")) throw new Error("read failed");
+      return get(path, opts);
     };
     await retentionAfterUpload(scope, target.folderId, "web");
     assert.deepEqual(await trashNames(), ["old.txt"]);
@@ -160,7 +160,7 @@ describe("folder retention", () => {
     assert.equal((await listRetentionRules(scope))[0].lastRun?.failed, 1);
   });
 
-  it("rolls back the object when the restore index write fails", async () => {
+  it("keeps the original object when the trash index write fails", async () => {
     const old = await file("old.txt", 1);
     await file("latest.txt", 2);
     await configure(1);

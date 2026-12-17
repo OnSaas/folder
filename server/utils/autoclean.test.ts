@@ -145,6 +145,21 @@ describe("autoclean policy", () => {
     assert.deepEqual(pickExpiredTrash([folder, child, sibling], 5, 0), []);
   });
 
+  it("previews only rows belonging to the selected deletion tree", () => {
+    const folder: TrashCandidate = {
+      id: "old", name: "Album", path: "files/Album", parentId: "root", type: "folder", size: 0, deletedAt: 1,
+    };
+    const recent: TrashCandidate = {
+      id: "new", name: "a.txt", path: "files/Album/a.txt", parentId: "old", type: "text", size: 9,
+      deletedAt: 10, trashBatchId: "new-batch",
+    };
+    const legacy = { ...recent, id: "legacy", trashBatchId: undefined, parentId: "different-folder" };
+    const preview = planTrashPreview([folder, recent, legacy], 5);
+    assert.equal(preview.count, 1);
+    assert.equal(preview.files, 0);
+    assert.equal(preview.bytes, 0);
+  });
+
   it("skips a cleanup that ran inside the quiet period", () => {
     assert.equal(shouldThrottle(NOW, NOW + 60_000), true);
     assert.equal(shouldThrottle(NOW, NOW + 6 * 60 * 60 * 1000), false);
@@ -256,8 +271,9 @@ async function seedOwner() {
 }
 
 async function seedTrashed(driver: MemoryDriver, input: {
-  id: string; name: string; path: string; parentId: string; type: string; size: number; deletedAt: number;
+  id: string; name: string; path: string; parentId: string; type: string; size: number; deletedAt: number; trashBatchId?: string;
 }) {
+  const trashKey = input.type === "folder" ? null : `.trash/test/${input.path}`;
   await fileRepository.create({
     id: input.id,
     name: input.name,
@@ -272,9 +288,11 @@ async function seedTrashed(driver: MemoryDriver, input: {
     createdAt: input.deletedAt,
     updatedAt: input.deletedAt,
     deletedAt: input.deletedAt,
+    trashBatchId: input.trashBatchId,
+    trashKey,
   });
-  if (input.type !== "folder") {
-    await driver.put(input.path, new Uint8Array(input.size || 1), { contentType: "text/plain" });
+  if (trashKey) {
+    await driver.put(trashKey, new Uint8Array(input.size || 1), { contentType: "text/plain" });
   }
 }
 
@@ -580,7 +598,7 @@ describe("autoclean store", () => {
       assert.equal(preview?.items[0]?.name, "notes.txt");
       assert.equal(preview?.items[0]?.size, 1500);
       assert.equal(await fileRepository.get("old-file") !== null, true);
-      assert.equal(await driver.head("files/notes.txt") !== null, true);
+      assert.equal(await driver.head(".trash/test/files/notes.txt") !== null, true);
       assert.equal(await stateCount(bucket), 0);
     });
   });
@@ -589,10 +607,10 @@ describe("autoclean store", () => {
     await withStore(async ({ driver }) => {
       await seedOwner();
       await seedTrashed(driver, {
-        id: "old-folder", name: "Album", path: "files/Album", parentId: "root", type: "folder", size: 0, deletedAt: OLD,
+        id: "old-folder", name: "Album", path: "files/Album", parentId: "root", type: "folder", size: 0, deletedAt: OLD, trashBatchId: "old-batch",
       });
       await seedTrashed(driver, {
-        id: "old-child", name: "a.txt", path: "files/Album/a.txt", parentId: "old-folder", type: "text", size: 4, deletedAt: RECENT,
+        id: "old-child", name: "a.txt", path: "files/Album/a.txt", parentId: "old-folder", type: "text", size: 4, deletedAt: RECENT, trashBatchId: "old-batch",
       });
       await seedTrashed(driver, {
         id: "fresh-folder", name: "Keep", path: "files/Keep", parentId: "root", type: "folder", size: 0, deletedAt: RECENT,
@@ -603,16 +621,22 @@ describe("autoclean store", () => {
       await seedTrashed(driver, {
         id: "fresh-file", name: "stay.txt", path: "files/stay.txt", parentId: "root", type: "text", size: 8, deletedAt: RECENT,
       });
+      await seedTrashed(driver, {
+        id: "fresh-batch-child", name: "b.txt", path: "files/Album/b.txt", parentId: "old-folder",
+        type: "text", size: 4, deletedAt: RECENT, trashBatchId: "new-batch",
+      });
       await saveAutocleanSettings({ ...enabledLogs, logsEnabled: false, trashEnabled: true, trashDays: 90 });
       const result = await runAutoclean(NOW);
       assert.equal(result.deletedTrash, 1);
       assert.equal(await fileRepository.get("old-folder"), null);
       assert.equal(await fileRepository.get("old-child"), null);
-      assert.equal(await driver.head("files/Album/a.txt"), null);
+      assert.equal(await driver.head(".trash/test/files/Album/a.txt"), null);
       assert.ok(await fileRepository.get("fresh-folder"));
       assert.ok(await fileRepository.get("fresh-child"));
-      assert.ok(await driver.head("files/Keep/old.txt"));
+      assert.ok(await driver.head(".trash/test/files/Keep/old.txt"));
       assert.ok(await fileRepository.get("fresh-file"));
+      assert.ok(await fileRepository.get("fresh-batch-child"));
+      assert.ok(await driver.head(".trash/test/files/Album/b.txt"));
     });
   });
 
@@ -711,7 +735,7 @@ describe("autoclean store", () => {
       assert.equal(mixed.failed, 1);
       assert.equal(await fileRepository.get("good"), null);
       assert.ok(await fileRepository.get("bad"));
-      assert.equal(await driver.head("files/good.txt"), null);
+      assert.equal(await driver.head(".trash/test/files/good.txt"), null);
     });
   });
 

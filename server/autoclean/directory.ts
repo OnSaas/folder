@@ -16,7 +16,7 @@ const TRASH_SCAN_LIMIT = 128;
 const TRASH_DELETE_LIMIT = 50;
 const WORK_WINDOW_MS = 25_000;
 
-type TrashCursor = Pick<FileRecord, "id" | "path">;
+type TrashCursor = Pick<FileRecord, "id" | "path" | "deletedAt" | "trashBatchId">;
 
 type CleanupState = {
   lastRunAt: number;
@@ -70,14 +70,31 @@ async function cleanTrashBatch(bucket: FolderBucket, state: CleanupState, cutoff
   // One read of the existing monolithic index. Only the bounded slice below
   // is visited for eligibility or passed to blob deletion.
   const trash = (index.trash.get(current.userId) ?? []).filter(file => file.bucketName === current.bucketName).sort(comparePath);
-  const folders = new Set(trash.filter(file => file.type === "folder").map(pathOf));
+  const sameBatch = (a: TrashCursor, b: TrashCursor) =>
+    (a.trashBatchId ?? null) === (b.trashBatchId ?? null);
+  const folders = new Map<string, Set<FileRecord["trashBatchId"]>>();
+  const seenKeys = new Set<string>();
+  const sharedKeys = new Set<string>();
+  for (const file of trash) {
+    if (file.trashKey) {
+      if (seenKeys.has(file.trashKey)) sharedKeys.add(file.trashKey);
+      seenKeys.add(file.trashKey);
+    }
+    if (file.type !== "folder") continue;
+    const path = pathOf(file);
+    const batches = folders.get(path) ?? new Set();
+    batches.add(file.trashBatchId ?? null);
+    folders.set(path, batches);
+  }
   const cursor = state.trashTree?.root ?? state.trashAfter;
   const includeCursor = state.trashTree !== undefined;
   let position = cursor ? positionAfter(trash, file => {
     const order = comparePath(file, cursor);
     return order < 0 || (!includeCursor && order === 0);
   }) : 0;
-  if (state.trashTree && (!trash[position] || comparePath(trash[position]!, state.trashTree.root))) {
+  const root = trash[position];
+  if (state.trashTree && (!root || comparePath(root, state.trashTree.root) ||
+      root.deletedAt !== state.trashTree.root.deletedAt || !sameBatch(root, state.trashTree.root))) {
     delete state.trashTree;
   }
   let scanned = 0;
@@ -87,8 +104,10 @@ async function cleanTrashBatch(bucket: FolderBucket, state: CleanupState, cutoff
 
   async function remove(file: FileRecord) {
     try {
-      await deleteTrashBlob(file);
-      victims.push(file);
+      if (file.trashKey && sharedKeys.has(file.trashKey)) throw new Error("Shared trash object key");
+      const [claimed] = await fileRepository.claimTrash([file], "purging");
+      await deleteTrashBlob(claimed!);
+      victims.push(claimed!);
       return true;
     } catch {
       failed++;
@@ -101,15 +120,15 @@ async function cleanTrashBatch(bucket: FolderBucket, state: CleanupState, cutoff
     const file = trash[position++]!;
     const path = pathOf(file);
     scanned++;
-    state.trashAfter = { path: file.path, id: file.id };
+    state.trashAfter = { path: file.path, id: file.id, deletedAt: file.deletedAt, trashBatchId: file.trashBatchId };
     const previousTree = state.trashTree;
     delete state.trashTree;
     if (!file.deletedAt || file.deletedAt >= cutoff) continue;
     const parent = index.byId.get(file.parentId);
-    if (parent?.bucketName === current.bucketName && parent.deletedAt && parent.type === "folder") continue;
+    if (parent?.bucketName === current.bucketName && parent.deletedAt && parent.type === "folder" && sameBatch(parent, file)) continue;
     let covered = false;
     for (let slash = path.indexOf("/"); slash >= 0; slash = path.indexOf("/", slash + 1)) {
-      if (folders.has(path.slice(0, slash))) {
+      if (folders.get(path.slice(0, slash))?.has(file.trashBatchId ?? null)) {
         covered = true;
         break;
       }
@@ -129,18 +148,17 @@ async function cleanTrashBatch(bucket: FolderBucket, state: CleanupState, cutoff
       if (scanned >= TRASH_SCAN_LIMIT || victims.length + failed >= TRASH_DELETE_LIMIT - 1 || Date.now() >= deadline) break;
       const member = trash[child]!;
       scanned++;
-      if (!await remove(member)) tree.failed = true;
+      if (sameBatch(file, member) && !await remove(member)) tree.failed = true;
       tree.after = { path: member.path, id: member.id };
     }
     if (child < trash.length && trash[child]!.path.startsWith(prefix)) break;
     // A row inserted or restored behind the cursor stays for a later pass.
-    if (!tree.failed && start === resumeAt && await remove(file)) deleted++;
+    const remaining = trash.slice(start, resumeAt).some(member => sameBatch(file, member));
+    if (!tree.failed && !remaining && await remove(file)) deleted++;
     delete state.trashTree;
-    // Descendants are covered by the same root and need no second visit.
-    position = Math.max(position, child);
   }
   if (position >= trash.length && !state.trashTree) delete state.trashAfter;
-  if (victims.length) await fileRepository.purgeMany(victims);
+  if (victims.length) await fileRepository.purgeMany(victims, true);
   return { deleted, failed };
 }
 
@@ -231,6 +249,7 @@ const liveDirectory: AutocleanDirectory = {
       type: file.type,
       size: file.size || 0,
       deletedAt: file.deletedAt,
+      trashBatchId: file.trashBatchId,
     }] : []);
   },
 };

@@ -5,6 +5,7 @@ export type ObjectMeta = {
   size: number;
   contentType?: string;
   etag?: string;
+  version?: string;
   updatedAt: number;
   isDir?: boolean;
 };
