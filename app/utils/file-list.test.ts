@@ -52,7 +52,7 @@ describe("FILE_LIST_GRID", () => {
     assert.match(FILE_LIST_GRID, /grid-cols-\[minmax\(0,1fr\)_auto\]/);
     assert.match(
       FILE_LIST_GRID,
-      /sm:grid-cols-\[minmax\(0,42fr\)_minmax\(0,18fr\)_minmax\(0,25fr\)_2rem_2rem\]/
+      /@min-\[36rem\]\/content:grid-cols-\[minmax\(0,42fr\)_minmax\(0,18fr\)_minmax\(0,25fr\)_2rem_auto\]/
     );
   });
 

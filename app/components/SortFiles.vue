@@ -22,7 +22,7 @@ watch(
 </script>
 <template>
   <div
-    class="flex h-9 min-w-0 items-stretch overflow-hidden rounded-md border border-default bg-default focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary sm:h-8 max-sm:h-11"
+    class="flex h-9 min-w-0 items-stretch overflow-hidden rounded-md border border-default bg-default focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary sm:h-8 max-sm:h-auto [@media(pointer:coarse)]:h-auto"
   >
     <UTooltip :text="$t('sort.changeOrder')" arrow :delay-duration="0">
       <UButton
@@ -35,7 +35,7 @@ watch(
         "
         :aria-label="$t('sort.changeOrder')"
         square
-        class="h-full w-9 shrink-0 rounded-none border-r border-default sm:w-8 max-sm:w-11"
+        class="w-9 shrink-0 rounded-none border-r border-default sm:w-8 max-sm:w-11"
         @click="sort.order = sort.order === 'asc' ? 'desc' : 'asc'"
       />
     </UTooltip>
@@ -43,7 +43,8 @@ watch(
       v-model="sort.sortBy"
       :items="sortOptions"
       variant="none"
-      class="h-full w-28 min-w-0 rounded-none focus:ring-0 sm:w-32"
+      class="w-28 min-w-0 rounded-none focus:ring-0 sm:w-32"
+      :ui="{ base: 'ps-1.5! pe-6! sm:ps-2!', trailing: 'pe-1.5' }"
     />
   </div>
 </template>

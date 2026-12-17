@@ -39,8 +39,9 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
 <template>
   <div
     id="app-aside"
+    :inert="!aside"
     :class="[
-      'fixed top-14 bottom-0 left-0 z-[8] flex w-56 flex-col overflow-y-auto border-r border-default bg-muted px-3 py-4 transition-transform duration-150 ease-out max-sm:top-[calc(3.5rem_+_env(safe-area-inset-top))] max-sm:max-w-[calc(100vw-3rem)] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]',
+      'fixed top-14 bottom-0 left-0 z-[8] flex w-56 flex-col overflow-y-auto border-r border-default bg-muted px-3 py-4 transition-transform duration-150 ease-out max-sm:top-[calc(3.5rem_+_env(safe-area-inset-top))] max-md:max-w-[calc(100vw-3rem)] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]',
       aside ? 'translate-x-0' : '-translate-x-full',
     ]"
   >
@@ -55,7 +56,7 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
           :key="item.to"
           :to="item.to"
           :aria-current="isActive(item.to) ? 'page' : undefined"
-          class="flex min-h-11 min-w-0 items-center gap-2 rounded-md px-2 text-sm sm:min-h-9"
+          class="flex min-h-11 min-w-0 items-center gap-2 rounded-md px-2 text-sm min-[768px]:pointer-fine:min-h-9"
           :class="isActive(item.to) ? 'bg-primary/10 font-medium text-primary' : 'text-default hover:bg-elevated'"
         >
           <Icon :name="item.icon" class="size-4 shrink-0" />

@@ -130,9 +130,9 @@ watch(filesTick, () => refresh());
   <AppMain :title="heading" :parent="parentLink">
     <template #actions>
       <div class="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
-        <div class="flex min-w-0 items-center gap-2 sm:contents">
-          <SortFiles v-if="!endpoint" @update="onSort" />
-          <div class="ml-auto flex items-center gap-2 sm:contents">
+        <div class="flex min-w-0 items-center gap-2 max-[359px]:gap-1 sm:contents">
+          <SortFiles v-if="!endpoint" class="max-[359px]:grow" @update="onSort" />
+          <div class="ml-auto flex items-center gap-2 max-[359px]:gap-1 sm:contents">
             <Filter v-if="!endpoint" @update="onFilter" />
             <ToggleButton v-model="view" />
           </div>
@@ -169,7 +169,7 @@ watch(filesTick, () => refresh());
     </template>
     <div
       v-if="endpoint === 'trash' && files.length"
-      class="flex h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-default px-3 text-sm"
+      class="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-default px-3 py-1 text-sm"
     >
       <span class="inline-flex items-center gap-1.5">
         <Icon name="lucide:files" class="size-4 text-muted" />
@@ -182,17 +182,17 @@ watch(filesTick, () => refresh());
     </div>
     <div
       v-if="isList && files.length"
-      class="hidden rounded-t-lg border border-b-0 border-default bg-muted sm:block"
+      class="hidden rounded-t-lg border border-b-0 border-default bg-muted @min-[36rem]/content:block"
     >
       <div :class="[FILE_LIST_GRID, 'py-2 text-xs text-muted']">
-        <span class="min-w-0 truncate pl-11">{{ t("sort.name") }}</span>
+        <span class="min-w-0 truncate pl-11 [@media(pointer:coarse)]:pl-14">{{ t("sort.name") }}</span>
         <span class="min-w-0 truncate">{{ t("file.size") }}</span>
         <span class="min-w-0 truncate">{{ t("sort.modified") }}</span>
         <span class="flex min-w-0 items-center justify-center" :title="t('file.type')">
           <Icon name="lucide:shapes" class="size-3.5" />
           <span class="sr-only">{{ t("file.type") }}</span>
         </span>
-        <span aria-hidden="true" />
+        <span aria-hidden="true" class="w-8 max-sm:w-11 [@media(pointer:coarse)]:w-11" />
       </div>
     </div>
     <p v-if="loading && files.length" role="status" class="text-sm text-muted">{{ t("common.loading") }}</p>
@@ -203,7 +203,7 @@ watch(filesTick, () => refresh());
     <AppView
       v-if="files.length || loading"
       :name="view"
-      :class="isList && files.length ? 'sm:rounded-t-none sm:border-t-0' : ''"
+      :class="isList && files.length ? '@min-[36rem]/content:rounded-t-none @min-[36rem]/content:border-t-0' : ''"
       v-slot="{ dir }"
       :loading="loading && files.length === 0"
     >

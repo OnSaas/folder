@@ -6,6 +6,7 @@ export default defineAppConfig({
     },
     button: {
       slots: {
+        base: "folder-button",
         label: "text-sm font-medium",
         leadingIcon: "*:stroke-[1.75px]",
         trailingIcon: "*:stroke-[1.75px]",

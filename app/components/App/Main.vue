@@ -18,7 +18,7 @@ useHead({
       v-if="parent"
       :to="parent.to"
       data-parent-link
-      class="inline-flex max-w-full items-center gap-1 self-start text-sm text-muted hover:text-default max-sm:min-h-11"
+      class="inline-flex max-w-full items-center gap-1 self-start text-sm text-muted hover:text-default max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
       :title="parent.label"
       :aria-label="t('navigation.upTo', { name: parent.label })"
     >
@@ -30,7 +30,7 @@ useHead({
         <h1
           v-if="title && !hideTitle"
           :title="title"
-          class="min-w-0 truncate text-lg leading-6 font-semibold tracking-tight text-highlighted sm:text-[22px] sm:leading-7"
+          class="min-w-0 wrap-anywhere text-lg leading-6 font-semibold tracking-tight text-highlighted sm:text-[22px] sm:leading-7"
         >
           {{ title }}
         </h1>

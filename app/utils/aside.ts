@@ -3,7 +3,7 @@ import { storageTypeIcon } from "./storage-icon";
 export const ASIDE_STORAGE_KEY = "folder-aside";
 export const ASIDE_OPEN = "open";
 export const ASIDE_CLOSED = "closed";
-export const DESKTOP_ASIDE_QUERY = "(min-width: 640px)";
+export const DESKTOP_ASIDE_QUERY = "(min-width: 768px)";
 
 export function parseAsidePreference(
   raw: string | null | undefined

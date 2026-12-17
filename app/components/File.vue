@@ -64,7 +64,7 @@ const onDragStart = (event: DragEvent) => {
         file.deletedAt ? 'opacity-80' : '',
         dir === 'row'
           ? [FILE_LIST_GRID, 'min-h-11']
-          : 'flex h-full flex-col rounded-lg border bg-elevated',
+          : 'relative flex h-full flex-col rounded-lg border bg-elevated',
         dir === 'col' && (selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented'),
         dir === 'row' && (selected ? 'bg-primary/10' : 'hover:bg-muted'),
       ]"
@@ -77,7 +77,7 @@ const onDragStart = (event: DragEvent) => {
           data-file-upper
           :class="[
             'relative shrink-0 overflow-hidden bg-muted',
-            dir === 'row' ? 'size-8 rounded-md' : 'h-16 w-full',
+            dir === 'row' ? 'size-8 rounded-md max-sm:size-11 [@media(pointer:coarse)]:size-11' : 'h-16 w-full',
           ]"
         >
           <Thumbnail :file="file" :layout="dir" />
@@ -87,10 +87,7 @@ const onDragStart = (event: DragEvent) => {
             :aria-label="`${t(dir === 'col' ? 'file.open' : 'file.select')}: ${file.name}`"
             :aria-pressed="dir === 'col' ? undefined : selected"
             :title="retentionLabel"
-            :class="[
-              'absolute z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
-              dir === 'row' ? 'inset-0' : 'top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 rounded-md',
-            ]"
+            class="absolute inset-0 z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             @click.stop="onCardClick"
             @dblclick.stop
             @keydown.enter.stop
@@ -113,7 +110,7 @@ const onDragStart = (event: DragEvent) => {
             <Icon name="lucide:history" :class="dir === 'row' ? 'size-2.5' : 'size-3'" aria-hidden="true" />
           </span>
         </div>
-        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5 py-1.5' : 'flex-1']">
+        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'file-grid-caption min-h-11 px-2.5 py-1.5' : 'flex-1']">
           <button
             type="button"
             data-file-name
@@ -126,14 +123,14 @@ const onDragStart = (event: DragEvent) => {
             @dblclick.stop
             @keydown.enter.stop
           >
-            <span class="block truncate text-sm font-medium leading-5 text-highlighted">
+            <span class="line-clamp-2 wrap-anywhere text-sm font-medium leading-5 text-highlighted">
               {{ file.name }}
             </span>
             <span
               v-if="dir === 'col' || dir === 'row'"
               :class="[
                 'truncate text-xs leading-4 text-muted tabular-nums max-sm:whitespace-normal max-sm:break-words',
-                dir === 'row' ? 'block sm:hidden' : 'block',
+                dir === 'row' ? 'block @min-[36rem]/content:hidden' : 'block',
               ]"
               :title="meta"
             >
@@ -144,9 +141,9 @@ const onDragStart = (event: DragEvent) => {
         </div>
       </div>
       <template v-if="dir === 'row'">
-        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel }}</span>
-        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums sm:block" :title="when">{{ when || "—" }}</span>
-        <span class="hidden min-w-0 items-center justify-center sm:flex" :title="typeLabel">
+        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block">{{ sizeLabel }}</span>
+        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block" :title="when">{{ when || "—" }}</span>
+        <span class="hidden min-w-0 items-center justify-center @min-[36rem]/content:flex" :title="typeLabel">
           <Icon :name="kindIcon" class="size-4" />
         </span>
         <FileMoreMenu :items="items" :busy="busy" :disabled="blocked" />

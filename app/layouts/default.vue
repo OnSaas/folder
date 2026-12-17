@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onClickOutside, useMediaQuery } from "@vueuse/core";
+import { DESKTOP_ASIDE_QUERY } from "~/utils/aside";
 
 const route = useRoute();
 const { t } = useI18n();
@@ -7,7 +8,7 @@ const { aside, close } = useAside();
 const { selected, resetSelected } = useSelected();
 const searchOpen = useState("command-search-open", () => false);
 const asideRef = ref(null);
-const isDesktop = useMediaQuery("(min-width: 640px)");
+const isDesktop = useMediaQuery(DESKTOP_ASIDE_QUERY);
 
 const shouldClose = () => aside.value && !isDesktop.value;
 
@@ -56,8 +57,8 @@ defineShortcuts({
       <AppAside ref="asideRef" />
       <div
         :class="[
-          'min-w-0 grow overflow-auto px-4 py-4 pb-28 transition-[margin] duration-150 ease-out sm:px-6 sm:py-6 max-sm:pb-[calc(7rem_+_env(safe-area-inset-bottom))]',
-          aside ? 'sm:ml-56' : 'ml-0',
+          '@container/content min-w-0 grow overflow-auto px-4 py-4 pb-28 transition-[margin] duration-150 ease-out sm:px-6 sm:py-6 max-sm:pb-[calc(7rem_+_env(safe-area-inset-bottom))]',
+          aside ? 'md:ml-56' : 'ml-0',
         ]"
       >
         <slot />

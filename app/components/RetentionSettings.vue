@@ -77,13 +77,13 @@ function ruleLabel(rule: RetentionRule) {
     <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
     <EmptyState v-if="loaded && !rules.length" icon="lucide:history" :text="t('retention.empty')" />
     <ul v-if="loaded && rules.length" class="divide-y divide-default rounded-md border border-default">
-      <li v-for="rule in rules" :key="rule.folderId" class="flex h-14 min-w-0 items-center gap-2 px-3">
+      <li v-for="rule in rules" :key="rule.folderId" class="flex min-h-14 min-w-0 items-center gap-2 px-3 py-1">
         <Icon name="lucide:folder" class="size-4 shrink-0 text-(--folder-accent)" />
         <StatusDot
           :label="ruleLabel(rule)"
           :tone="!rule.available ? 'error' : rule.enabled ? 'ok' : 'off'"
         />
-        <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="rule.path ? '/' + rule.path : ruleLabel(rule)">
+        <span class="min-w-0 flex-1 wrap-anywhere text-sm font-medium" :title="rule.path ? '/' + rule.path : ruleLabel(rule)">
           {{ rule.path ? "/" + rule.path : ruleLabel(rule) }}
         </span>
         <UBadge size="sm" color="neutral" variant="subtle" :title="t('retention.keepSummary', { count: rule.keep })">{{ rule.keep }}</UBadge>

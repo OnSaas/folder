@@ -284,9 +284,9 @@ function status(item: Row) {
     </div>
 
     <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic"), t("errors.serverBusy")) }}</p>
-    <ul class="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(18rem,1fr))]">
+    <ul class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2">
       <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-md border border-default px-3 py-3">
-        <div class="flex h-8 min-w-0 items-center gap-2">
+        <div class="flex min-h-11 min-w-0 items-center gap-2">
           <UTooltip :text="typeLabel(item)">
             <span class="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
               <Icon :name="storageTypeIcon(item.type)" class="size-5" />
@@ -296,7 +296,7 @@ function status(item: Row) {
             :label="status(item)"
             :tone="!item.enabled ? 'off' : item.status === 'ok' ? 'ok' : item.status === 'error' ? 'error' : 'off'"
           />
-          <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="displayName(item.name)">{{ displayName(item.name) }}</span>
+          <span class="min-w-0 flex-1 wrap-anywhere text-sm font-medium" :title="displayName(item.name)">{{ displayName(item.name) }}</span>
           <AppDropdownMenu
             :items="actions(item)"
           >

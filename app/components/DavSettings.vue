@@ -220,7 +220,8 @@ const saveUsername = async () => {
 </script>
 <template>
   <section class="flex min-w-0 flex-col gap-4">
-    <div class="flex items-center justify-end">
+    <div class="flex items-center gap-1 text-sm font-medium">
+      <span>{{ t("settings.davExamples") }}</span>
       <InfoHint :label="t('settings.davExamples')">
         <p>{{ t("settings.davHint") }}</p>
         <p class="break-all"><span class="font-medium">{{ t("settings.davExampleWindowsTitle") }}</span> {{ windowsHint }}</p>
@@ -235,7 +236,7 @@ const saveUsername = async () => {
     <template v-if="dav">
       <form class="flex min-w-0 flex-col gap-2" @submit.prevent="saveUsername">
         <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
-          <UFormField :label="t('settings.davUsername')" class="min-w-0 flex-1">
+          <UFormField :label="t('settings.davUsername')" class="min-w-0 flex-1" :ui="{ labelWrapper: 'justify-start gap-1' }">
             <template #hint>
               <InfoHint :label="t('settings.davUsername')">{{ t("settings.davUsernameHint") }}</InfoHint>
             </template>
@@ -257,13 +258,13 @@ const saveUsername = async () => {
         </UButton>
       </div>
       <ul v-if="dav.credentials.length" class="divide-y divide-default rounded-md border border-default">
-        <li v-for="credential in dav.credentials" :key="credential.id" class="flex h-16 min-w-0 items-center gap-2 px-3">
+        <li v-for="credential in dav.credentials" :key="credential.id" class="flex min-h-16 min-w-0 flex-wrap items-center gap-2 px-3 py-2">
           <StatusDot
             :label="t(credential.enabled ? 'settings.davEnabled' : 'settings.davDisabled')"
             :tone="credential.enabled ? 'ok' : 'off'"
           />
           <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium">{{ credential.note || t("settings.davDefault") }}</p>
+            <p class="wrap-anywhere text-sm font-medium">{{ credential.note || t("settings.davDefault") }}</p>
             <p class="truncate text-xs text-muted">
               <time v-if="credential.lastUsedAt !== null" :datetime="new Date(credential.lastUsedAt).toISOString()">
                 {{ formatRelative(credential.lastUsedAt, t, locale, Date.now(), { alwaysRelative: true }) }}
@@ -272,7 +273,8 @@ const saveUsername = async () => {
             </p>
           </div>
           <template v-if="credential.password">
-            <span class="hidden max-w-28 truncate font-mono text-xs sm:inline">{{ visible[credential.id] ? credential.password : "••••••••" }}</span>
+            <span v-if="!visible[credential.id]" aria-hidden="true" class="hidden font-mono text-xs @min-[36rem]/content:inline">••••••••</span>
+            <span class="order-last w-full wrap-anywhere font-mono text-xs @min-[36rem]/content:order-none @min-[36rem]/content:w-auto" v-show="visible[credential.id]">{{ credential.password }}</span>
             <UButton type="button" size="xs" color="neutral" variant="ghost" :icon="visible[credential.id] ? 'lucide:eye-off' : 'lucide:eye'" :aria-pressed="Boolean(visible[credential.id])" :aria-label="t(visible[credential.id] ? 'settings.davHide' : 'settings.davShow')" @click="toggleVisible(credential.id)" />
             <UButton type="button" size="xs" color="neutral" variant="ghost" icon="lucide:copy" :aria-label="t('settings.copy')" :loading="copying" @click="copyText(credential.password)" />
           </template>
