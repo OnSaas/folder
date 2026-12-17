@@ -12,7 +12,6 @@ const open = useActiveMenu(useId());
     :items="items"
     size="xl"
     :ui="{
-      content: 'z-50 w-64',
       itemLabel: 'text-sm font-light',
       itemLeadingIcon: '*:stroke-[1px]',
       itemTrailingIcon: '*:stroke-[1px]',

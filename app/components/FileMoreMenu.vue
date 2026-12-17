@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import type { DropdownMenuItem } from "@nuxt/ui";
+import type { FileMenuItem } from "~/utils/file-menu";
 
-defineProps<{ items: DropdownMenuItem[][]; busy?: boolean; disabled?: boolean }>();
+defineProps<{ items: FileMenuItem[][]; busy?: boolean; disabled?: boolean }>();
 const open = useActiveMenu(useId());
 </script>
 
 <template>
-  <AppDropdownMenu
+  <AppContextMenu
     v-model:open="open"
+    dropdown
+    :disabled="disabled || busy"
     :items="items"
   >
     <UButton
@@ -25,5 +27,5 @@ const open = useActiveMenu(useId());
       @dblclick.stop
       @keydown.enter.stop
     />
-  </AppDropdownMenu>
+  </AppContextMenu>
 </template>

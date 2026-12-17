@@ -10,6 +10,7 @@ type MenuFile = {
 type Translate = (key: string) => string;
 
 export type FileMenuHandlers = {
+  openFolder: () => void;
   select: () => void;
   favorite: () => void;
   trash: () => void;
@@ -24,7 +25,8 @@ export type FileMenuHandlers = {
   purge: () => void;
 };
 
-type MenuItem = {
+export type FileMenuItem = {
+  quick?: boolean;
   label?: string;
   icon?: string;
   color?: string;
@@ -34,7 +36,7 @@ type MenuItem = {
   disabled?: boolean;
   kbds?: string[];
   onSelect?: () => void;
-  children?: MenuItem[];
+  children?: FileMenuItem[];
 };
 
 export type SyncSubmenuHandlers = Pick<
@@ -43,14 +45,14 @@ export type SyncSubmenuHandlers = Pick<
 >;
 
 export type SyncSubmenuOptions = {
-  disableMoveAcross?: boolean;
+  hideMoveAcross?: boolean;
 };
 
 export function syncSubmenuItem(
   t: Translate,
   handlers: SyncSubmenuHandlers,
   options: SyncSubmenuOptions = {}
-): MenuItem {
+): FileMenuItem {
   return {
     label: t("operations.sync"),
     icon: "lucide:refresh-cw",
@@ -60,12 +62,11 @@ export function syncSubmenuItem(
         icon: "lucide:copy",
         onSelect: handlers.crossCopy,
       },
-      {
+      ...(!options.hideMoveAcross ? [{
         label: t("operations.moveAcross"),
         icon: "lucide:folder-input",
-        ...(options.disableMoveAcross ? { disabled: true } : {}),
         onSelect: handlers.crossMove,
-      },
+      }] : []),
       {
         label: t("operations.newSyncTask"),
         icon: "lucide:refresh-cw",
@@ -79,78 +80,88 @@ export function fileMenuGroups(
   file: MenuFile,
   t: Translate,
   handlers: FileMenuHandlers,
-  selected = false
-): MenuItem[][] {
+  selected = false,
+  batch = false
+): FileMenuItem[][] {
+  const selection: FileMenuItem = {
+    label: selected ? t("file.deselect") : t("file.select"),
+    icon: selected ? "lucide:square-check" : "lucide:square",
+    onSelect: handlers.select,
+  };
+
   if (file.deletedAt) {
     return [
       [
         {
+          quick: true,
           label: t("file.restore"),
           icon: "lucide:undo-2",
           onSelect: handlers.restore,
         },
-      ],
-      [
         {
+          quick: true,
           label: t("file.deleteForever"),
           icon: "lucide:trash-2",
           color: "error",
           onSelect: handlers.purge,
         },
       ],
+      ...(batch ? [[selection]] : []),
     ];
   }
 
+  const trash: FileMenuItem = {
+    quick: true,
+    label: t("file.moveToTrash"),
+    icon: "lucide:trash",
+    color: "error",
+    onSelect: handlers.trash,
+  };
+  if (batch) return [[trash], [selection]];
+
   const folder = file.type === "folder";
-  const open: MenuItem[] = [
+  const quickActions: FileMenuItem[] = [
     {
+      quick: true,
       label: t("file.open"),
-      icon: "lucide:eye",
-      type: "link",
-      href: `/preview/${file.path}`,
-      target: "_blank",
-      disabled: folder,
-    },
-    ...(folder
-      ? []
-      : [
-          {
-            label: t("file.openWith"),
-            icon: "lucide:external-link",
-            children: [
-              {
-                label: t("file.editor"),
-                icon: "i-lucide-monitor",
-                disabled: true,
-              },
-            ],
-          },
-        ]),
-    {
-      label: t("file.download"),
-      icon: "i-lucide-download",
-      href: `/api/files/download/${file.id}`,
-      target: "_blank",
-    },
-  ];
-  const edit: MenuItem[] = [
-    {
-      label: selected ? t("file.deselect") : t("file.select"),
-      icon: selected ? "lucide:square-check" : "lucide:square",
-      onSelect: handlers.select,
+      icon: folder ? "lucide:folder-open" : "lucide:eye",
+      ...(folder
+        ? { onSelect: handlers.openFolder }
+        : { href: `/preview/${file.path}`, target: "_blank" }),
     },
     {
-      label: file.isFavorite ? t("file.removeFavorite") : t("file.addFavorite"),
-      icon: "lucide:star",
-      color: file.isFavorite ? "error" : undefined,
-      onSelect: handlers.favorite,
-    },
-    {
+      quick: true,
       label: t("file.rename"),
       icon: "lucide:pencil",
-      kbds: ["meta", "R"],
       onSelect: handlers.rename,
     },
+    {
+      quick: true,
+      label: file.isFavorite ? t("file.removeFavorite") : t("file.addFavorite"),
+      icon: file.isFavorite ? "lucide:star-off" : "lucide:star",
+      onSelect: handlers.favorite,
+    },
+    ...(!folder ? [{
+      quick: true,
+      label: t("file.download"),
+      icon: "lucide:download",
+      href: `/api/files/download/${file.id}`,
+      target: "_blank",
+    }] : []),
+    trash,
+  ];
+
+  const details: FileMenuItem[] = [
+    ...(!folder ? [{
+      label: t("file.openWith"),
+      icon: "lucide:external-link",
+      children: [{
+        label: t("file.editor"),
+        icon: "i-lucide-monitor",
+        disabled: true,
+      }],
+    }] : []),
+    selection,
     {
       label: t("file.makeCopy"),
       icon: "lucide:copy",
@@ -163,23 +174,15 @@ export function fileMenuGroups(
       onSelect: handlers.move,
     },
   ];
-  const sync: MenuItem[] = [syncSubmenuItem(t, handlers)];
-  const retention: MenuItem[] = folder && handlers.retention
-    ? [
-        {
-          label: t("retention.title"),
-          icon: "lucide:history",
-          onSelect: handlers.retention,
-        },
-      ]
-    : [];
-  const danger: MenuItem[] = [
-    {
-      label: t("file.moveToTrash"),
-      icon: "lucide:trash",
-      kbds: ["meta", "backspace"],
-      onSelect: handlers.trash,
-    },
+
+  return [
+    quickActions,
+    details,
+    [syncSubmenuItem(t, handlers)],
+    ...(folder && handlers.retention ? [[{
+      label: t("retention.title"),
+      icon: "lucide:history",
+      onSelect: handlers.retention,
+    }]] : []),
   ];
-  return [open, edit, sync, retention, danger].filter((group) => group.length > 0);
 }

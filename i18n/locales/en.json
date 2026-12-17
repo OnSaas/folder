@@ -103,7 +103,7 @@
     "favoriteAdded": "Favorited",
     "favoriteRemoved": "Unfavorited",
     "moveTo": "Move",
-    "moveToTrash": "Delete",
+    "moveToTrash": "Move to trash",
     "select": "Select",
     "deselect": "Deselect",
     "clearSelection": "Clear selection",

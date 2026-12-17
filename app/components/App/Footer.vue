@@ -46,7 +46,7 @@ watch([deleting, restoring, purging], (flags) => {
         @click="openMove(menuFile)"
       />
       <UButton
-        v-if="menuFile && !onTrash"
+        v-if="menuFile && menuFile.type !== 'folder' && !onTrash"
         icon="lucide:download"
         size="sm"
         color="neutral"
@@ -70,7 +70,7 @@ watch([deleting, restoring, purging], (flags) => {
         class="shrink-0 max-sm:min-h-11 max-sm:min-w-11"
         @click="openCopy(menuFile)"
       />
-      <AppDropdownMenu v-if="menuSource" v-model:open="menuOpen" :items="menuItems">
+      <AppContextMenu v-if="menuSource" dropdown v-model:open="menuOpen" :items="menuItems">
         <UButton
           icon="lucide:ellipsis"
           size="sm"
@@ -80,7 +80,7 @@ watch([deleting, restoring, purging], (flags) => {
           :aria-label="t('file.more')"
           :loading="menuBusy"
         />
-      </AppDropdownMenu>
+      </AppContextMenu>
       <UButton
         v-if="onTrash"
         :loading="restoring"

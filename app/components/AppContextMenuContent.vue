@@ -1,6 +1,5 @@
 <script setup>
 import { computed, toRef } from "vue";
-import { ContextMenu } from "reka-ui/namespaced";
 import { useForwardPropsEmits } from "reka-ui";
 import { reactiveOmit, createReusableTemplate } from "@vueuse/core";
 import { useAppConfig } from "#imports";
@@ -10,6 +9,7 @@ import { omit, get, isArrayOfArray } from "@nuxt/ui/utils";
 import { pickLinkProps } from "@nuxt/ui/utils/link";
 
 const props = defineProps({
+  menu: { type: Object, required: true },
   items: { type: null, required: false },
   portal: { type: [Boolean, String], required: false, skipCheck: true },
   sub: { type: Boolean, required: false },
@@ -42,13 +42,29 @@ const slots = defineSlots();
 const { dir } = useLocale();
 const appConfig = useAppConfig();
 const portalProps = usePortal(toRef(() => props.portal));
-const contentProps = useForwardPropsEmits(reactiveOmit(props, "sub", "items", "portal", "labelKey", "checkedIcon", "loadingIcon", "externalIcon", "class", "ui", "uiOverride"), emits);
+const contentProps = useForwardPropsEmits(reactiveOmit(props, "sub", "menu", "items", "portal", "labelKey", "checkedIcon", "loadingIcon", "externalIcon", "class", "ui", "uiOverride"), emits);
 const proxySlots = omit(slots, ["default"]);
 const [DefineItemTemplate, ReuseItemTemplate] = createReusableTemplate();
 const childrenIcon = computed(() => dir.value === "rtl" ? appConfig.ui.icons.chevronLeft : appConfig.ui.icons.chevronRight);
-const groups = computed(
-  () => props.items?.length ? isArrayOfArray(props.items) ? props.items : [props.items] : []
+const groups = computed(() =>
+  props.items?.length ? isArrayOfArray(props.items) ? props.items : [props.items] : []
 );
+const quickActions = computed(() => props.sub ? [] : groups.value.flat().filter(item => item.quick));
+const listGroups = computed(() => props.sub
+  ? groups.value
+  : groups.value.map(group => group.filter(item => !item.quick)).filter(group => group.length)
+);
+
+function navigateQuickActions(event) {
+  if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  const items = [...event.currentTarget.querySelectorAll('[role="menuitem"]:not([data-disabled])')];
+  const index = items.indexOf(document.activeElement);
+  if (index < 0) return;
+  const step = (event.key === "ArrowRight") === (dir.value !== "rtl") ? 1 : -1;
+  event.preventDefault();
+  event.stopPropagation();
+  items[(index + step + items.length) % items.length].focus();
+}
 </script>
 
 <template>
@@ -76,26 +92,65 @@ const groups = computed(
           </span>
         </slot>
 
-        <ContextMenu.ItemIndicator as-child>
+        <component :is="menu.ItemIndicator" as-child>
           <UIcon :name="checkedIcon || appConfig.ui.icons.check" :class="ui.itemTrailingIcon({ class: [uiOverride?.itemTrailingIcon, item.ui?.itemTrailingIcon], color: item?.color })" />
-        </ContextMenu.ItemIndicator>
+        </component>
       </span>
     </slot>
   </DefineItemTemplate>
 
-  <ContextMenu.Portal v-bind="portalProps">
-    <component :is="sub ? ContextMenu.SubContent : ContextMenu.Content" :class="props.class" v-bind="contentProps">
+  <component :is="menu.Portal" v-bind="portalProps">
+    <component :is="sub ? menu.SubContent : menu.Content" :class="props.class" v-bind="contentProps">
       <slot name="content-top" />
 
       <div role="presentation" :class="ui.viewport({ class: uiOverride?.viewport })">
-        <ContextMenu.Group v-for="(group, groupIndex) in groups" :key="`group-${groupIndex}`" :class="ui.group({ class: uiOverride?.group })">
+        <component
+          :is="menu.Group"
+          v-if="quickActions.length"
+          data-file-quick-actions
+          :class="ui.group({ class: [uiOverride?.group, 'flex gap-0.5'] })"
+          @keydown="navigateQuickActions"
+        >
+          <component
+            :is="menu.Item"
+            v-for="item in quickActions"
+            :key="get(item, labelKey)"
+            as-child
+            :disabled="item.disabled"
+            :text-value="get(item, labelKey)"
+            @select="item.onSelect"
+          >
+            <ULink v-slot="{ active, ...slotProps }" v-bind="pickLinkProps(item)" custom>
+              <ULinkBase
+                v-bind="slotProps"
+                :aria-label="get(item, labelKey)"
+                :title="get(item, labelKey)"
+                :class="[
+                  'flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-md outline-none',
+                  'data-highlighted:bg-elevated hover:bg-elevated data-disabled:pointer-events-none data-disabled:opacity-50',
+                  item.color === 'error'
+                    ? 'text-error data-highlighted:bg-error/10 hover:bg-error/10'
+                    : 'text-highlighted',
+                ]"
+              >
+                <UIcon
+                  :name="item.loading ? loadingIcon || appConfig.ui.icons.loading : item.icon"
+                  :class="['size-5 shrink-0', item.loading && 'animate-spin']"
+                  aria-hidden="true"
+                />
+              </ULinkBase>
+            </ULink>
+          </component>
+        </component>
+        <component :is="menu.Group" v-for="(group, groupIndex) in listGroups" :key="`group-${groupIndex}`" :class="ui.group({ class: uiOverride?.group })">
           <template v-for="(item, index) in group" :key="`group-${groupIndex}-${index}`">
-            <ContextMenu.Label v-if="item.type === 'label'" :class="ui.label({ class: [uiOverride?.label, item.ui?.label, item.class] })">
+            <component :is="menu.Label" v-if="item.type === 'label'" :class="ui.label({ class: [uiOverride?.label, item.ui?.label, item.class] })">
               <ReuseItemTemplate :item="item" :index="index" />
-            </ContextMenu.Label>
-            <ContextMenu.Separator v-else-if="item.type === 'separator'" :class="ui.separator({ class: [uiOverride?.separator, item.ui?.separator, item.class] })" />
-            <ContextMenu.Sub v-else-if="item?.children?.length" :open="item.open" :default-open="item.defaultOpen">
-              <ContextMenu.SubTrigger
+            </component>
+            <component :is="menu.Separator" v-else-if="item.type === 'separator'" :class="ui.separator({ class: [uiOverride?.separator, item.ui?.separator, item.class] })" />
+            <component :is="menu.Sub" v-else-if="item?.children?.length" :open="item.open" :default-open="item.defaultOpen">
+              <component
+                :is="menu.SubTrigger"
                 as="button"
                 type="button"
                 :disabled="item.disabled"
@@ -103,10 +158,11 @@ const groups = computed(
                 :class="ui.item({ class: [uiOverride?.item, item.ui?.item, item.class], color: item?.color })"
               >
                 <ReuseItemTemplate :item="item" :index="index" />
-              </ContextMenu.SubTrigger>
+              </component>
 
               <AppContextMenuContent
                 sub
+                :menu="menu"
                 :class="props.class"
                 :ui="ui"
                 :ui-override="uiOverride"
@@ -123,8 +179,9 @@ const groups = computed(
                   <slot :name="name" v-bind="slotData" />
                 </template>
               </AppContextMenuContent>
-            </ContextMenu.Sub>
-            <ContextMenu.CheckboxItem
+            </component>
+            <component
+                :is="menu.CheckboxItem"
               v-else-if="item.type === 'checkbox'"
               :model-value="item.checked"
               :disabled="item.disabled"
@@ -134,8 +191,9 @@ const groups = computed(
               @select="item.onSelect"
             >
               <ReuseItemTemplate :item="item" :index="index" />
-            </ContextMenu.CheckboxItem>
-            <ContextMenu.Item
+            </component>
+            <component
+              :is="menu.Item"
               v-else
               as-child
               :disabled="item.disabled"
@@ -147,14 +205,14 @@ const groups = computed(
                   <ReuseItemTemplate :item="item" :active="active" :index="index" />
                 </ULinkBase>
               </ULink>
-            </ContextMenu.Item>
+            </component>
           </template>
-        </ContextMenu.Group>
+        </component>
       </div>
 
       <slot />
 
       <slot name="content-bottom" />
     </component>
-  </ContextMenu.Portal>
+  </component>
 </template>
