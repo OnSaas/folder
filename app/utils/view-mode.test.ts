@@ -75,8 +75,8 @@ describe("view mode consumers", () => {
     assert.doesNotMatch(view, /table:/);
   });
 
-  it("gives the grid responsive columns per breakpoint", () => {
-    assert.match(view, /grid: "[^"]*grid-cols-2[^"]*sm:grid-cols-3[^"]*lg:grid-cols-4[^"]*xl:grid-cols-5[^"]*2xl:grid-cols-6/);
+  it("gives the grid responsive columns based on the content width", () => {
+    assert.match(view, /grid: "[^"]*grid-cols-2[^"]*@min-\[29rem\]\/content:grid-cols-3[^"]*@min-\[43rem\]\/content:grid-cols-4[^"]*@min-\[57rem\]\/content:grid-cols-5[^"]*@min-\[71rem\]\/content:grid-cols-6/);
   });
 });
 

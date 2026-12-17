@@ -53,9 +53,9 @@ onMounted(async () => {
   <AppMain :title="file.name" :parent="parent" :hide-title="!canPreview">
     <div
       v-if="canPreview"
-      class="grid min-w-0 overflow-hidden rounded-xl border border-default bg-elevated md:grid-cols-[minmax(0,1fr)_18rem]"
+      class="grid min-w-0 overflow-hidden rounded-xl border border-default bg-elevated @min-[48rem]/content:grid-cols-[minmax(0,1fr)_18rem]"
     >
-      <div class="flex min-h-48 min-w-0 flex-col items-center justify-center bg-muted p-3 sm:p-5 md:min-h-[60dvh]">
+      <div class="flex min-h-48 min-w-0 flex-col items-center justify-center bg-muted p-3 sm:p-5 @min-[48rem]/content:min-h-[60dvh]">
         <img
           v-if="preview.kind === 'image'"
           :src="previewUrl"
@@ -96,7 +96,7 @@ onMounted(async () => {
         >{{ text }}</pre>
         <p v-else role="status" class="text-sm text-muted">{{ $t("file.previewLoading") }}</p>
       </div>
-      <aside class="min-w-0 border-t border-default p-4 md:border-t-0 md:border-l">
+      <aside class="min-w-0 border-t border-default p-4 @min-[48rem]/content:border-t-0 @min-[48rem]/content:border-l">
         <FileInfo :file="file" :kind="preview.type" />
         <FileDownloadButton :url="downloadUrl" :name="file.name" class="mt-4" />
       </aside>

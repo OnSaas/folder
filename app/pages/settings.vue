@@ -45,44 +45,24 @@ useSeoMeta({ title: t("settings.title") });
 </script>
 <template>
   <AppMain :title="t('settings.title')">
-    <div class="flex min-w-0 flex-col gap-8 md:flex-row md:gap-10">
-      <nav class="shrink-0 md:w-44" :aria-label="t('settings.title')">
-        <div class="hidden flex-col gap-1 md:flex">
-          <button
-            v-for="section in sections"
-            :key="section.key"
-            type="button"
-            :aria-current="active === section.key ? 'page' : undefined"
-            :class="[
-              'flex min-h-11 items-center gap-2 rounded-md px-3 text-left text-sm sm:min-h-9',
-              active === section.key
-                ? 'bg-primary/10 font-medium text-primary'
-                : 'hover:bg-elevated',
-            ]"
-            @click="select(section.key)"
-          >
-            <Icon :name="section.icon" class="size-4 opacity-70" />
-            {{ section.label }}
-          </button>
-        </div>
-        <div class="flex gap-1 overflow-x-auto md:hidden max-sm:flex-wrap max-sm:overflow-x-visible">
-          <button
-            v-for="section in sections"
-            :key="section.key"
-            type="button"
-            :aria-current="active === section.key ? 'page' : undefined"
-            :class="[
-              'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap',
-              active === section.key
-                ? 'bg-primary/10 font-medium text-primary'
-                : 'hover:bg-elevated',
-            ]"
-            @click="select(section.key)"
-          >
-            <Icon :name="section.icon" class="size-4 opacity-70" />
-            {{ section.label }}
-          </button>
-        </div>
+    <div class="flex min-w-0 flex-col gap-6 @min-[52rem]/content:flex-row @min-[52rem]/content:gap-10">
+      <nav class="flex flex-wrap gap-1 @min-[52rem]/content:w-44 @min-[52rem]/content:shrink-0 @min-[52rem]/content:flex-col" :aria-label="t('settings.title')">
+        <button
+          v-for="section in sections"
+          :key="section.key"
+          type="button"
+          :aria-current="active === section.key ? 'page' : undefined"
+          :class="[
+            'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-left text-sm @min-[52rem]/content:pointer-fine:min-h-9',
+            active === section.key
+              ? 'bg-primary/10 font-medium text-primary'
+              : 'hover:bg-elevated',
+          ]"
+          @click="select(section.key)"
+        >
+          <Icon :name="section.icon" class="size-4 shrink-0 opacity-70" />
+          {{ section.label }}
+        </button>
       </nav>
 
       <div class="flex min-w-0 max-w-3xl grow flex-col gap-8">

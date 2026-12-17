@@ -122,7 +122,7 @@ const onUpload = async (event: Event) => {
           </UButton>
           <label class="flex-1 sm:flex-initial">
             <span
-              class="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8"
+              class="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8 [@media(pointer:coarse)]:min-h-11"
             >
               <Icon :name="uploading ? 'lucide:loader-circle' : 'lucide:upload'" :class="{ 'animate-spin': uploading }" class="size-4" />
               {{ t(uploading ? "common.loading" : "settings.uploadHere") }}
@@ -141,23 +141,23 @@ const onUpload = async (event: Event) => {
 
       <div
         v-if="dir === 'row' && items.length"
-        class="hidden rounded-t-lg border border-b-0 border-default bg-muted sm:block"
+        class="hidden rounded-t-lg border border-b-0 border-default bg-muted @min-[36rem]/content:block"
       >
         <div :class="[FILE_LIST_GRID, 'py-2 text-xs text-muted']">
-          <span class="min-w-0 truncate pl-11">{{ t("sort.name") }}</span>
+          <span class="min-w-0 truncate pl-11 [@media(pointer:coarse)]:pl-14">{{ t("sort.name") }}</span>
           <span class="min-w-0 truncate">{{ t("file.size") }}</span>
           <span class="min-w-0 truncate">{{ t("sort.modified") }}</span>
           <span class="flex min-w-0 items-center justify-center" :title="t('file.type')">
             <Icon name="lucide:shapes" class="size-3.5" />
             <span class="sr-only">{{ t("file.type") }}</span>
           </span>
-          <span aria-hidden="true" />
+          <span aria-hidden="true" class="w-8 max-sm:w-11 [@media(pointer:coarse)]:w-11" />
         </div>
       </div>
       <AppView
         v-if="items.length"
         :name="view"
-        :class="dir === 'row' ? 'sm:rounded-t-none sm:border-t-0' : ''"
+        :class="dir === 'row' ? '@min-[36rem]/content:rounded-t-none @min-[36rem]/content:border-t-0' : ''"
         :loading="false"
       >
         <MountFile

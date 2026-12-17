@@ -32,7 +32,7 @@ const hasFilters = computed(() => {
 });
 </script>
 <template>
-  <AppPopover v-model:open="open" arrow modal :ui="{ content: 'pointer-events-auto z-50' }">
+  <AppPopover v-model:open="open" arrow modal :ui="{ content: 'pointer-events-auto z-50 overflow-y-auto' }">
     <UChip :show="hasFilters" inset>
       <UButton
         icon="lucide:filter"
@@ -54,7 +54,7 @@ const hasFilters = computed(() => {
           @click.stop="open = false"
         />
       </Teleport>
-      <div class="flex flex-col gap-4 p-4 w-48">
+      <div class="flex w-max max-w-full flex-col gap-4 p-4">
         <USwitch v-model="filters.drive" :label="$t('filter.entireDrive')" />
         <USelect
           v-model="filters.contentType"
@@ -63,7 +63,7 @@ const hasFilters = computed(() => {
           :items="fileTypeOptions"
           variant="outline"
         />
-        <div class="flex flex-row items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <UButton color="primary" variant="solid" @click="onApply">
             {{ $t("common.apply") }}
           </UButton>

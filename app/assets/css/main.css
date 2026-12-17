@@ -117,14 +117,16 @@ body {
   100% { transform: translateX(280%); }
 }
 
-@media (max-width: 639px) {
+@media (width < 640px), (pointer: coarse) {
   button:not([role="switch"]):not([role="radio"]):not([role="checkbox"]),
+  .folder-button,
   [role="button"],
   [role="menuitem"],
   [role="menuitemcheckbox"],
   [role="menuitemradio"],
   [role="option"],
-  [role="tab"] {
+  [role="tab"],
+  [role="combobox"]:not(input) {
     min-width: 2.75rem;
     min-height: 2.75rem;
   }
@@ -205,9 +207,72 @@ body:has([role="dialog"][data-state="open"]) .folder-toast-placement {
   scroll-padding-block: 0.5rem;
 }
 
+.folder-select-panel {
+  max-width: var(--reka-popper-available-width, calc(100vw - 1rem));
+  max-height: min(15rem, var(--reka-popper-available-height, calc(100dvh - 1rem)));
+}
+
 /* Nuxt UI portals select panels next to the dialog, outside its scroll area. */
 body:has(.folder-modal-sheet[data-state="open"]) .folder-select-panel {
   z-index: 40;
+}
+
+.file-grid-caption [data-file-name] > :first-child {
+  min-height: 2lh;
+}
+
+.file-grid-caption [data-file-name] > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container content (width < 27rem) {
+  .file-grid-caption [data-file-menu] {
+    position: absolute;
+    inset-block-start: 0.25rem;
+    inset-inline-end: 0.25rem;
+    z-index: 20;
+    background-color: var(--ui-bg-elevated);
+  }
+
+  [data-file-card]:has(.file-grid-caption) [data-retention-badge] {
+    inset-inline-start: 0.25rem;
+    inset-inline-end: auto;
+  }
+
+  .file-grid-caption [data-file-menu]:hover,
+  .file-grid-caption [data-file-menu][data-state="open"] {
+    background-color: var(--ui-bg-accented);
+  }
+}
+
+.folder-modal-sheet :is(.folder-modal-header, .folder-modal-footer) {
+  flex-shrink: 0;
+}
+
+.folder-modal-sheet .folder-modal-heading {
+  min-width: 0;
+  padding-inline-end: 2rem;
+  overflow-wrap: anywhere;
+}
+
+.folder-modal-sheet .folder-modal-footer {
+  flex-wrap: wrap;
+}
+
+@media (width >= 640px) and (height <= 480px) {
+  .folder-modal-sheet {
+    max-height: calc(100dvh - max(0.75rem, env(safe-area-inset-top)) - max(0.75rem, env(safe-area-inset-bottom)));
+  }
+
+  .folder-modal-sheet :is(.folder-modal-header, .folder-modal-footer) {
+    padding-block: 0.5rem;
+  }
+
+  .folder-modal-sheet .folder-modal-close {
+    top: 0.5rem;
+  }
 }
 
 @media (width < 640px) {
@@ -227,22 +292,8 @@ body:has(.folder-modal-sheet[data-state="open"]) .folder-select-panel {
     overscroll-behavior: contain;
   }
 
-  .folder-modal-sheet :is(.folder-modal-header, .folder-modal-footer) {
-    flex-shrink: 0;
-  }
-
-  .folder-modal-sheet .folder-modal-heading {
-    min-width: 0;
-    padding-inline-end: 2rem;
-    overflow-wrap: anywhere;
-  }
-
   .folder-modal-sheet .folder-modal-body {
     /* Keep a scrollable area even when the keyboard leaves very little room. */
     min-height: 3.5rem;
-  }
-
-  .folder-modal-sheet .folder-modal-footer {
-    flex-wrap: wrap;
   }
 }

@@ -202,7 +202,7 @@ async function submitCopy() {
         'isolate w-full min-w-0 cursor-pointer',
         dir === 'col'
           ? [
-              'flex h-full flex-col items-stretch overflow-hidden rounded-lg border bg-elevated',
+              'relative flex h-full flex-col items-stretch overflow-hidden rounded-lg border bg-elevated',
               selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented',
             ]
           : [FILE_LIST_GRID, 'min-h-11', selected ? 'bg-primary/10' : 'hover:bg-muted'],
@@ -215,7 +215,7 @@ async function submitCopy() {
           data-file-upper
           :class="[
             'relative shrink-0 overflow-hidden bg-muted',
-            dir === 'col' ? 'h-16 w-full' : 'size-8 rounded-md',
+            dir === 'col' ? 'h-16 w-full' : 'size-8 rounded-md max-sm:size-11 [@media(pointer:coarse)]:size-11',
           ]"
         >
           <Icon
@@ -230,14 +230,11 @@ async function submitCopy() {
             data-file-select
             :aria-label="`${t(dir === 'col' ? 'file.open' : 'file.select')}: ${displayName(item.name)}`"
             :aria-pressed="dir === 'col' ? undefined : selected"
-            :class="[
-              'absolute z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
-              dir === 'col' ? 'top-1/2 left-1/2 size-8 -translate-x-1/2 -translate-y-1/2 rounded-md' : 'inset-0',
-            ]"
+            class="absolute inset-0 z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             @click.stop="onCardClick"
           />
         </div>
-        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'min-h-11 px-2.5' : 'flex-1']">
+        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'file-grid-caption min-h-11 px-2.5 py-1.5' : 'flex-1']">
           <button
             type="button"
             data-file-name
@@ -247,18 +244,18 @@ async function submitCopy() {
             :aria-pressed="dir === 'col' ? selected : undefined"
             @click.stop="onCardClick"
           >
-            <span class="block truncate text-sm font-medium">{{ displayName(item.name) }}</span>
+            <span class="line-clamp-2 wrap-anywhere text-sm font-medium">{{ displayName(item.name) }}</span>
             <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">{{ sizeLabel }}</span>
-            <span v-else class="block truncate text-xs text-muted tabular-nums sm:hidden">{{ sizeLabel }}</span>
+            <span v-else class="block truncate text-xs text-muted tabular-nums @min-[36rem]/content:hidden">{{ sizeLabel }}</span>
           </button>
           <Icon v-if="readonly" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
           <FileMoreMenu v-if="dir === 'col'" :items="busy ? [] : menuItems" />
         </div>
       </div>
       <template v-if="dir === 'row'">
-        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums sm:block">{{ sizeLabel }}</span>
-        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums sm:block">{{ when || "—" }}</span>
-        <span class="hidden min-w-0 items-center justify-center sm:flex" :title="typeLabel">
+        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block">{{ sizeLabel }}</span>
+        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block">{{ when || "—" }}</span>
+        <span class="hidden min-w-0 items-center justify-center @min-[36rem]/content:flex" :title="typeLabel">
           <Icon :name="kindIcon" class="size-4" />
         </span>
         <FileMoreMenu :items="busy ? [] : menuItems" />

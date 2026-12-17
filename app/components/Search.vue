@@ -52,7 +52,7 @@ const groups = computed(() => [
     v-model:open="open"
     :content="{ align: 'center' }"
     :ui="{
-      content: 'w-[min(36rem,calc(100vw-2rem))] max-w-full',
+      content: 'w-[min(36rem,calc(100vw-2rem))] max-w-full overflow-hidden',
     }"
   >
     <UButton
@@ -74,10 +74,10 @@ const groups = computed(() => [
         v-model:search-term="searchTerm"
         :loading="status === 'pending'"
         :groups="groups"
-        class="flex-1"
+        class="min-h-0 flex-1 [&_[role=option]]:min-w-0"
       >
         <template #empty="{ searchTerm: query }">
-          {{ query ? $t("search.noMatch", { q: query }) : $t("search.noData") }}
+          <span class="wrap-anywhere">{{ query ? $t("search.noMatch", { q: query }) : $t("search.noData") }}</span>
         </template>
       </UCommandPalette>
     </template>

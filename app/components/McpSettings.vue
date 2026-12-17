@@ -76,10 +76,9 @@ function toggleVisibility(id: string) {
 
 <template>
   <section class="flex min-w-0 flex-col gap-4">
-    <div class="flex items-center justify-between gap-3">
-      <SectionTitle icon="lucide:plug" :title="t('settings.mcpTitle')" />
+    <SectionTitle icon="lucide:plug" :title="t('settings.mcpTitle')">
       <InfoHint :label="t('settings.mcpTitle')">{{ t("settings.mcpHint") }}</InfoHint>
-    </div>
+    </SectionTitle>
 
     <CopyField :label="t('settings.mcpEndpoint')" :value="endpoint" wrap />
 
