@@ -11,6 +11,11 @@ export default defineAppConfig({
         leadingIcon: "*:stroke-[1.75px]",
         trailingIcon: "*:stroke-[1.75px]",
       },
+      variants: {
+        square: {
+          true: "justify-center",
+        },
+      },
       defaultVariants: {
         color: "primary",
         variant: "outline",

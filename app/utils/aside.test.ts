@@ -109,7 +109,8 @@ describe("aside layout", () => {
   it("scrolls the aside instead of compressing groups under usage", () => {
     assert.match(source, /id="app-aside"[\s\S]*?overflow-y-auto/);
     assert.doesNotMatch(source, /\bmin-h-0\s+flex-1\s+flex-col\b/);
-    assert.match(source, /class="flex flex-1 flex-col"/);
+    assert.match(source, /<nav class="flex flex-1 flex-col gap-2">/);
+    assert.match(source, /group.key === 'system' && 'mt-auto'/);
     assert.match(source, /class="mt-3 shrink-0 border-t border-default pt-3"/);
   });
 });

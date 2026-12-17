@@ -18,16 +18,16 @@ const summaryText = computed(() =>
 </script>
 <template>
   <div
-    class="flex flex-col gap-1.5 px-1 py-1 text-xs text-muted"
+    class="flex flex-col gap-1.5 rounded-md bg-elevated/60 px-2.5 py-2 text-xs text-muted"
     :title="summaryText"
     :aria-label="summaryText"
   >
-    <div class="flex min-w-0 items-center gap-1.5">
-      <Icon name="lucide:hard-drive" class="size-3.5 shrink-0" />
+    <div class="flex min-w-0 items-center gap-2.5">
+      <Icon name="lucide:hard-drive" class="size-4 shrink-0" />
       <span class="min-w-0 flex-1 truncate font-medium text-default">{{ t("usage.storage") }}</span>
       <span class="shrink-0 tabular-nums">{{ percentText }}</span>
     </div>
-    <div class="h-1 w-full overflow-hidden rounded-full bg-elevated" role="presentation">
+    <div class="h-1 w-full overflow-hidden rounded-full bg-muted" role="presentation">
       <div class="h-full rounded-full bg-(--folder-accent)" :style="{ width: `${usedPercentage}%` }" />
     </div>
     <div class="tabular-nums">{{ t("usage.usedOf", { used: usedText, limit: limitText }) }}</div>
