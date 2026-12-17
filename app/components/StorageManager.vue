@@ -258,7 +258,7 @@ function status(item: Row) {
     </div>
 
     <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic")) }}</p>
-    <ul class="flex flex-col gap-2">
+    <ul class="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(18rem,1fr))]">
       <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-md border border-default px-3 py-3">
         <div class="flex h-8 min-w-0 items-center gap-2">
           <UTooltip :text="typeLabel(item)">
