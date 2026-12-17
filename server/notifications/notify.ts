@@ -1,3 +1,4 @@
+import { dispatchTelegram, telegramRecipient } from "../telegram/notify";
 import type { SyncRun } from "../storage/types";
 import { sendSyncMessage } from "../sync/queue";
 import { deliver, notificationForRun, type Notification } from "./delivery";
@@ -10,7 +11,9 @@ type Waitable = {
 
 type Recipient = { id: string; revision: string };
 
-export async function dispatchNotification(notification: Notification, recipients: Recipient[]) {
+export async function dispatchNotification(notification: Notification, recipients: Recipient[], telegram?: string) {
+  if (telegram) await dispatchTelegram(notification, telegram);
+  if (!recipients.length) return;
   const { siteId, webhooks } = await readWebhooks();
   const hooks = webhooks.filter(hook => recipients.some(row => row.id === hook.id && row.revision === hook.revision));
 
@@ -41,12 +44,19 @@ export async function notifyRun(run: SyncRun, name: string, event?: Waitable, au
     const recipients = matching
       .filter((hook, index) => eligible(hook, eventType, states[index]))
       .map(({ id, revision }) => ({ id, revision }));
-    if (!recipients.length) return;
+    const telegram = await telegramRecipient(notification).catch(() => {
+      console.warn("Telegram settings unavailable");
+      return undefined;
+    });
+    if (!recipients.length && !telegram) return;
     try {
-      if (await sendSyncMessage({ type: "webhook", notification, recipients })) return;
+      if (await sendSyncMessage({ type: "webhook", notification, recipients, telegram })) return;
     } catch {
       console.warn("Webhook queue unavailable", notification.id);
     }
+    const telegramTask = telegram ? dispatchTelegram(notification, telegram).catch(() => console.warn("Telegram dispatch failed")) : undefined;
+    if (telegramTask && event?.waitUntil) event.waitUntil(telegramTask);
+    else if (telegramTask && event?.context?.waitUntil) event.context.waitUntil(telegramTask);
     await dispatchNotification(notification, recipients);
   })().catch(() => console.warn("Webhook dispatch failed", notification.id));
 

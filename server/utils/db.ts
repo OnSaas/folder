@@ -331,7 +331,7 @@ export const searchFiles = async (bucketName: string, query: string, requestedLi
   return fileRepository.selectByUser(ownerId, file => {
     if (file.bucketName !== bucketName || file.deletedAt || isHiddenUserPath(bucketName, file.path) ||
         !file.name.toLowerCase().includes(q)) return;
-    return { id: file.id, name: file.name, path: toDisplayPath(bucketName, file.path), type: file.type };
+    return { id: file.id, name: file.name, path: toDisplayPath(bucketName, file.path), type: file.type, size: file.size };
   }, limit, schedule);
 };
 

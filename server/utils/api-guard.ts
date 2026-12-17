@@ -1,3 +1,5 @@
+import { TELEGRAM_WEBHOOK_PATH } from "../../shared/telegram";
+
 const PROTECTED_PREFIXES = ["/api/", "/preview/", "/upload/"];
 
 export function isRetiredPublicPath(path: string) {
@@ -5,7 +7,7 @@ export function isRetiredPublicPath(path: string) {
 }
 
 export function isOpenApiPath(path: string) {
-  return path === "/api/auth/login" || path.startsWith("/api/auth/login/");
+  return path === TELEGRAM_WEBHOOK_PATH || path === "/api/auth/login" || path.startsWith("/api/auth/login/");
 }
 
 export function shouldProtectApi(path: string) {
