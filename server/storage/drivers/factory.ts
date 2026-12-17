@@ -2,7 +2,7 @@ import type { DriverType, StorageDriver } from "./types";
 import { S3Driver } from "./s3";
 import { OpenListDriver } from "./openlist";
 import { WebDavDriver } from "./webdav";
-import { OneDriveDriver } from "./onedrive";
+import { OneDriveDriver, type OAuthOptions } from "./onedrive";
 import { GDriveDriver } from "./gdrive";
 
 export function buildDriverFromParts(
@@ -10,7 +10,8 @@ export function buildDriverFromParts(
   type: DriverType,
   config: Record<string, unknown>,
   secret: Record<string, string>,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  onRefreshTokenRotated?: OAuthOptions["onRefreshTokenRotated"],
 ): StorageDriver {
   if (type === "openlist") {
     return new OpenListDriver(id, {
@@ -40,6 +41,8 @@ export function buildDriverFromParts(
       {
         clientId: secret.clientId || "",
         clientSecret: secret.clientSecret || "",
+        useOnlineApi: config.useOnlineApi === true,
+        onRefreshTokenRotated,
         refreshToken: secret.refreshToken || "",
         rootPrefix: String(config.rootPrefix || ""),
       },

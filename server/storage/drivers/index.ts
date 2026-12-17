@@ -1,7 +1,7 @@
 import type { StorageDriver } from "./types";
 import { R2Driver } from "./r2";
 import { storageRepository } from "../../repositories/storage";
-import { decryptSecret } from "../../utils/storage-secret";
+import { decryptSecret, encryptSecret } from "../../utils/storage-secret";
 import { buildDriverFromParts } from "./factory";
 import type { DriverType } from "./types";
 
@@ -38,7 +38,17 @@ export async function getStoredDriver(storageId = "primary", options?: { writabl
   if (rec.secret) {
     secret = JSON.parse(await decryptSecret(rec.secret));
   }
-  const driver = buildDriverFromParts(rec.id, rec.type as DriverType, rec.config, secret);
+  const concurrent = cache.get(id);
+  if (concurrent) return concurrent;
+  const onRefreshTokenRotated = rec.type === "onedrive" ? async (oldToken: string, newToken: string) => {
+    const current = await storageRepository.get(id);
+    if (current?.type !== "onedrive" || !current.secret) return;
+    const stored = JSON.parse(await decryptSecret(current.secret));
+    if (stored.refreshToken !== oldToken) return;
+    const encrypted = await encryptSecret(JSON.stringify({ ...stored, refreshToken: newToken }));
+    await storageRepository.updateSecret(id, current.secret, encrypted);
+  } : undefined;
+  const driver = buildDriverFromParts(rec.id, rec.type as DriverType, rec.config, secret, fetch, onRefreshTokenRotated);
   cache.set(id, driver);
   return driver;
 }

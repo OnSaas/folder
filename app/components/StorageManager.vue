@@ -22,11 +22,12 @@ const defaults = () => ({
   clientId: "",
   clientSecret: "",
   refreshToken: "",
+  useOnlineApi: false,
   rootFolderId: "",
 });
 const editing = ref<Record<string, any>>(defaults());
 const saving = ref(false);
-const testingOpenList = ref(false);
+const testingForm = ref(false);
 const formOpen = ref(false);
 const step = ref(1);
 const editingId = ref("");
@@ -66,6 +67,7 @@ function openForm(item?: Row) {
   editing.value = item ? { ...defaults(), ...item.config, type: item.type, name: item.name, mountPath: item.mountPath } : defaults();
   step.value = item ? 2 : 1;
   formTouched.value = false;
+  formSubmitted.value = false;
   formOpen.value = true;
 }
 
@@ -104,16 +106,31 @@ function applyTemplate(name: string) {
 }
 
 const formTouched = ref(false);
+const formSubmitted = ref(false);
+const oneDriveCredentialsComplete = computed(() => {
+  const { useOnlineApi, clientId, clientSecret, refreshToken } = editing.value;
+  return Boolean(refreshToken.trim() && (useOnlineApi || (clientId.trim() && clientSecret.trim())));
+});
 const formError = computed(() => {
   if (!formTouched.value || step.value !== 2) return "";
   if (!String(editing.value.name || "").trim()) return t("create.nameRequired");
   if (String(editing.value.name).includes("/")) return t("create.noSlash");
   if (!String(editing.value.mountPath || "").trim()) return t("settings.mountPathRequired");
+  if (formSubmitted.value && editing.value.type === "onedrive") {
+    const { useOnlineApi, clientId, clientSecret, refreshToken } = editing.value;
+    const saved = storages.value?.find((item) => item.id === editingId.value);
+    const needsCredentials = !saved?.hasSecret || refreshToken.trim() ||
+      (!useOnlineApi && (clientId.trim() || clientSecret.trim() || saved.config.useOnlineApi === true));
+    if (needsCredentials && !oneDriveCredentialsComplete.value) {
+      return t(useOnlineApi ? "settings.oneDriveTokenRequired" : "settings.oneDriveCredentialsRequired");
+    }
+  }
   return "";
 });
 const save = async () => {
-  if (saving.value || testingOpenList.value) return;
+  if (saving.value || testingForm.value) return;
   formTouched.value = true;
+  formSubmitted.value = true;
   if (formError.value) return;
   saving.value = true;
   try {
@@ -146,16 +163,20 @@ const testHint = (hint?: string, type?: string) => {
   return t(testHintKeys[String(hint)] || "settings.testUnreachable");
 };
 
-async function testOpenListForm() {
-  if (saving.value || testingOpenList.value) return;
-  testingOpenList.value = true;
+async function testConnectionForm() {
+  if (saving.value || testingForm.value) return;
+  testingForm.value = true;
+  const form = editing.value;
   try {
     const { type, endpoint, username, password, token, rootPrefix } = editing.value;
     const name = displayName(String(editing.value.name || "").trim()) || typeName(type);
-    const res = await $fetch("/api/storages/test", {
+    const res = await $fetch<{ ok: boolean; message?: string; refreshToken?: string }>("/api/storages/test", {
       method: "POST",
-      body: { type, endpoint, username, password, token, rootPrefix },
+      body: type === "onedrive"
+        ? { type, rootPrefix, useOnlineApi: form.useOnlineApi, clientId: form.clientId, clientSecret: form.clientSecret, refreshToken: form.refreshToken }
+        : { type, endpoint, username, password, token, rootPrefix },
     });
+    if (res.refreshToken && editing.value === form) form.refreshToken = res.refreshToken;
     toast.add({
       title: res.ok ? t("settings.testOk", { name }) : t("settings.testError", { name }),
       description: res.ok ? undefined : testHint(res.message, type),
@@ -164,7 +185,7 @@ async function testOpenListForm() {
   } catch (error) {
     reportError(error);
   } finally {
-    testingOpenList.value = false;
+    testingForm.value = false;
   }
 }
 
@@ -328,9 +349,9 @@ function status(item: Row) {
             </UFormField>
             <UButton
               type="button" color="neutral" variant="outline" class="justify-self-start"
-              :loading="testingOpenList"
+              :loading="testingForm"
               :disabled="!editing.endpoint || !(editing.token || (editing.username && editing.password))"
-              @click="testOpenListForm"
+              @click="testConnectionForm"
             >{{ t("settings.testConnection") }}</UButton>
           </template>
           <template v-else-if="editing.type === 'webdav'">
@@ -342,14 +363,32 @@ function status(item: Row) {
             <UFormField :label="t('settings.rootPrefix')"><UInput v-model="editing.rootPrefix" class="w-full" /></UFormField>
           </template>
           <template v-else>
-            <UFormField :label="t('settings.clientId')"><UInput v-model="editing.clientId" autocomplete="off" class="w-full" /></UFormField>
-            <UFormField :label="t('settings.clientSecret')">
-              <UInput v-model="editing.clientSecret" type="password" autocomplete="off" class="w-full" />
-            </UFormField>
+            <USwitch
+              v-if="editing.type === 'onedrive'"
+              v-model="editing.useOnlineApi"
+              :label="t('settings.oneDriveOnline')"
+              :description="editing.useOnlineApi ? t('settings.oneDriveOnlineHelp') : undefined"
+              :disabled="testingForm"
+            />
+            <template v-if="editing.type !== 'onedrive' || !editing.useOnlineApi">
+              <UFormField :label="t('settings.clientId')"><UInput v-model="editing.clientId" autocomplete="off" class="w-full" :disabled="testingForm" /></UFormField>
+              <UFormField :label="t('settings.clientSecret')">
+                <UInput v-model="editing.clientSecret" type="password" autocomplete="off" class="w-full" :disabled="testingForm" />
+              </UFormField>
+            </template>
             <UFormField :label="t('settings.refreshToken')">
-              <UInput v-model="editing.refreshToken" type="password" autocomplete="off" class="w-full" />
+              <template v-if="editing.type === 'onedrive' && editingId" #hint>
+                <InfoHint :label="t('settings.keepSecret')">{{ t("settings.keepSecret") }}</InfoHint>
+              </template>
+              <UInput v-model="editing.refreshToken" type="password" autocomplete="off" class="w-full" :disabled="testingForm" />
             </UFormField>
             <UFormField :label="t('settings.rootPrefix')"><UInput v-model="editing.rootPrefix" class="w-full" /></UFormField>
+            <UButton
+              v-if="editing.type === 'onedrive'"
+              type="button" color="neutral" variant="outline" class="justify-self-start"
+              :loading="testingForm" :disabled="!oneDriveCredentialsComplete || saving"
+              @click="testConnectionForm"
+            >{{ t("settings.testConnection") }}</UButton>
             <UFormField v-if="editing.type === 'gdrive'" :label="t('settings.rootFolderId')">
               <template v-if="editingId" #hint>
                 <InfoHint :label="t('settings.keepSecret')">{{ t("settings.keepSecret") }}</InfoHint>
@@ -362,9 +401,9 @@ function status(item: Row) {
       <template #footer>
         <UButton v-if="step === 1" color="primary" variant="solid" :disabled="!editing.type" @click="step = 2">{{ t("operations.next") }}</UButton>
         <template v-else>
-          <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" @click="step = 1">{{ t("operations.back") }}</UButton>
+          <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" :disabled="testingForm" @click="step = 1">{{ t("operations.back") }}</UButton>
           <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
-          <UButton type="submit" form="storage-form" color="primary" variant="solid" :loading="saving" :disabled="testingOpenList">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
+          <UButton type="submit" form="storage-form" color="primary" variant="solid" :loading="saving" :disabled="testingForm">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
         </template>
       </template>
     </UModal>
