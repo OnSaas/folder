@@ -10,15 +10,18 @@ export default defineEventHandler(async (event) => {
   const result = await driver.test();
   if (id === "primary") return { ...result, storage: toPublicStorage(rec) };
   const quota = result.ok && driver.quota ? await driver.quota().catch(() => null) : null;
+  // The OneDrive test or quota request may have rotated the stored token.
+  const current = driver.type === "onedrive" ? await storageRepository.get(id) : rec;
+  if (!current) throw createError({ status: 404, message: "Storage not found" });
   const next = await storageRepository.update(
     {
-      ...rec,
+      ...current,
       status: result.ok ? "ok" : "error",
       lastCheckedAt: Date.now(),
-      usedBytes: quota?.usedBytes ?? result.usedBytes ?? rec.usedBytes,
+      usedBytes: quota?.usedBytes ?? result.usedBytes ?? current.usedBytes,
       lastError: result.ok ? undefined : result.message,
     },
-    rec
+    current
   );
   return { ...result, storage: toPublicStorage(next) };
 });

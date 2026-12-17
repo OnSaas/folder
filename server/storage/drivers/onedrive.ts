@@ -8,6 +8,8 @@ export type OAuthOptions = {
   clientSecret: string;
   refreshToken: string;
   rootPrefix?: string;
+  useOnlineApi?: boolean;
+  onRefreshTokenRotated?: (oldToken: string, newToken: string) => Promise<void>;
 };
 
 const caps: DriverCaps = {
@@ -54,6 +56,7 @@ export class OneDriveDriver implements StorageDriver {
   private fetchImpl: typeof fetch;
   private accessToken = "";
   private expiresAt = 0;
+  private refreshInFlight?: Promise<string>;
 
   constructor(id: string, opts: OAuthOptions, fetchImpl: typeof fetch = fetch) {
     this.id = id;
@@ -68,29 +71,75 @@ export class OneDriveDriver implements StorageDriver {
   }
 
   private async token() {
+    if (this.refreshInFlight) return this.refreshInFlight;
     if (this.accessToken && this.expiresAt > Date.now() + 30_000) return this.accessToken;
-    const res = await safeFetch(this.fetchImpl, "https://login.microsoftonline.com/common/oauth2/v2.0/token", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: formBody({
-        client_id: this.opts.clientId,
-        client_secret: this.opts.clientSecret,
-        refresh_token: this.opts.refreshToken,
-        grant_type: "refresh_token",
-        scope: "offline_access files.readwrite.all",
-      }),
+    this.refreshInFlight = this.refreshAccessToken().finally(() => {
+      this.refreshInFlight = undefined;
     });
-    if (!res.ok) driverError(res.status, await res.text());
-    const json = (await res.json()) as { access_token?: string; expires_in?: number };
-    if (!json.access_token) driverError(401, "OneDrive token refresh failed");
+    return this.refreshInFlight;
+  }
+
+  private async refreshAccessToken() {
+    const oldToken = this.opts.refreshToken;
+    let url = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+    let init: RequestInit;
+    if (this.opts.useOnlineApi) {
+      const query = formBody({ refresh_ui: oldToken, server_use: "true", driver_txt: "onedrive_pr" });
+      url = `https://api.oplist.org/onedrive/renewapi?${query}`;
+      init = { method: "GET" };
+    } else {
+      init = {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: formBody({
+          client_id: this.opts.clientId,
+          client_secret: this.opts.clientSecret,
+          refresh_token: oldToken,
+          grant_type: "refresh_token",
+          scope: "offline_access files.readwrite.all",
+        }),
+      };
+    }
+
+    let res: Response;
+    try {
+      res = await safeFetch(this.fetchImpl, url, init, { maxRedirects: 0 });
+    } catch {
+      driverError(502, "OneDrive token refresh request failed");
+    }
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.error || typeof json?.access_token !== "string" || !json.access_token) {
+      let detail = json?.text || json?.error_description || json?.error;
+      if (typeof detail !== "string") detail = "";
+      const secrets = [oldToken, this.accessToken, this.opts.clientSecret, json?.access_token, json?.refresh_token];
+      for (const secret of secrets) {
+        if (typeof secret !== "string" || !secret) continue;
+        detail = detail.replaceAll(secret, "[redacted]");
+        const encoded = formBody({ token: secret }).slice("token=".length);
+        detail = detail.replaceAll(encoded, "[redacted]");
+        detail = detail.replaceAll(encodeURIComponent(new URLSearchParams({ token: secret }).get("token")!), "[redacted]");
+      }
+      const status = res.ok ? 401 : res.status;
+      driverError(status, `OneDrive token refresh failed (${status})${detail ? `: ${detail}` : ""}`);
+    }
+
     this.accessToken = json.access_token;
     this.expiresAt = Date.now() + (json.expires_in || 3600) * 1000;
+    const newToken = json.refresh_token;
+    if (typeof newToken === "string" && newToken && newToken !== oldToken) {
+      this.opts.refreshToken = newToken;
+      try {
+        await this.opts.onRefreshTokenRotated?.(oldToken, newToken);
+      } catch {
+        // Keep using the rotated token if persistence fails.
+      }
+    }
     return this.accessToken;
   }
 
   private async graph(method: string, url: string, init: RequestInit = {}, crossOrigin: "deny" | "strip" = "deny") {
-    const token = await this.token();
-    const res = await safeFetch(this.fetchImpl, url, {
+    const request = (token: string) => safeFetch(this.fetchImpl, url, {
       method,
       ...init,
       headers: {
@@ -98,7 +147,27 @@ export class OneDriveDriver implements StorageDriver {
         ...(init.headers || {}),
       },
     }, { crossOrigin });
-    return res;
+
+    const token = await this.token();
+    const res = await request(token);
+    if (res.status !== 401) return res;
+    if (this.accessToken === token) this.expiresAt = 0;
+    if (init.body instanceof ReadableStream) return res;
+
+    void res.body?.cancel().catch(() => {});
+    const retryToken = await this.token();
+    const retry = await request(retryToken);
+    if (retry.status === 401 && this.accessToken === retryToken) this.expiresAt = 0;
+    return retry;
+  }
+
+  async testWithRefreshToken() {
+    const before = this.opts.refreshToken;
+    const result = await this.test();
+    return {
+      ...result,
+      refreshToken: this.opts.refreshToken === before ? undefined : this.opts.refreshToken,
+    };
   }
 
   async head(path: string) {

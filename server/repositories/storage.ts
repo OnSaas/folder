@@ -51,6 +51,12 @@ export const storageRepository = {
     return next;
   },
 
+  async updateSecret(id: string, expectedSecret: string, secret: string) {
+    const current = await storageRepository.get(id);
+    if (current?.type !== "onedrive" || current.secret !== expectedSecret) return;
+    await setJson(keys.storage(id), { ...current, secret });
+  },
+
   async update(record: StorageRecord, previous?: StorageRecord | null): Promise<StorageRecord> {
     const before = previous ?? (await storageRepository.get(record.id));
     const next = { ...record, schemaVersion: SCHEMA_VERSION, updatedAt: Date.now() };
