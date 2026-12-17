@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { formatUsagePercent } from "./usage";
+import { formatUsagePercent, usageRatio } from "./usage";
 
 const GB = 1_000_000_000;
 
@@ -31,5 +31,22 @@ describe("usage percent formatting", () => {
     assert.equal(formatUsagePercent(5 * GB, -1), "0%");
     assert.equal(formatUsagePercent(Number.NaN, 10 * GB), "0%");
     assert.equal(formatUsagePercent(-1, 10 * GB), "0%");
+  });
+});
+
+describe("usageRatio", () => {
+  it("calculates fractional fill and clamps both ends", () => {
+    assert.equal(usageRatio(1, 8), 12.5);
+    assert.equal(usageRatio(0, 8), 0);
+    assert.equal(usageRatio(-1, 8), 0);
+    assert.equal(usageRatio(10, 8), 100);
+  });
+
+  it("returns null for unavailable usage or invalid capacity", () => {
+    for (const total of [undefined, null, 0, -1, Infinity, NaN]) {
+      assert.equal(usageRatio(1, total), null);
+    }
+    assert.equal(usageRatio(undefined, 8), null);
+    assert.equal(usageRatio(NaN, 8), null);
   });
 });

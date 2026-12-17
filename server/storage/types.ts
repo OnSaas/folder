@@ -76,6 +76,7 @@ export type StorageRecord = {
   status: StorageStatus;
   lastCheckedAt?: number;
   usedBytes?: number;
+  totalBytes?: number;
   lastError?: string;
   createdAt: number;
   updatedAt: number;

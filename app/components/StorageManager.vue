@@ -37,18 +37,22 @@ const deleteOpen = ref(false);
 const { data: bucket } = await useFetch("/api/bucket");
 type Row = NonNullable<typeof storages.value>[number];
 function usedBytes(item: Row) {
-  const bytes = item.id === "primary" ? bucket.value?.size : item.usedBytes;
-  return typeof bytes === "number" ? bytes : null;
+  const bytes = item.id === "primary" ? bucket.value?.size : item.quota?.used ?? item.usedBytes;
+  return typeof bytes === "number" && Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+}
+function totalBytes(item: Row) {
+  return item.id === "primary" ? quota.value : item.quota?.total ?? item.totalBytes;
 }
 function usage(item: Row) {
-  const bytes = usedBytes(item);
-  return bytes == null ? "—" : formatBytes(bytes);
+  const used = usedBytes(item);
+  if (used == null) return "—";
+  const total = totalBytes(item);
+  return total != null && Number.isFinite(total) && total > 0
+    ? t("usage.usedOf", { used: formatBytes(used), limit: formatBytes(total) })
+    : formatBytes(used);
 }
 function ratio(item: Row) {
-  if (item.id !== "primary") return null;
-  const used = usedBytes(item);
-  if (used == null || !quota.value) return null;
-  return Math.min(100, (used / quota.value) * 100);
+  return usageRatio(usedBytes(item), totalBytes(item));
 }
 const typeIcons: Record<string, string> = {
   s3: "lucide:database",

@@ -291,9 +291,14 @@ export class OneDriveDriver implements StorageDriver {
   async quota(): Promise<QuotaInfo | null> {
     const res = await this.graph("GET", "https://graph.microsoft.com/v1.0/me/drive?$select=quota");
     if (!res.ok) return null;
-    const json = (await res.json()) as { quota?: { used?: number; total?: number } };
-    if (!json.quota || typeof json.quota.used !== "number") return null;
-    return { usedBytes: json.quota.used, totalBytes: json.quota.total };
+    const json = (await res.json()) as { quota?: { used?: number; total?: number; remaining?: number } };
+    const { used, total, remaining } = json.quota ?? {};
+    if (typeof used !== "number" || !Number.isFinite(used) || used < 0) return null;
+    return {
+      usedBytes: used,
+      totalBytes: total != null && Number.isFinite(total) && total > 0 ? total : undefined,
+      remainingBytes: remaining != null && Number.isFinite(remaining) && remaining >= 0 ? remaining : undefined,
+    };
   }
 
   async test() {

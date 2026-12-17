@@ -4,7 +4,7 @@ const { t } = useI18n();
 const config = useRuntimeConfig();
 const limit = (config.public.storageLimitGb as number) * 1000 * 1000 * 1000;
 const used = computed(() => bucket.value?.size || 0);
-const usedPercentage = computed(() => (limit ? Math.min(100, (used.value / limit) * 100) : 0));
+const usedPercentage = computed(() => usageRatio(used.value, limit) ?? 0);
 const usedText = computed(() => formatBytes(used.value));
 const limitText = computed(() => formatBytes(limit));
 const percentText = computed(() => formatUsagePercent(used.value, limit));

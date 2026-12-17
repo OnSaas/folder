@@ -149,29 +149,46 @@ describe("P2 driver capability model", () => {
   });
 
   it("onedrive and gdrive expose quota via their APIs", async () => {
+    let oneDriveQuota: Record<string, number> = { used: 42, total: 1024, remaining: 970 };
     const odFetch: typeof fetch = async (input) => {
       const url = new URL(new Request(input).url);
       if (url.hostname === "login.microsoftonline.com") return jsonRes({ access_token: "t", expires_in: 3600 });
       if (url.searchParams.has("$select")) {
-        return jsonRes({ quota: { used: 42, total: 1024 } });
+        return jsonRes({ quota: oneDriveQuota });
       }
       return jsonRes({});
     };
     const od = new OneDriveDriver("o", { clientId: "c", clientSecret: "s", refreshToken: "r" }, odFetch);
     const odQuota = await od.quota!();
-    assert.deepEqual(odQuota, { usedBytes: 42, totalBytes: 1024 });
+    assert.deepEqual(odQuota, { usedBytes: 42, totalBytes: 1024, remainingBytes: 970 });
+    for (const total of [undefined, 0, -1, Infinity]) {
+      oneDriveQuota = { used: 0, remaining: -1, ...(total === undefined ? {} : { total }) };
+      assert.deepEqual(await od.quota(), { usedBytes: 0, totalBytes: undefined, remainingBytes: undefined });
+    }
+    oneDriveQuota = { used: -1 };
+    assert.equal(await od.quota(), null);
+
+    let googleQuota: Record<string, string> = { usage: "7", limit: "15000000000" };
 
     const gdFetch: typeof fetch = async (input) => {
       const url = new URL(new Request(input).url);
       if (url.hostname === "oauth2.googleapis.com") return jsonRes({ access_token: "t", expires_in: 3600 });
       if (url.pathname === "/drive/v3/about") {
-        return jsonRes({ storageQuota: { usage: "7", limit: "15000000000" } });
+        return jsonRes({ storageQuota: googleQuota });
       }
       return jsonRes({});
     };
     const gd = new GDriveDriver("g", { clientId: "c", clientSecret: "s", refreshToken: "r" }, gdFetch);
     const gdQuota = await gd.quota!();
     assert.deepEqual(gdQuota, { usedBytes: 7, totalBytes: 15000000000 });
+    for (const limit of [undefined, "0", "bogus", "Infinity"]) {
+      googleQuota = { usage: "0", ...(limit === undefined ? {} : { limit }) };
+      assert.deepEqual(await gd.quota(), { usedBytes: 0, totalBytes: undefined });
+    }
+    for (const usage of [undefined, "", "bogus", "-1", "Infinity"]) {
+      googleQuota = usage === undefined ? {} : { usage };
+      assert.equal(await gd.quota(), null);
+    }
   });
 });
 

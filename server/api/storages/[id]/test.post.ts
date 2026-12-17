@@ -19,9 +19,10 @@ export default defineEventHandler(async (event) => {
       status: result.ok ? "ok" : "error",
       lastCheckedAt: Date.now(),
       usedBytes: quota?.usedBytes ?? result.usedBytes ?? current.usedBytes,
+      totalBytes: quota?.totalBytes ?? current.totalBytes,
       lastError: result.ok ? undefined : result.message,
     },
     current
   );
-  return { ...result, storage: toPublicStorage(next) };
+  return { ...result, storage: toPublicStorage(next, quota && { ...quota, totalBytes: next.totalBytes }) };
 });
