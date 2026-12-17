@@ -20,6 +20,7 @@ export default defineEventHandler(async (event) => {
       ? toDisplayPath(entry.bucketName, entry.previousPath)
       : null,
     createdAt: entry.createdAt,
+    status: entry.status,
   }));
   await nudgeAutocleanFromPoll(event);
   return listing;

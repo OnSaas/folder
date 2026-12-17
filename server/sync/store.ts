@@ -10,6 +10,9 @@ export type SyncRunSummary = Pick<SyncRun, "id" | "jobId" | "trigger" | "status"
 
 export type SyncStatsDelta = Partial<SyncRun["stats"]>;
 
+export type DeleteRunResult = "deleted" | "not-found" | "active";
+export type ClearResult = { deleted: number; kept: number };
+
 export class SyncRunVersionConflictError extends Error {
   statusCode = 409;
   status = 409;
@@ -43,6 +46,8 @@ export type SyncStore = {
   setCurrentPath(id: string, path: string | null): Promise<void>;
   tryClaimRun(id: string, token: string, now: number, until: number): Promise<boolean>;
   releaseRun(id: string, token: string): Promise<void>;
+  deleteRun(id: string): Promise<DeleteRunResult>;
+  deleteFinishedRuns(): Promise<ClearResult>;
 
   getItem(id: string): Promise<TransferItem | null>;
   listItems(runId: string, status?: TransferItem["status"]): Promise<TransferItem[]>;
@@ -219,6 +224,32 @@ export class MemorySyncStore implements SyncStore {
 
   async releaseRun(id: string, token: string) {
     if (this.workers.get(id)?.token === token) this.workers.delete(id);
+  }
+
+  async deleteRun(id: string): Promise<DeleteRunResult> {
+    const run = this.runs.get(id);
+    if (!run) return "not-found";
+    if (run.status === "queued" || run.status === "running") return "active";
+    this.runs.delete(id);
+    for (const [itemId, item] of this.items) {
+      if (item.runId === id) this.items.delete(itemId);
+    }
+    this.workers.delete(id);
+    return "deleted";
+  }
+
+  async deleteFinishedRuns(): Promise<ClearResult> {
+    let deleted = 0;
+    let kept = 0;
+    for (const run of [...this.runs.values()]) {
+      if (run.status === "queued" || run.status === "running") {
+        kept += 1;
+        continue;
+      }
+      await this.deleteRun(run.id);
+      deleted += 1;
+    }
+    return { deleted, kept };
   }
 
   async getItem(id: string) {

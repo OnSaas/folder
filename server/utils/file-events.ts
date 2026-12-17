@@ -12,6 +12,12 @@ import {
   recordDelivery,
   updateStoredEvent,
 } from "../sync/r2-journal";
+import {
+  clearStoredEvents,
+  deleteStoredEvent,
+  type ClearResult,
+  type DeleteEventResult,
+} from "../sync/r2-purge";
 
 const ulid = monotonicFactory();
 
@@ -241,4 +247,37 @@ export async function markFileEventFailed(
   };
   await setJson(keys.fileEvent(id), next);
   return next;
+}
+
+export async function deleteFileEvent(id: string): Promise<DeleteEventResult> {
+  const bucket = getBlobBinding();
+  if (bucket) return deleteStoredEvent(bucket, id);
+  const event = await getJson<FileEvent>(keys.fileEvent(id));
+  if (!event) return "not-found";
+  if (event.status === "pending") return "pending";
+  await delKey(keys.fileEvent(id));
+  if (event.idempotencyKey) await delKey(keys.fileEventIdem(event.idempotencyKey));
+  const ids = await getList(keys.fileEvents());
+  await setJson(keys.fileEvents(), ids.filter(candidate => candidate !== id));
+  return "deleted";
+}
+
+export async function clearFileEvents(): Promise<ClearResult> {
+  const bucket = getBlobBinding();
+  if (bucket) return clearStoredEvents(bucket);
+  const ids = await getList(keys.fileEvents());
+  const events = await fetchEvents(ids);
+  const keptIds: string[] = [];
+  let deleted = 0;
+  for (const event of events) {
+    if (event.status === "pending") {
+      keptIds.push(event.id);
+      continue;
+    }
+    await delKey(keys.fileEvent(event.id));
+    if (event.idempotencyKey) await delKey(keys.fileEventIdem(event.idempotencyKey));
+    deleted += 1;
+  }
+  await setJson(keys.fileEvents(), keptIds);
+  return { deleted, kept: keptIds.length };
 }

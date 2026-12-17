@@ -523,7 +523,21 @@
       "copy": "已复制",
       "rename": "已重命名"
     },
-    "errorCount": "{count} 个错误"
+    "errorCount": "{count} 个错误",
+    "deleteRecord": "删除记录",
+    "deleteRecordConfirm": "删除记录“{name}”？相关的统计和传输条目也会移除",
+    "clearRecords": "清空记录",
+    "clearRecordsConfirm": "清空全部已结束记录？运行中和排队中的记录会保留",
+    "recordDeleted": "记录已删除",
+    "recordsCleared": "记录已清空",
+    "recordsClearedCount": "已删除 {count} 条",
+    "deleteActivity": "删除活动",
+    "deleteActivityConfirm": "删除活动“{path}”？",
+    "clearActivity": "清空活动",
+    "clearActivityConfirm": "清空全部已处理和失败的活动？待处理的活动会保留",
+    "activityDeleted": "活动已删除",
+    "activityCleared": "活动已清空",
+    "activityClearedCount": "已删除 {count} 条"
   },
   "retention": {
     "title": "保留规则",

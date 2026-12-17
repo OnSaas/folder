@@ -1,8 +1,20 @@
 <script setup lang="ts">
 const { t, locale } = useI18n();
 const toast = useAppToast();
+const { ask } = useConfirm();
+type ActivityRow = {
+  id: string;
+  operation: string;
+  source: string;
+  storageName?: string | null;
+  path: string;
+  previousPath?: string | null;
+  createdAt: number;
+  status: string;
+};
 const { data: runs, refresh: refreshRuns, error: runError } = await useFetch("/api/transfers");
-const { data: activity, refresh: refreshActivity, error: activityError } = await useFetch("/api/transfers/activity");
+type RunRow = NonNullable<typeof runs.value>[number];
+const { data: activity, refresh: refreshActivity, error: activityError } = await useFetch<ActivityRow[]>("/api/transfers/activity");
 const tab = ref("transfers");
 const tabs = computed(() => [
   { label: t("operations.transferTab"), value: "transfers" },
@@ -11,6 +23,14 @@ const tabs = computed(() => [
 const busy = ref("");
 const formatWhen = (value: number) => formatRelative(value, t, locale.value) || "—";
 const active = (status: string) => status === "running" || status === "queued";
+const shortText = (value: string, max = 72) => value.length > max ? `${value.slice(0, max - 1)}…` : value;
+const runName = (run: RunRow) => run.trigger === "immediate"
+  ? t(run.mode === "move" ? "operations.moveAcross" : "operations.copyAcross")
+  : run.name;
+const activityPath = (item: ActivityRow) => item.previousPath ? `${item.previousPath} → ${item.path}` : item.path;
+const deletableRuns = computed(() => (runs.value || []).filter(run => !active(run.status)));
+const deletableActivity = computed(() => (activity.value || []).filter(item => item.status !== "pending"));
+const clearTab = computed(() => tab.value === "transfers" ? "clear-runs" : "clear-activity");
 const eventIcons: Record<string, string> = {
   put: "lucide:upload",
   mkdir: "lucide:folder-plus",
@@ -47,7 +67,7 @@ let timer: ReturnType<typeof setInterval>;
 onMounted(() => { timer = setInterval(() => { if (!document.hidden) void refresh(); }, 5000); });
 onBeforeUnmount(() => clearInterval(timer));
 
-async function operate(run: NonNullable<typeof runs.value>[number], operation: "pause" | "cancel" | "retry") {
+async function operate(run: RunRow, operation: "pause" | "cancel" | "retry") {
   if (busy.value) return;
   busy.value = run.id;
   try {
@@ -66,15 +86,134 @@ async function operate(run: NonNullable<typeof runs.value>[number], operation: "
   }
 }
 
-function actions(run: NonNullable<typeof runs.value>[number]) {
+async function removeRun(run: RunRow) {
+  if (busy.value) return;
+  const ok = await ask({
+    title: t("operations.deleteRecord"),
+    description: t("operations.deleteRecordConfirm", { name: shortText(runName(run), 60) }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    danger: true,
+  });
+  if (!ok || busy.value) return;
+  busy.value = run.id;
+  try {
+    await $fetch(`/api/transfers/${encodeURIComponent(run.id)}`, { method: "DELETE" });
+    toast.add({ title: t("operations.recordDeleted"), color: "success" });
+    await refreshRuns();
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+  } finally {
+    busy.value = "";
+  }
+}
+
+async function clearRuns() {
+  if (busy.value) return;
+  const ok = await ask({
+    title: t("operations.clearRecords"),
+    description: t("operations.clearRecordsConfirm"),
+    confirmLabel: t("operations.clearRecords"),
+    cancelLabel: t("common.cancel"),
+    danger: true,
+  });
+  if (!ok || busy.value) return;
+  busy.value = "clear-runs";
+  try {
+    const result = await $fetch<{ deleted: number; kept: number }>("/api/transfers", { method: "DELETE" });
+    toast.add({
+      title: t("operations.recordsCleared"),
+      description: t("operations.recordsClearedCount", { count: result.deleted }),
+      color: "success",
+    });
+    await refreshRuns();
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+  } finally {
+    busy.value = "";
+  }
+}
+
+async function removeActivity(item: ActivityRow) {
+  if (busy.value) return;
+  const ok = await ask({
+    title: t("operations.deleteActivity"),
+    description: t("operations.deleteActivityConfirm", { path: shortText(activityPath(item), 80) }),
+    confirmLabel: t("common.delete"),
+    cancelLabel: t("common.cancel"),
+    danger: true,
+  });
+  if (!ok || busy.value) return;
+  busy.value = `activity:${item.id}`;
+  try {
+    await $fetch(`/api/transfers/activity/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+    toast.add({ title: t("operations.activityDeleted"), color: "success" });
+    await refreshActivity();
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+  } finally {
+    busy.value = "";
+  }
+}
+
+async function clearActivity() {
+  if (busy.value) return;
+  const ok = await ask({
+    title: t("operations.clearActivity"),
+    description: t("operations.clearActivityConfirm"),
+    confirmLabel: t("operations.clearActivity"),
+    cancelLabel: t("common.cancel"),
+    danger: true,
+  });
+  if (!ok || busy.value) return;
+  busy.value = "clear-activity";
+  try {
+    const result = await $fetch<{ deleted: number; kept: number }>("/api/transfers/activity", { method: "DELETE" });
+    toast.add({
+      title: t("operations.activityCleared"),
+      description: t("operations.activityClearedCount", { count: result.deleted }),
+      color: "success",
+    });
+    await refreshActivity();
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
+  } finally {
+    busy.value = "";
+  }
+}
+
+function clearCurrent() {
+  if (tab.value === "transfers") void clearRuns();
+  else void clearActivity();
+}
+
+function actions(run: RunRow) {
   if (run.canStop && !run.stopRequested) return [
     ...(run.trigger !== "immediate" ? [{ label: t("operations.pause"), onSelect: () => operate(run, "pause") }] : []),
     { label: t("operations.cancel"), onSelect: () => operate(run, "cancel") },
   ];
+  const items = [];
   if (run.trigger !== "immediate" && retryable(run.status) && runs.value?.find(entry => entry.jobId === run.jobId)?.id === run.id) {
-    return [{ label: t("operations.retry"), onSelect: () => operate(run, "retry") }];
+    items.push({ label: t("operations.retry"), onSelect: () => operate(run, "retry") });
   }
-  return [];
+  if (!active(run.status)) {
+    items.push({
+      label: t("common.delete"),
+      icon: "lucide:trash",
+      color: "error",
+      onSelect: () => { void removeRun(run); },
+    });
+  }
+  return items;
+}
+
+function activityActions(item: ActivityRow) {
+  return [{
+    label: t("common.delete"),
+    icon: "lucide:trash",
+    color: "error",
+    onSelect: () => { void removeActivity(item); },
+  }];
 }
 </script>
 
@@ -84,7 +223,19 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
       <SectionTitle icon="lucide:list" title-id="sync-records-heading" :title="t('operations.recordSection')" />
       <UButton icon="lucide:rotate-cw" color="neutral" variant="ghost" :aria-label="t('operations.refresh')" :loading="refreshing" :disabled="!!busy" @click="refresh" />
     </div>
-    <UTabs v-model="tab" :items="tabs" :content="false" class="w-full max-w-md" />
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <UTabs v-model="tab" :items="tabs" :content="false" class="min-w-0 max-w-md flex-1" />
+      <UButton
+        icon="lucide:trash"
+        color="error"
+        variant="ghost"
+        :loading="busy === clearTab"
+        :disabled="!!busy || (tab === 'transfers' ? !deletableRuns.length : !deletableActivity.length)"
+        @click="clearCurrent"
+      >
+        {{ t(tab === "transfers" ? "operations.clearRecords" : "operations.clearActivity") }}
+      </UButton>
+    </div>
 
     <div v-if="tab === 'transfers'" class="min-w-0">
       <p v-if="runError" role="alert" class="text-sm text-error">{{ actionErrorMessage(runError, t("errors.generic"), t("errors.serverBusy")) }}</p>
@@ -95,8 +246,8 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
             <StatusDot :label="recordLabel(run)" :tone="recordTone(run.status)" />
             <span
               class="min-w-0 flex-1 truncate text-sm font-medium"
-              :title="run.currentPath || (run.trigger === 'immediate' ? t(run.mode === 'move' ? 'operations.moveAcross' : 'operations.copyAcross') : run.name)"
-            >{{ run.trigger === "immediate" ? t(run.mode === "move" ? "operations.moveAcross" : "operations.copyAcross") : run.name }}</span>
+              :title="run.currentPath || runName(run)"
+            >{{ runName(run) }}</span>
             <span class="shrink-0 text-xs text-muted tabular-nums">{{ formatWhen(run.startedAt) }}</span>
             <UBadge
               size="sm"
@@ -136,6 +287,16 @@ function actions(run: NonNullable<typeof runs.value>[number]) {
           <span class="min-w-0 flex-1 truncate text-sm" :title="item.path">{{ item.storageName ? `${item.storageName} · /` : "" }}{{ item.previousPath ? `${item.previousPath} → ` : "" }}{{ item.path }}</span>
           <UBadge v-if="item.source.startsWith('dav:')" size="sm" color="neutral" variant="subtle">WebDAV</UBadge>
           <time class="shrink-0 text-xs text-muted tabular-nums" :datetime="new Date(item.createdAt).toISOString()">{{ formatWhen(item.createdAt) }}</time>
+          <AppDropdownMenu v-if="item.status !== 'pending'" :items="activityActions(item)">
+            <UButton
+              icon="lucide:ellipsis"
+              color="neutral"
+              variant="ghost"
+              :loading="busy === `activity:${item.id}`"
+              :disabled="!!busy"
+              :aria-label="t('operations.actions')"
+            />
+          </AppDropdownMenu>
         </li>
       </ul>
     </div>
