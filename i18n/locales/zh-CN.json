@@ -241,6 +241,8 @@
     "mcpKeyFormat": "使用 32–128 个字母、数字或 . _ ~ -",
     "mcpKeyConflict": "密钥已存在或已达到 20 个密钥的上限",
     "mcpConfig": "客户端配置",
+    "mcpConfigExpand": "展开客户端配置",
+    "mcpConfigCollapse": "收起客户端配置",
     "mcpDelete": "删除访问密钥",
     "mcpDeleteHint": "使用此密钥的客户端将失去访问权限",
     "mcpUnavailable": "密钥不可用",

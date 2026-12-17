@@ -241,6 +241,8 @@
     "mcpKeyFormat": "Use 32–128 letters, digits or . _ ~ -",
     "mcpKeyConflict": "The key already exists or the 20-key limit was reached",
     "mcpConfig": "Client configuration",
+    "mcpConfigExpand": "Expand client configuration",
+    "mcpConfigCollapse": "Collapse client configuration",
     "mcpDelete": "Delete access key",
     "mcpDeleteHint": "Clients using this key will lose access",
     "mcpUnavailable": "Key unavailable",
