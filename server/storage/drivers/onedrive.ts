@@ -48,6 +48,12 @@ function itemMeta(item: GraphItem, path: string): ObjectMeta {
   };
 }
 
+function graphOperationError(response: Response, operation: string): never {
+  void response.body?.cancel().catch(() => {});
+  const reason = response.status === 500 ? ": Internal server error" : "";
+  driverError(response.status, `OneDrive ${operation} failed (${response.status})${reason}`);
+}
+
 export class OneDriveDriver implements StorageDriver {
   readonly id: string;
   readonly type = "onedrive" as const;
@@ -120,6 +126,9 @@ export class OneDriveDriver implements StorageDriver {
         detail = detail.replaceAll(encoded, "[redacted]");
         detail = detail.replaceAll(encodeURIComponent(new URLSearchParams({ token: secret }).get("token")!), "[redacted]");
       }
+      if (res.ok && this.opts.useOnlineApi && /\binternal server error\b/i.test(detail)) {
+        driverError(502, "OneDrive token refresh failed (502): Internal server error");
+      }
       const status = res.ok ? 401 : res.status;
       driverError(status, `OneDrive token refresh failed (${status})${detail ? `: ${detail}` : ""}`);
     }
@@ -173,7 +182,7 @@ export class OneDriveDriver implements StorageDriver {
   async head(path: string) {
     const res = await this.graph("GET", this.itemPath(path));
     if (res.status === 404) return null;
-    if (!res.ok) driverError(res.status, await res.text());
+    if (!res.ok) graphOperationError(res, "metadata request");
     return itemMeta((await res.json()) as GraphItem, path);
   }
 
@@ -185,7 +194,8 @@ export class OneDriveDriver implements StorageDriver {
     }
     const res = await this.graph("GET", `${this.itemPath(path)}:/content`, { headers }, "strip");
     if (res.status === 404) return null;
-    if (!res.ok || !res.body) driverError(res.status, await res.text());
+    if (!res.ok) graphOperationError(res, "download");
+    if (!res.body) driverError(502, "OneDrive download did not return a file");
     const meta = (await this.head(path)) || {
       path,
       size: Number(res.headers.get("content-length") || 0),
@@ -200,7 +210,7 @@ export class OneDriveDriver implements StorageDriver {
       headers: { "content-type": opts.contentType || "application/octet-stream" },
       body: bytes as BodyInit,
     });
-    if (!res.ok) driverError(res.status, await res.text());
+    if (!res.ok) graphOperationError(res, "upload");
     return itemMeta((await res.json()) as GraphItem, path);
   }
 
@@ -276,7 +286,7 @@ export class OneDriveDriver implements StorageDriver {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" }),
     });
-    if (res.status !== 409 && !res.ok) driverError(res.status, await res.text());
+    if (res.status !== 409 && !res.ok) graphOperationError(res, "folder creation");
   }
 
   async initUpload(): Promise<UploadPlan> {

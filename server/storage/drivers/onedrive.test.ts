@@ -105,6 +105,42 @@ for (const success of [true, false]) {
   });
 }
 
+test("online renewal maps an internal error inside an HTTP 200 response to 502", async () => {
+  const driver = driverFor((req) => {
+    assert.equal(isGraph(req), false);
+    return Response.json({ text: `Internal server error ${online.refreshToken}` });
+  });
+  await assert.rejects(driver.head("backup.zip"), {
+    statusCode: 502,
+    message: "OneDrive token refresh failed (502): Internal server error",
+  });
+});
+
+test("online mode uploads a 3.7 MB stream to Graph and discards raw 5xx responses", async () => {
+  const size = 3_743_456;
+  let writes = 0;
+  const driver = driverFor(async (req) => {
+    if (!isGraph(req)) return Response.json({ access_token: "mock-access" });
+    assert.equal(req.method, "PUT");
+    assert.equal(req.url, "https://graph.microsoft.com/v1.0/me/drive/root:/Folder/backup.zip:/content");
+    assert.equal(req.headers.get("authorization"), "Bearer mock-access");
+    assert.equal(req.headers.get("content-type"), "application/zip");
+    assert.equal((await req.arrayBuffer()).byteLength, size);
+    if (++writes === 1) {
+      return new Response("Internal server error, raw response with mock-access", { status: 500 });
+    }
+    return Response.json({ size });
+  });
+  const put = () => driver.put("Folder/backup.zip", new Response(new Uint8Array(size)).body!, {
+    size, contentType: "application/zip",
+  });
+  await assert.rejects(put, {
+    statusCode: 500,
+    message: "OneDrive upload failed (500): Internal server error",
+  });
+  assert.equal((await put()).size, size);
+});
+
 test("Graph 401 does not replay a stream", async () => {
   let refreshes = 0;
   let writes = 0;

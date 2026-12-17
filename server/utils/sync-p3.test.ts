@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { MemoryKv } from "../storage/memory";
 import { setKvOverride, getJson, setJson, delKey, useStorageKv } from "../storage/kv";
 import { MemoryDriver } from "../storage/drivers/memory";
-import { OPENLIST_HEAD_FALLBACK_MAX_PAGES } from "../storage/drivers/openlist";
+import { OPENLIST_HEAD_FALLBACK_MAX_PAGES, OpenListDriver } from "../storage/drivers/openlist";
 import type { StorageDriver } from "../storage/drivers/types";
 import { setDriverOverride, clearDriverCache, S3Driver } from "../storage/drivers";
 import { fileRepository } from "../repositories/file";
@@ -267,6 +267,80 @@ describe("P3 sync engine", () => {
     assert.ok(await flaky.head("retry/a.txt"));
     assert.equal((await store.getItem(failedItem!.id))?.status, "done");
   });
+
+  for (const failedOperation of ["put", "head"]) {
+    it(`retries an OpenList transfer ${failedOperation} 5xx and isolates the failed file`, async () => {
+      const storageId = `transfer-5xx-${failedOperation}`;
+      const token = "test-openlist-token";
+      const signedUrl = "https://8.8.8.8/opaque-download-signature";
+      const paths = new Set<string>();
+      let attempts = 0;
+      const upstreamError = () => Response.json({
+        code: 500,
+        message: `Internal server error\n${token} ${signedUrl}`,
+        data: { private: "raw-response-body" },
+      });
+      const driver = new OpenListDriver(storageId, { endpoint: "https://1.1.1.1", token },
+        async (input) => {
+          assert.ok(input instanceof Request);
+          switch (new URL(input.url).pathname) {
+            case "/api/fs/put": {
+              const path = decodeURIComponent(input.headers.get("File-Path")!);
+              if (path === "/out/a.txt") {
+                attempts++;
+                if (failedOperation === "put") return upstreamError();
+              }
+              paths.add(path);
+              return Response.json({ code: 200 });
+            }
+            case "/api/fs/get": {
+              const { path } = await input.json();
+              if (!paths.has(path)) return Response.json({ code: 404 });
+              if (path === "/out/a.txt" && failedOperation === "head") return upstreamError();
+              return Response.json({ code: 200, data: { size: 1, is_dir: false } });
+            }
+            case "/api/fs/list":
+              return upstreamError();
+            default:
+              assert.fail(`Unexpected request ${input.url}`);
+          }
+        });
+      setDriverOverride(storageId, driver);
+      const task = job({ id: storageId, sourcePrefix: "docs", targetStorageId: storageId,
+        targetPrefix: "out", excludes: [], retries: 1 });
+      await store.saveJob(task);
+      const started = await startSyncRun(task.id, "manual", { store, inline: false });
+      if (started.skipped) assert.fail("Expected a run");
+      const runId = started.run.id;
+      const now = started.run.startedAt;
+      await scanRunStep(store, runId, now);
+      const items = await store.listItems(runId, "pending");
+      const bad = items.find(item => item.sourcePath === "docs/a.txt");
+      const good = items.find(item => item.sourcePath === "docs/b.tmp");
+      assert.ok(bad && good);
+
+      await processItemBatch(store, runId, [bad.id, good.id], now);
+      const retry = await store.getItem(bad.id);
+      assert.equal(retry?.status, "pending");
+      assert.equal(retry?.attempts, 1);
+      assert.equal(retry?.nextAttemptAt, now + 15_000);
+      assert.equal((await store.getItem(good.id))?.status, "done");
+      assert.equal((await store.getRun(runId))?.status, "running");
+
+      await processItemBatch(store, runId, [bad.id], now + 15_000);
+      const failed = await store.getItem(bad.id);
+      const run = await store.getRun(runId);
+      const reason = "OpenList could not complete the request: Internal server error [redacted] [redacted URL]";
+      assert.equal(attempts, 2);
+      assert.equal(failed?.status, "failed");
+      assert.equal(failed?.nextAttemptAt, null);
+      assert.equal(failed?.error, `docs/a.txt: ${reason}`);
+      assert.equal(run?.status, "partial");
+      assert.equal(run?.stats.copied, 1);
+      assert.equal(run?.stats.failed, 1);
+      assert.deepEqual(run?.errors, [{ path: "docs/a.txt", message: reason }]);
+    });
+  }
 
   it("pauses on expired credentials instead of hammering", async () => {
     const denied = new FailingDriver("denied", ["401 Unauthorized"]);
@@ -1375,6 +1449,8 @@ describe("sync subrequest budget", () => {
       assert.equal(isAuthError(message), false);
       assert.equal(isRetryableError(message), true);
     }
+    assert.equal(isRetryableError("OpenList could not complete the request: Internal server error"), true);
+    assert.equal(isRetryableError("OpenList could not complete the request", 502), true);
     assert.equal(isRetryableError("403 Forbidden: Too many subrequests"), false);
   });
 });

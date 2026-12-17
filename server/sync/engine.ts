@@ -82,9 +82,10 @@ export function isAuthError(message: string) {
   );
 }
 
-export function isRetryableError(message: string) {
+export function isRetryableError(message: string, status?: number) {
   if (isAuthError(message)) return false;
-  return /(^|\D)(408|409|425|429|5\d\d)(\D|$)|rate.?limit|too many requests|too many subrequests|timeout|timed out|network|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|temporar|unavailable|socket/i.test(
+  if (status !== undefined && status >= 500 && status < 600) return true;
+  return /(^|\D)(408|409|425|429|5\d\d)(\D|$)|internal server error|rate.?limit|too many requests|too many subrequests|timeout|timed out|network|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|temporar|unavailable|socket/i.test(
     message
   );
 }
@@ -754,7 +755,8 @@ export async function processItemBatch(
     } catch (err) {
       const message = errorMessage(err);
       item.attempts += 1;
-      item.error = message.slice(0, 500);
+      const reason = message.slice(0, 500);
+      item.error = `${item.sourcePath}: ${reason}`;
       item.updatedAt = now;
       if (isAuthError(message)) {
         await store.updateItem(item);
@@ -762,7 +764,8 @@ export async function processItemBatch(
         return (await store.getRun(run.id)) || run;
       }
       const retries = Math.min(MAX_RETRIES, job.retries ?? 3);
-      if (isRetryableError(message) && item.attempts <= retries) {
+      const status = (err as { statusCode?: number } | null)?.statusCode;
+      if (isRetryableError(message, status) && item.attempts <= retries) {
         item.status = "pending";
         item.nextAttemptAt = now + backoffMs(item.attempts - 1);
         await store.updateItem(item);
@@ -772,7 +775,7 @@ export async function processItemBatch(
         await store.updateItem(item);
         await addRunStats(store, run, { failed: 1 });
         if (run.errors.length < MAX_RUN_ERRORS) {
-          run.errors.push({ path: item.sourcePath, message });
+          run.errors.push({ path: item.sourcePath, message: reason });
         }
       }
     } finally {

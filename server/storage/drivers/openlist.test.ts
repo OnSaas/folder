@@ -105,6 +105,26 @@ test("uses a supplied token for writes and waits for an asynchronous move before
   await assert.rejects(driver.head("../outside"), /Invalid OpenList path/);
 });
 
+test("maps 5xx OpenList upload and mkdir envelopes to 502", async () => {
+  const zip = new Uint8Array(3_743_456);
+  const driver = new OpenListDriver("test", { endpoint, rootPrefix: "drive", token: "direct" },
+    mockFetch(async (req) => {
+      if (route(req) === "fs/put") {
+        assert.equal(req.method, "PUT");
+        assert.equal(req.headers.get("file-path"), encodeURIComponent("/drive/Folder/backup.zip"));
+        assert.equal(req.headers.get("content-length"), String(zip.byteLength));
+        assert.equal((await req.arrayBuffer()).byteLength, zip.byteLength);
+      } else {
+        assert.equal(route(req), "fs/mkdir");
+        assert.deepEqual(await req.json(), { path: "/drive/Folder" });
+      }
+      return error(500, "Internal server error");
+    }));
+  const failure = { statusCode: 502, message: "OpenList could not complete the request: Internal server error" };
+  await assert.rejects(driver.put("Folder/backup.zip", new Response(zip).body!, { contentType: "application/zip" }), failure);
+  await assert.rejects(driver.mkdir("Folder"), failure);
+});
+
 test("replays an expired upload once after login and handles token-only expiration", async () => {
   const uploads: string[] = [];
   let logins = 0;

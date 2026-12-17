@@ -87,6 +87,10 @@ const storageName = (id: string) =>
   choices.value.find(item => item.value === id)?.label || t("operations.missingStorage");
 const storagePath = (id: string, path: string) => `${storageName(id)} · /${path}`;
 const formatWhen = (value?: number) => value ? formatRelative(value, t, locale.value) : "—";
+const historyDateFormat = computed(() => new Intl.DateTimeFormat(locale.value, {
+  dateStyle: "medium",
+  timeStyle: "medium",
+}));
 const scheduleLabel = (job: JobRow) => {
   if (job.schedule.kind === "interval") return t("settings.everyMinutesValue", { n: job.schedule.everyMinutes });
   if (job.schedule.kind === "cron") return t("settings.syncCron");
@@ -363,8 +367,13 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
         <ul v-else class="divide-y divide-default">
           <li v-for="entry in runs" :key="entry.id" class="py-2 text-sm">
             <div class="flex min-h-10 min-w-0 items-center gap-2">
-              <StatusDot :label="t(`operations.status.${entry.status}`)" :tone="runTone(entry.status)" />
-              <span class="min-w-0 flex-1 truncate">{{ formatWhen(entry.startedAt) }}</span>
+              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <StatusDot :label="t(`operations.status.${entry.status}`)" :tone="runTone(entry.status)" />
+                <span>{{ t(`operations.status.${entry.status}`) }}</span>
+                <time :datetime="new Date(entry.startedAt).toISOString()" class="text-muted tabular-nums">
+                  {{ historyDateFormat.format(entry.startedAt) }}
+                </time>
+              </div>
               <UBadge size="sm" color="neutral" variant="subtle" :title="t('settings.syncStats', entry.stats)">{{ entry.stats.copied }}</UBadge>
               <UBadge v-if="entry.stats.failed" size="sm" color="error" variant="subtle">{{ entry.stats.failed }}</UBadge>
               <UButton v-if="historyJob && historyJob.enabled && ['failed', 'partial', 'paused', 'cancelled'].includes(entry.status) && entry.id === runs[0]?.id"
