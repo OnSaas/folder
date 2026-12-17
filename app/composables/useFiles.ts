@@ -1,19 +1,25 @@
 export const useFiles = (endpoint: any = "root") => {
+  const { t } = useI18n();
+  const toast = useAppToast();
   const route = useRoute();
   const sortBy = ref("name");
   const order = ref("asc");
   const filters = ref<any>(null);
   const files = useState<IFile[]>("files", () => []);
-  const loading = useState<boolean>("files-loading", () => false);
+  const loading = ref(false);
+  const error = ref("");
   const isEnd = ref<boolean>(true);
 
   const page = ref(1);
+  let request = 0;
+  let retryReset = true;
+  onScopeDispose(() => { request++; });
   const fetchFiles = async (reset: boolean) => {
-    if (loading.value) return;
+    if (!reset && loading.value) return;
+    const currentRequest = ++request;
     loading.value = true;
-    if (reset) {
-      page.value = 1;
-    }
+    error.value = "";
+    const requestedPage = reset ? 1 : page.value + 1;
     const filterQuery: { [key: string]: any } = {};
     if (filters.value) {
       Object.entries(filters.value).forEach(([key, value]) => {
@@ -35,37 +41,32 @@ export const useFiles = (endpoint: any = "root") => {
         endpoints[endpoint as keyof typeof endpoints] as string,
         {
           query: {
-            page: page.value,
+            page: requestedPage,
             sortBy: sortBy.value,
             order: order.value,
             ...filterQuery,
           },
         }
       );
-      if (data?.data) {
-        const incoming = data.data;
-        const merged = page.value === 1 ? incoming : [...files.value, ...incoming];
-        files.value = dedupeFiles(merged, { keepSamePath: endpoint === "trash" });
-        isEnd.value = !data.nextPage;
-      }
+      if (currentRequest !== request) return;
+      if (!data?.data) throw new Error();
+      page.value = requestedPage;
+      const merged = reset ? data.data : [...files.value, ...data.data];
+      files.value = dedupeFiles(merged, { keepSamePath: endpoint === "trash" });
+      isEnd.value = !data.nextPage;
     } catch (err) {
-      console.error("Error fetching files:", err);
+      if (currentRequest !== request) return;
+      retryReset = reset;
+      error.value = actionErrorMessage(err, t("errors.generic"));
+      toast.add({ title: error.value, color: "error" });
     } finally {
-      loading.value = false;
+      if (currentRequest === request) loading.value = false;
     }
   };
   const loadMore = () => {
-    if (isEnd.value) return;
-    page.value++;
-    fetchFiles(false);
+    if (!isEnd.value) return fetchFiles(false);
   };
-  const refresh = async () => {
-    const started = Date.now();
-    while (loading.value && Date.now() - started < 8000) {
-      await new Promise((resolve) => setTimeout(resolve, 40));
-    }
-    await fetchFiles(true);
-  };
+  const refresh = () => fetchFiles(true);
   watch(
     () => route.params.id,
     () => {
@@ -94,10 +95,12 @@ export const useFiles = (endpoint: any = "root") => {
     isEnd,
     loadMore,
     loading,
+    error,
     fetchFiles,
     onSort,
     onFilter,
     endpoint,
     refresh,
+    retry: () => fetchFiles(retryReset),
   };
 };

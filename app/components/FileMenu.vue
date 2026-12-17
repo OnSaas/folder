@@ -2,7 +2,7 @@
 const props = defineProps(["file"]);
 const emit = defineEmits(["delete"]);
 const fileRef = computed(() => props.file);
-const { items, crossOpen, crossAction } = useFileActionsMenu(fileRef);
+const { items, busy, blocked, crossOpen, crossAction } = useFileActionsMenu(fileRef);
 const open = useActiveMenu(useId());
 </script>
 <template>
@@ -19,7 +19,7 @@ const open = useActiveMenu(useId());
       itemTrailingKbdsSize: 'sm',
     }"
   >
-    <slot :items="items" />
+    <slot :items="items" :busy="busy" :blocked="blocked" />
   </AppContextMenu>
   <CrossStorageDialog
     v-if="crossOpen"

@@ -16,13 +16,19 @@ const fileTypeOptions = computed(() => {
 const reset = () => {
   filters.value = { ...defaultValue };
   emit("update", null);
+  applied.value = { ...defaultValue };
 };
 const onApply = () => {
-  emit("update", filters.value);
+  applied.value = { ...filters.value };
+  emit("update", applied.value);
   open.value = false;
 };
+const applied = ref({ ...defaultValue });
+watch(open, (visible) => {
+  if (visible) filters.value = { ...applied.value };
+});
 const hasFilters = computed(() => {
-  return Object.values(filters.value).some((value) => value);
+  return Object.values(applied.value).some((value) => value);
 });
 </script>
 <template>

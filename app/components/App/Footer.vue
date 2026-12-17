@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const route = useRoute();
-const { files } = useFiles();
+const files = useState<IFile[]>("files", () => []);
 const filesTick = useState("files-refresh-tick", () => 0);
 const bumpFiles = () => {
   filesTick.value += 1;
@@ -18,7 +18,7 @@ const selectedFiles = computed(() =>
 );
 const menuFile = computed(() => (selectedFiles.value.length === 1 ? selectedFiles.value[0] : null));
 const menuSource = computed(() => (onTrash.value ? null : menuFile.value));
-const { items: menuItems, crossOpen, crossAction } = useFileActionsMenu(menuSource);
+const { items: menuItems, busy: menuBusy, crossOpen, crossAction } = useFileActionsMenu(menuSource);
 const menuOpen = useActiveMenu(useId());
 watch([deleting, restoring, purging], (flags) => {
   if (flags.every((flag) => !flag)) resetSelected();
@@ -34,7 +34,7 @@ watch([deleting, restoring, purging], (flags) => {
         $t("common.selected", { count: selected.length })
       }}</span>
       <UButton
-        v-if="selected.length === 1 && !onTrash"
+        v-if="menuFile && !onTrash"
         icon="lucide:folder-input"
         size="sm"
         color="neutral"
@@ -43,10 +43,10 @@ watch([deleting, restoring, purging], (flags) => {
         :label="$t('file.moveTo')"
         :ui="{ label: 'max-sm:hidden' }"
         class="shrink-0 max-sm:min-h-11 max-sm:min-w-11"
-        @click="openMove(selectedFiles[0])"
+        @click="openMove(menuFile)"
       />
       <UButton
-        v-if="selected.length === 1 && !onTrash"
+        v-if="menuFile && !onTrash"
         icon="lucide:download"
         size="sm"
         color="neutral"
@@ -54,12 +54,12 @@ watch([deleting, restoring, purging], (flags) => {
         :aria-label="$t('file.download')"
         :label="$t('file.download')"
         :ui="{ label: 'max-sm:hidden' }"
-        :to="downloadFile(selected[0] as string)"
+        :to="downloadFile(menuFile.id)"
         target="_blank"
         class="shrink-0 max-sm:min-h-11 max-sm:min-w-11"
       />
       <UButton
-        v-if="selected.length === 1 && !onTrash"
+        v-if="menuFile && !onTrash"
         icon="lucide:copy"
         size="sm"
         color="neutral"
@@ -68,7 +68,7 @@ watch([deleting, restoring, purging], (flags) => {
         :label="$t('copy.action')"
         :ui="{ label: 'max-sm:hidden' }"
         class="shrink-0 max-sm:min-h-11 max-sm:min-w-11"
-        @click="openCopy(selectedFiles[0])"
+        @click="openCopy(menuFile)"
       />
       <AppDropdownMenu v-if="menuSource" v-model:open="menuOpen" :items="menuItems">
         <UButton
@@ -78,6 +78,7 @@ watch([deleting, restoring, purging], (flags) => {
           variant="ghost"
           class="min-h-11 min-w-11 shrink-0 sm:min-h-8 sm:min-w-8"
           :aria-label="t('file.more')"
+          :loading="menuBusy"
         />
       </AppDropdownMenu>
       <UButton

@@ -53,7 +53,7 @@ const onDragStart = (event: DragEvent) => {
 };
 </script>
 <template>
-  <FileMenu :file="file" class="block h-full w-full min-w-0" @delete="emit('delete')" v-slot="{ items }">
+  <FileMenu :file="file" class="block h-full w-full min-w-0" @delete="emit('delete')" v-slot="{ items, busy, blocked }">
     <div
       data-file-card
       :draggable="!file.deletedAt"
@@ -135,7 +135,7 @@ const onDragStart = (event: DragEvent) => {
               {{ meta }}
             </span>
           </button>
-          <FileMoreMenu v-if="dir === 'col'" :items="items" />
+          <FileMoreMenu v-if="dir === 'col'" :items="items" :busy="busy" :disabled="blocked" />
         </div>
       </div>
       <template v-if="dir === 'row'">
@@ -144,7 +144,7 @@ const onDragStart = (event: DragEvent) => {
         <span class="hidden w-8 shrink-0 items-center justify-center sm:flex" :title="typeLabel">
           <Icon :name="kindIcon" class="size-4" />
         </span>
-        <FileMoreMenu :items="items" />
+        <FileMoreMenu :items="items" :busy="busy" :disabled="blocked" />
       </template>
     </div>
   </FileMenu>

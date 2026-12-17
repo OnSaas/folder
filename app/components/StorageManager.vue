@@ -1,9 +1,9 @@
 <script setup lang="ts">
 const { t } = useI18n();
-const toast = useToast();
+const toast = useAppToast();
 const config = useRuntimeConfig();
 const quota = computed(() => Number(config.public.storageLimitGb || 0) * 1_000_000_000);
-const { data: storages, refresh } = await useFetch("/api/storages");
+const { data: storages, error: loadError, refresh } = await useFetch("/api/storages");
 const defaults = () => ({
   name: "",
   mountPath: "",
@@ -30,6 +30,7 @@ const testingOpenList = ref(false);
 const formOpen = ref(false);
 const step = ref(1);
 const editingId = ref("");
+const rowBusy = ref("");
 const deleting = ref("");
 const deleteOpen = ref(false);
 const { data: bucket } = await useFetch("/api/bucket");
@@ -64,11 +65,12 @@ function openForm(item?: Row) {
   editingId.value = item?.id || "";
   editing.value = item ? { ...defaults(), ...item.config, type: item.type, name: item.name, mountPath: item.mountPath } : defaults();
   step.value = item ? 2 : 1;
+  formTouched.value = false;
   formOpen.value = true;
 }
 
-const reportError = (error: any) => toast.add({
-  title: error?.data?.message || t("errors.generic"), color: "error",
+const reportError = (error: unknown) => toast.add({
+  title: actionErrorMessage(error, t("errors.generic")), color: "error",
 });
 
 const templates: Record<string, { endpoint: string; region: string }> = {
@@ -110,6 +112,7 @@ const formError = computed(() => {
   return "";
 });
 const save = async () => {
+  if (saving.value || testingOpenList.value) return;
   formTouched.value = true;
   if (formError.value) return;
   saving.value = true;
@@ -120,8 +123,8 @@ const save = async () => {
     formOpen.value = false;
     toast.add({ title: t("settings.storageSaved"), color: "success" });
     await refresh();
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch (error) {
+    reportError(error);
   } finally {
     saving.value = false;
   }
@@ -144,6 +147,7 @@ const testHint = (hint?: string, type?: string) => {
 };
 
 async function testOpenListForm() {
+  if (saving.value || testingOpenList.value) return;
   testingOpenList.value = true;
   try {
     const { type, endpoint, username, password, token, rootPrefix } = editing.value;
@@ -164,45 +168,47 @@ async function testOpenListForm() {
   }
 }
 
-const testOne = async (item: Row) => {
+async function rowAction(id: string, work: () => Promise<void>) {
+  if (rowBusy.value) return;
+  rowBusy.value = id;
+  try {
+    await work();
+    await refresh();
+  } catch (error) {
+    reportError(error);
+  } finally {
+    rowBusy.value = "";
+  }
+}
+
+const testOne = (item: Row) => rowAction(item.id, async () => {
   const name = displayName(String(item.name || "")) || typeLabel(item);
   try {
-    const res = await $fetch<{ ok: boolean; message?: string }>(`/api/storages/${item.id}/test`, {
-      method: "POST",
-    });
+    const res = await $fetch<{ ok: boolean; message?: string }>(`/api/storages/${item.id}/test`, { method: "POST" });
     toast.add({
       title: res.ok ? t("settings.testOk", { name }) : t("settings.testError", { name }),
       description: res.ok ? undefined : testHint(res.message, item.type),
       color: res.ok ? "success" : "error",
     });
-    await refresh();
-  } catch {
+  } catch (error) {
     toast.add({
       title: t("settings.testError", { name }),
-      description: t("settings.testUnreachable"),
+      description: actionErrorMessage(error, t("settings.testUnreachable")),
       color: "error",
     });
   }
-};
+});
 
-async function toggle(item: Row) {
-  try {
-    await $fetch(`/api/storages/${item.id}`, { method: "PUT", body: { enabled: !item.enabled } });
-    await refresh();
-  } catch (error) {
-    reportError(error);
-  }
-}
+const toggle = (item: Row) => rowAction(item.id, async () => {
+  await $fetch(`/api/storages/${item.id}`, { method: "PUT", body: { enabled: !item.enabled } });
+  toast.add({ title: t(item.enabled ? "feedback.storageDisabled" : "feedback.storageEnabled"), color: "success" });
+});
 
-async function remove() {
-  try {
-    await $fetch(`/api/storages/${deleting.value}`, { method: "DELETE" });
-    deleteOpen.value = false;
-    await refresh();
-  } catch (error) {
-    reportError(error);
-  }
-}
+const remove = () => rowAction(deleting.value, async () => {
+  await $fetch(`/api/storages/${deleting.value}`, { method: "DELETE" });
+  deleteOpen.value = false;
+  toast.add({ title: t("feedback.storageRemoved"), color: "success" });
+});
 
 function actions(item: Row) {
   const entries: { label: string; onSelect: () => void | Promise<void> }[] = [{ label: t("settings.testConnection"), onSelect: () => testOne(item) }];
@@ -230,6 +236,7 @@ function status(item: Row) {
       <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("settings.addStorage") }}</UButton>
     </div>
 
+    <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic")) }}</p>
     <ul class="flex flex-col gap-2">
       <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-md border border-default px-3 py-3">
         <div class="flex h-8 min-w-0 items-center gap-2">
@@ -244,7 +251,7 @@ function status(item: Row) {
           <AppDropdownMenu
             :items="actions(item)"
           >
-            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" :loading="rowBusy === item.id" :disabled="!!rowBusy" />
           </AppDropdownMenu>
         </div>
         <div class="mt-2 flex items-center gap-2">
@@ -263,7 +270,7 @@ function status(item: Row) {
     <UModal v-model:open="deleteOpen" :title="t('settings.deleteStorage')" :description="t('operations.confirmStorage')">
       <template #footer>
         <UButton color="neutral" variant="ghost" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
-        <UButton color="error" variant="solid" @click="remove">{{ t("common.delete") }}</UButton>
+        <UButton color="error" variant="solid" :loading="rowBusy === deleting" @click="remove">{{ t("common.delete") }}</UButton>
       </template>
     </UModal>
     <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'settings.addStorage')">
@@ -357,7 +364,7 @@ function status(item: Row) {
         <template v-else>
           <UButton v-if="!editingId" color="neutral" variant="ghost" type="button" @click="step = 1">{{ t("operations.back") }}</UButton>
           <UButton color="neutral" variant="ghost" type="button" @click="formOpen = false">{{ t("common.cancel") }}</UButton>
-          <UButton type="submit" form="storage-form" color="primary" variant="solid" :loading="saving">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
+          <UButton type="submit" form="storage-form" color="primary" variant="solid" :loading="saving" :disabled="testingOpenList">{{ t(editingId ? "common.save" : "common.submit") }}</UButton>
         </template>
       </template>
     </UModal>

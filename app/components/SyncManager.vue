@@ -4,10 +4,10 @@ import { foldersWithinSource, nextSyncName, syncFolderLabel } from "~/utils/sync
 
 const { t, locale } = useI18n();
 const route = useRoute();
-const toast = useToast();
-const { data: jobs, refresh } = await useFetch("/api/sync/jobs");
+const toast = useAppToast();
+const { data: jobs, error: jobsError, refresh } = await useFetch("/api/sync/jobs");
 type JobRow = NonNullable<typeof jobs.value>[number];
-const { data: storages } = await useFetch("/api/storages");
+const { data: storages, error: storagesError } = await useFetch("/api/storages");
 const formOpen = ref(false);
 const folderScope = ref(false);
 const folderDialogOpen = ref(false);
@@ -20,6 +20,8 @@ const historyJob = ref<SyncJob>();
 const deleting = ref<SyncJob>();
 const runs = ref<SyncRun[]>([]);
 const busy = ref(false);
+const busyJob = ref("");
+const openingForm = ref(false);
 const defaults = () => ({
   name: "",
   sourceStorageId: "primary",
@@ -93,6 +95,7 @@ const scheduleLabel = (job: JobRow) => {
 const scheduleDetail = (job: JobRow) => job.schedule.kind === "cron" ? job.schedule.expr : scheduleLabel(job);
 
 async function openForm(job?: SyncJob) {
+  if (openingForm.value || busy.value) return;
   editingJob.value = job;
   const form = defaults();
   if (job) {
@@ -111,6 +114,7 @@ async function openForm(job?: SyncJob) {
       form.tz = job.schedule.tz || "UTC";
     }
   } else {
+    openingForm.value = true;
     try {
       const policy = await $fetch<{
         mode: string;
@@ -132,8 +136,10 @@ async function openForm(job?: SyncJob) {
         cronExpr: policy.cronExpr,
         tz: policy.tz || form.tz,
       });
-    } catch {
-      // keep the factory defaults already on the form
+    } catch (error) {
+      toast.add({ title: t("feedback.syncDefaultsFailed"), description: actionErrorMessage(error, t("errors.generic")), color: "error" });
+    } finally {
+      openingForm.value = false;
     }
     if (typeof route.query.source === "string" && choices.value.some(item => item.value === route.query.source)) {
       form.sourceStorageId = route.query.source;
@@ -154,16 +160,18 @@ onMounted(() => {
   if (route.query.create === "1") openForm();
 });
 
-async function action(work: () => Promise<void>) {
+async function action(work: () => Promise<void>, jobId = "", reload = true) {
   if (busy.value) return;
   busy.value = true;
+  busyJob.value = jobId;
   try {
     await work();
-    await refresh();
-  } catch (error: any) {
-    toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });
+    if (reload) await refresh();
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
   } finally {
     busy.value = false;
+    busyJob.value = "";
   }
 }
 
@@ -220,6 +228,7 @@ function save() {
       },
     });
     formOpen.value = false;
+    toast.add({ title: t("feedback.syncSaved"), color: "success" });
   });
 }
 
@@ -240,9 +249,9 @@ function run(job: SyncJob, retry = false) {
     const skipped = result.skipped
       ? result.reason === "running" ? "operations.runAlreadyRunning" : "operations.runSkipped"
       : "settings.syncRan";
-    toast.add({ title: t(skipped) });
+    toast.add({ title: t(skipped), color: result.skipped ? "neutral" : "success" });
     if (historyOpen.value) await loadHistory(job);
-  });
+  }, job.id);
 }
 
 function actions(job: JobRow) {
@@ -253,13 +262,14 @@ function actions(job: JobRow) {
       label: t(job.enabled ? "operations.disable" : "operations.enable"),
       onSelect: () => action(async () => {
         await $fetch(`/api/sync/jobs/${job.id}`, { method: "PUT", body: { enabled: !job.enabled } });
-      }),
+        toast.add({ title: t(job.enabled ? "feedback.syncDisabled" : "feedback.syncEnabled"), color: "success" });
+      }, job.id),
     },
     { label: t("settings.syncHistory"), onSelect: () => action(async () => {
       await loadHistory(job);
       historyJob.value = job;
       historyOpen.value = true;
-    }) },
+    }, job.id, false) },
     { label: t("common.delete"), onSelect: () => { deleting.value = job; deleteOpen.value = true; } },
   ];
 }
@@ -268,6 +278,7 @@ function remove() {
   return action(async () => {
     await $fetch(`/api/sync/jobs/${deleting.value?.id}`, { method: "DELETE" });
     deleteOpen.value = false;
+    toast.add({ title: t("feedback.syncRemoved"), color: "success" });
   });
 }
 
@@ -295,10 +306,11 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
   <section class="min-w-0 space-y-4" aria-labelledby="sync-tasks-heading">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 id="sync-tasks-heading" class="min-w-0 text-base font-medium text-highlighted">{{ t("operations.taskSection") }}</h2>
-      <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("common.new") }}</UButton>
+      <UButton icon="lucide:plus" color="primary" variant="solid" :loading="openingForm" :disabled="busy || !!storagesError" @click="openForm()">{{ t("common.new") }}</UButton>
     </div>
 
-    <EmptyState v-if="!(jobs || []).length" icon="lucide:refresh-cw" :text="t('operations.noJobs')" />
+    <p v-if="jobsError || storagesError" role="alert" class="text-sm text-error">{{ actionErrorMessage(jobsError || storagesError, t("errors.generic")) }}</p>
+    <EmptyState v-if="!jobsError && !(jobs || []).length" icon="lucide:refresh-cw" :text="t('operations.noJobs')" />
     <ul v-else class="flex flex-col gap-2">
       <li v-for="job in jobs || []" :key="job.id" class="min-w-0 rounded-md border border-default p-3">
         <div class="flex min-w-0 items-center gap-2">
@@ -308,7 +320,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
           <AppDropdownMenu
             :items="actions(job)"
           >
-            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" />
+            <UButton icon="lucide:ellipsis" color="neutral" variant="ghost" :aria-label="t('operations.actions')" :loading="busyJob === job.id" :disabled="busy || openingForm" />
           </AppDropdownMenu>
         </div>
         <div class="mt-2 flex min-w-0 items-center gap-1.5 text-sm">

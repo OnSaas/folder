@@ -11,8 +11,8 @@ type Policy = {
 };
 
 const { t } = useI18n();
-const toast = useToast();
-const { data, refresh } = await useFetch<Policy>("/api/user/sync-defaults");
+const toast = useAppToast();
+const { data, error: loadError } = await useFetch<Policy>("/api/user/sync-defaults");
 const formOpen = ref(false);
 const saving = ref(false);
 const browserTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -49,14 +49,14 @@ function openForm() {
 }
 
 async function save() {
+  if (saving.value) return;
   saving.value = true;
   try {
-    await $fetch("/api/user/sync-defaults", { method: "PUT", body: editing.value });
+    data.value = await $fetch<Policy>("/api/user/sync-defaults", { method: "PUT", body: editing.value });
     formOpen.value = false;
     toast.add({ title: t("settings.syncDefaultsSaved"), color: "success" });
-    await refresh();
-  } catch (error: any) {
-    toast.add({ title: error?.data?.message || t("errors.generic"), color: "error" });
+  } catch (error) {
+    toast.add({ title: actionErrorMessage(error, t("errors.generic")), color: "error" });
   } finally {
     saving.value = false;
   }
@@ -69,6 +69,7 @@ async function save() {
       <InfoHint :label="t('settings.syncDefaultsInfo')">{{ t("settings.syncDefaultsHelp") }}</InfoHint>
     </SectionTitle>
 
+    <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic")) }}</p>
     <ul class="divide-y divide-default rounded-md border border-default">
       <li class="grid h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3">
         <div class="min-w-0">

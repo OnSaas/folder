@@ -1,11 +1,10 @@
 export default defineNuxtPlugin(() => {
-  const { clear } = useUserSession();
+  const { session } = useUserSession();
   globalThis.$fetch = $fetch.create({
     async onResponseError({ response }) {
-      if (response.status === 401 && useRoute().path !== "/auth/signin") {
-        await clear();
-        await navigateTo("/auth/signin");
-      }
+      if (response.status !== 401 || !session.value?.user || useRoute().path === "/auth/signin") return;
+      session.value = null;
+      await navigateTo("/auth/signin");
     },
   });
 });

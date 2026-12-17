@@ -13,7 +13,7 @@ const props = withDefaults(defineProps<{
 }>(), { dir: "row", selected: false, multiSelect: false });
 const emit = defineEmits(["open", "select", "changed"]);
 
-const toast = useToast();
+const toast = useAppToast();
 const menuOpen = useActiveMenu(useId());
 
 const renameOpen = ref(false);
@@ -130,27 +130,28 @@ function downloadUrl(download = false) {
 }
 
 async function remove() {
-  if (!await ask({
+  if (busy.value || !await ask({
     title: t("settings.mountDeleteTitle"),
     description: t("settings.confirmDelete"),
     danger: true,
-  })) return;
+  }) || busy.value) return;
   busy.value = true;
   try {
     await $fetch(`/api/mounts/${props.mountPath}/delete`, {
       method: "POST",
       body: { path: props.item.path },
     });
+    toast.add({ title: t("feedback.mountDeleted"), color: "success" });
     emit("changed");
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch (e) {
+    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
   } finally {
     busy.value = false;
   }
 }
 
 async function submitRename() {
-  if (!newName.value.trim()) return;
+  if (busy.value || !newName.value.trim()) return;
   busy.value = true;
   try {
     await $fetch(`/api/mounts/${props.mountPath}/rename`, {
@@ -160,15 +161,15 @@ async function submitRename() {
     toast.add({ title: t("mount.renamed"), color: "success" });
     renameOpen.value = false;
     emit("changed");
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch (e) {
+    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
   } finally {
     busy.value = false;
   }
 }
 
 async function submitMove() {
-  if (!targetPath.value.trim()) return;
+  if (busy.value || !targetPath.value.trim()) return;
   busy.value = true;
   try {
     await $fetch(`/api/mounts/${props.mountPath}/move`, {
@@ -178,15 +179,15 @@ async function submitMove() {
     toast.add({ title: t("mount.moved"), color: "success" });
     moveOpen.value = false;
     emit("changed");
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch (e) {
+    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
   } finally {
     busy.value = false;
   }
 }
 
 async function submitCopy() {
-  if (!targetPath.value.trim()) return;
+  if (busy.value || !targetPath.value.trim()) return;
   busy.value = true;
   try {
     await $fetch(`/api/mounts/${props.mountPath}/copy`, {
@@ -196,8 +197,8 @@ async function submitCopy() {
     toast.add({ title: t("mount.copied"), color: "success" });
     copyOpen.value = false;
     emit("changed");
-  } catch (e: any) {
-    toast.add({ title: e?.data?.message || t("errors.generic"), color: "error" });
+  } catch (e) {
+    toast.add({ title: actionErrorMessage(e, t("errors.generic")), color: "error" });
   } finally {
     busy.value = false;
   }
@@ -205,7 +206,7 @@ async function submitCopy() {
 </script>
 
 <template>
-  <AppContextMenu v-model:open="menuOpen" :items="menuItems">
+  <AppContextMenu v-model:open="menuOpen" :items="busy ? [] : menuItems">
     <div
       :class="[
         'flex w-full min-w-0 cursor-pointer items-center',
@@ -257,7 +258,7 @@ async function submitCopy() {
           <span v-else class="block truncate text-xs text-muted tabular-nums sm:hidden">{{ sizeLabel }}</span>
         </button>
         <Icon v-if="readonly" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
-        <FileMoreMenu v-if="dir === 'col'" :items="menuItems" />
+        <FileMoreMenu v-if="dir === 'col'" :items="busy ? [] : menuItems" />
       </div>
       <template v-if="dir === 'row'">
         <span class="hidden w-24 shrink-0 truncate text-xs text-muted tabular-nums sm:inline">{{ sizeLabel }}</span>
@@ -265,7 +266,7 @@ async function submitCopy() {
         <span class="hidden w-8 shrink-0 items-center justify-center sm:flex" :title="typeLabel">
           <Icon :name="kindIcon" class="size-4" />
         </span>
-        <FileMoreMenu :items="menuItems" />
+        <FileMoreMenu :items="busy ? [] : menuItems" />
       </template>
     </div>
   </AppContextMenu>

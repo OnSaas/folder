@@ -10,7 +10,7 @@ defineShortcuts({
     open.value = !open.value;
   },
 });
-const { data: files, status } = await useFetch(
+const { data: files, status, error } = await useFetch(
   `/api/files/search`,
   {
     query: {
@@ -69,6 +69,7 @@ const groups = computed(() => [
       </template>
     </UButton>
     <template #content>
+      <p v-if="error" role="alert" class="px-3 py-2 text-sm text-error">{{ actionErrorMessage(error, t("errors.generic")) }}</p>
       <UCommandPalette
         :placeholder="$t('search.placeholder')"
         v-model:search-term="searchTerm"

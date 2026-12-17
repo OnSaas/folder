@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { computed, effectScope, ref, watchEffect } from "vue";
+import { useViewMode } from "../composables/useViewMode";
 import { DEFAULT_VIEW_MODE, isViewMode, normalizeViewMode, viewModeDir } from "./view-mode";
 
 describe("normalizeViewMode", () => {
@@ -76,4 +78,24 @@ describe("view mode consumers", () => {
   it("gives the grid responsive columns per breakpoint", () => {
     assert.match(view, /grid: "[^"]*grid-cols-2[^"]*sm:grid-cols-3[^"]*lg:grid-cols-4[^"]*xl:grid-cols-5[^"]*2xl:grid-cols-6/);
   });
+});
+
+it("lets shared layout controls update the normalized cookie", (t) => {
+  const cookie = ref("table");
+  Object.assign(globalThis, {
+    computed,
+    watchEffect,
+    DEFAULT_VIEW_MODE,
+    normalizeViewMode,
+    useCookie: () => cookie,
+  });
+  const scope = effectScope();
+  t.after(() => scope.stop());
+  const view = scope.run(useViewMode)!;
+
+  assert.equal(view.value, "list");
+  assert.equal(cookie.value, "list");
+  view.value = "grid";
+  assert.equal(view.value, "grid");
+  assert.equal(cookie.value, "grid");
 });

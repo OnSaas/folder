@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { useClipboard } from "@vueuse/core";
-
 const props = defineProps<{
   label: string;
   value: string;
@@ -10,33 +8,13 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const toast = useToast();
+const { copyText, copying } = useClipboardFeedback();
 const copied = ref(false);
 let resetTimer: ReturnType<typeof setTimeout> | undefined;
-const { copy, isSupported } = useClipboard({ legacy: true });
-
-const fallbackCopy = (text: string) => {
-  const el = document.createElement("textarea");
-  el.value = text;
-  el.setAttribute("readonly", "");
-  el.style.position = "fixed";
-  el.style.left = "-9999px";
-  document.body.appendChild(el);
-  el.select();
-  const ok = document.execCommand("copy");
-  document.body.removeChild(el);
-  return ok;
-};
 
 const onCopy = async () => {
-  try {
-    if (isSupported.value) await copy(props.value);
-    else if (!fallbackCopy(props.value)) return;
-  } catch {
-    if (!fallbackCopy(props.value)) return;
-  }
+  if (!await copyText(props.value)) return;
   copied.value = true;
-  toast.add({ title: t("settings.copied"), color: "success" });
   if (resetTimer) clearTimeout(resetTimer);
   resetTimer = setTimeout(() => {
     copied.value = false;
@@ -59,6 +37,7 @@ onBeforeUnmount(() => {
       variant="ghost"
       size="xs"
       :aria-label="t('settings.copy')"
+      :loading="copying"
       @click="onCopy"
     />
     <InfoHint v-if="hint" :label="label">{{ hint }}</InfoHint>
