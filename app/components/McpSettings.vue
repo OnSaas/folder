@@ -22,6 +22,7 @@ const config = JSON.stringify({
 const { data, status, refresh } = useFetch<{ keys: KeyView[] }>("/api/user/mcp-keys", { server: false });
 const visible = ref(new Set<string>());
 const formOpen = ref(false);
+const configOpen = ref(false);
 const note = ref("");
 const custom = ref("");
 const busy = ref(false);
@@ -144,13 +145,18 @@ function toggleVisibility(id: string) {
     </ul>
 
     <div class="rounded-md border border-default">
-      <div class="flex items-center justify-between gap-2 border-b border-default px-3 py-2">
-        <h3 class="text-sm font-medium">{{ t("settings.mcpConfig") }}</h3>
-        <UButton size="sm" icon="lucide:copy" color="neutral" variant="ghost" @click="copyText(config)">
+      <div class="flex items-center justify-between gap-2 px-3 py-2">
+        <UButton size="sm" color="neutral" variant="ghost" :aria-expanded="configOpen"
+          :aria-label="t(configOpen ? 'settings.mcpConfigCollapse' : 'settings.mcpConfigExpand')"
+          :trailing-icon="configOpen ? 'lucide:chevron-up' : 'lucide:chevron-down'"
+          @click="configOpen = !configOpen">
+          {{ t("settings.mcpConfig") }}
+        </UButton>
+        <UButton v-if="configOpen" size="sm" icon="lucide:copy" color="neutral" variant="ghost" @click="copyText(config)">
           {{ t("settings.copy") }}
         </UButton>
       </div>
-      <pre class="whitespace-pre-wrap break-all bg-elevated/45 p-3 text-xs leading-relaxed sm:text-sm">{{ config }}</pre>
+      <pre v-if="configOpen" class="whitespace-pre-wrap break-all border-t border-default bg-elevated/45 p-3 text-xs leading-relaxed sm:text-sm">{{ config }}</pre>
     </div>
   </section>
 </template>
