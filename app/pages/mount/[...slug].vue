@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { FILE_LIST_GRID } from "~/utils/file-list";
+
 const { t } = useI18n();
 const {
   items,
@@ -138,15 +140,15 @@ const onUpload = async (event: Event) => {
         v-if="dir === 'row' && items.length"
         class="hidden rounded-t-lg border border-b-0 border-default bg-muted sm:block"
       >
-        <div class="flex w-full items-center gap-3 px-3 py-2 text-xs text-muted">
-          <span class="min-w-0 flex-1 pl-11">{{ t("sort.name") }}</span>
-          <span class="w-24 shrink-0">{{ t("file.size") }}</span>
-          <span class="w-36 shrink-0">{{ t("sort.modified") }}</span>
-          <span class="flex w-8 shrink-0 justify-center" :title="t('file.type')">
+        <div :class="[FILE_LIST_GRID, 'py-2 text-xs text-muted']">
+          <span class="min-w-0 truncate pl-11">{{ t("sort.name") }}</span>
+          <span class="min-w-0 truncate">{{ t("file.size") }}</span>
+          <span class="min-w-0 truncate">{{ t("sort.modified") }}</span>
+          <span class="flex min-w-0 items-center justify-center" :title="t('file.type')">
             <Icon name="lucide:shapes" class="size-3.5" />
             <span class="sr-only">{{ t("file.type") }}</span>
           </span>
-          <span class="w-8 shrink-0" aria-hidden="true" />
+          <span aria-hidden="true" />
         </div>
       </div>
       <AppView
