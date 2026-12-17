@@ -1,7 +1,6 @@
-export const useFiles = (endpoint: any = "root") => {
+export const useFiles = (endpoint = "root", parentId = () => "root") => {
   const { t } = useI18n();
   const toast = useAppToast();
-  const route = useRoute();
   const sortBy = ref("name");
   const order = ref("asc");
   const filters = ref<any>(null);
@@ -31,7 +30,7 @@ export const useFiles = (endpoint: any = "root") => {
       });
     }
     const endpoints = {
-      root: `/api/files/list/${route.params.id || "root"}`,
+      root: `/api/files/list/${parentId()}`,
       favorites: `/api/files/favorites`,
       recent: `/api/files/recent`,
       trash: `/api/files/trash`,
@@ -67,12 +66,6 @@ export const useFiles = (endpoint: any = "root") => {
     if (!isEnd.value) return fetchFiles(false);
   };
   const refresh = () => fetchFiles(true);
-  watch(
-    () => route.params.id,
-    () => {
-      refresh();
-    }
-  );
   watch(
     [sortBy, order, filters],
     () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { systemFileUrl } from "~~/shared/utils/system-file-url";
 import { refDebounced } from "@vueuse/core";
 const { t } = useI18n();
 const open = useState("command-search-open", () => false);
@@ -26,10 +27,8 @@ const { data: files, status, error } = await useFetch(
           label: getFolderPath(file.path) + "/",
           suffix: file.name,
           icon: fileIcon(file.type),
-          to:
-            file.type === "folder"
-              ? `/${file.id}`
-              : `/file/${file.id}`,
+          to: systemFileUrl(file.path),
+          onSelect: () => { open.value = false; },
         })) || []
       );
     },

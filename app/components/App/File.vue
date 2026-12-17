@@ -1,14 +1,11 @@
 <script setup lang="ts">
+const props = defineProps<{ file: IFile }>();
 const { t } = useI18n();
-const { file, loading, error } = useFile();
+const parent = computed(() => parentFromSystemPath(props.file.path, t("navigation.home")));
 </script>
 <template>
-  <Title v-if="file">{{ file.name }}</Title>
-  <AppMain v-if="loading || error" :title="t('feedback.fileDetails')">
-    <p v-if="loading" role="status" class="text-sm text-muted">{{ t("common.loading") }}</p>
-    <p v-else role="alert" class="text-sm text-error">{{ actionErrorMessage(error, t("errors.generic")) }}</p>
-  </AppMain>
-  <AppMain v-else-if="file" :title="file.name">
+  <Title>{{ file.name }}</Title>
+  <AppMain :title="file.name" :parent="parent">
     <div class="flex min-w-0 flex-col md:h-[calc(100dvh-8rem)] md:flex-row">
       <div class="flex min-h-48 w-full min-w-0 items-center justify-center md:h-full">
         <div

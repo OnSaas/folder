@@ -1,6 +1,7 @@
 <script setup>
+import { systemFileUrl } from "~~/shared/utils/system-file-url";
 const { t } = useI18n();
-const route = useRoute();
+const props = defineProps(["folder"]);
 const router = useRouter();
 const toast = useAppToast();
 const filesTick = useState("files-refresh-tick", () => 0);
@@ -11,8 +12,6 @@ const form = ref({
   name: "",
   type: "folder",
 });
-
-const { folder } = useFolder();
 
 const items = computed(() => [
   [
@@ -35,7 +34,7 @@ const items = computed(() => [
     },
   ],
 ]);
-const atRoot = computed(() => !route.params.id || route.params.id === "root");
+const atRoot = computed(() => !props.folder);
 const issueText = (issue) => {
   if (issue === "empty") return t("create.nameRequired");
   if (issue === "slash") return t("create.noSlash");
@@ -63,13 +62,13 @@ const onSubmit = async () => {
   error.value = "";
   const body = { ...form.value };
   try {
-    const data = await $fetch(`/api/folder/${route.params.id || "root"}`, { method: "POST", body });
+    const data = await $fetch(`/api/folder/${props.folder?.id || "root"}`, { method: "POST", body });
     if (!data?.id) throw new Error();
     open.value = false;
     form.value.name = "";
     touched.value = false;
     toast.add({ title: t(body.type === "folder" ? "feedback.folderCreated" : "feedback.fileCreated"), color: "success" });
-    if (body.type === "folder") await router.push(`/${data.id}`);
+    if (body.type === "folder") await router.push(systemFileUrl([props.folder?.path, body.name].filter(Boolean).join("/")));
     else filesTick.value++;
   } catch (failure) {
     error.value = actionErrorMessage(failure, t("errors.generic"));

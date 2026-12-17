@@ -1,3 +1,4 @@
+import { systemFileUrl } from "../../shared/utils/system-file-url";
 import { displayName } from "./helper";
 
 export type NavTarget = { label: string; to: string };
@@ -18,16 +19,12 @@ export function mountSegments(params: {
   return [mount, ...rest].filter(Boolean);
 }
 
-// Inside a folder the breadcrumb includes the current folder. The back
-// target is the previous crumb, or home when this folder sits at the root.
-export function parentFromBreadcrumb(
-  breadcrumb: { id: string; name: string }[] | null | undefined,
-  home: NavTarget
-): NavTarget {
-  const items = breadcrumb || [];
-  if (items.length <= 1) return home;
-  const parent = items[items.length - 2];
-  return { label: parent.name, to: `/${parent.id}` };
+export function parentFromSystemPath(path: string, rootLabel: string): NavTarget {
+  const parts = path.split("/").slice(0, -1);
+  return {
+    label: parts[parts.length - 1] ?? rootLabel,
+    to: systemFileUrl(parts.join("/")),
+  };
 }
 
 // Mount roots have no parent entry. Deeper paths go up one segment.

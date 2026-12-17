@@ -5,7 +5,6 @@ const route = useRoute();
 const { t } = useI18n();
 const { aside, close } = useAside();
 const { selected, resetSelected } = useSelected();
-const { open, opened } = usePreview();
 const searchOpen = useState("command-search-open", () => false);
 const asideRef = ref(null);
 const isDesktop = useMediaQuery("(min-width: 640px)");
@@ -32,11 +31,6 @@ defineShortcuts({
     if (import.meta.client && document.querySelector("[role='dialog'][data-state='open']")) return;
     if (searchOpen.value) {
       searchOpen.value = false;
-      return;
-    }
-    if (open.value) {
-      open.value = false;
-      opened.value = -1;
       return;
     }
     if (selected.value.length) {

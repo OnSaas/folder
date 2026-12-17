@@ -1,3 +1,4 @@
+import { systemFileUrl } from "~~/shared/utils/system-file-url";
 import type { Ref } from "vue";
 
 export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
@@ -33,7 +34,7 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
       current,
       t,
       {
-        openFolder: () => { router.push(`/${current.id}`); },
+        openFolder: () => { router.push(systemFileUrl(current.path)); },
         select: () => toggleSelected(current.id),
         favorite: () => apply(() => setFavorite(current.id, !current.isFavorite)),
         trash: () => apply(() => deleteFiles(ids)),
