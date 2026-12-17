@@ -28,9 +28,12 @@ export function getStorageSecret() {
   return process.env.NUXT_STORAGE_SECRET || process.env.NUXT_SESSION_PASSWORD || "";
 }
 
+let cachedKey: { secret: string; key: CryptoKey } | undefined;
+
 async function aesKey(secret: string) {
+  if (cachedKey?.secret === secret) return cachedKey.key;
   const base = await crypto.subtle.importKey("raw", enc.encode(secret), "HKDF", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey(
+  const key = await crypto.subtle.deriveKey(
     {
       name: "HKDF",
       hash: "SHA-256",
@@ -42,6 +45,8 @@ async function aesKey(secret: string) {
     false,
     ["encrypt", "decrypt"]
   );
+  cachedKey = { secret, key };
+  return key;
 }
 
 export async function encryptSecret(plain: string, secret = getStorageSecret()) {

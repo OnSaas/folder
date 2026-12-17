@@ -58,13 +58,27 @@ async function refresh() {
   if (refreshing.value || busy.value) return;
   refreshing.value = true;
   try {
-    await Promise.all([refreshRuns(), refreshActivity()]);
+    await (tab.value === "transfers" ? refreshRuns() : refreshActivity());
   } finally {
     refreshing.value = false;
   }
 }
+watch(tab, value => {
+  if (value === "transfers") void refreshRuns();
+  else void refreshActivity();
+});
+let idleTicks = 0;
 let timer: ReturnType<typeof setInterval>;
-onMounted(() => { timer = setInterval(() => { if (!document.hidden) void refresh(); }, 5000); });
+onMounted(() => {
+  timer = setInterval(() => {
+    if (document.hidden) return;
+    idleTicks++;
+    if (tab.value === "activity" || runs.value?.some(run => active(run.status)) || idleTicks >= 3) {
+      idleTicks = 0;
+      void refresh();
+    }
+  }, 5000);
+});
 onBeforeUnmount(() => clearInterval(timer));
 
 async function operate(run: RunRow, operation: "pause" | "cancel" | "retry") {

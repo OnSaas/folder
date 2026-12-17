@@ -137,6 +137,28 @@ test("cache reuses an R2 fetch, protects returned records and invalidates after 
   }
 });
 
+test("expired index reuses the parsed lookup when the conditional GET matches", async () => {
+  await fileRepository.create(file("stable"));
+  const lookup = await readFileIndex(blob);
+  const get = blob.get.bind(blob);
+  let conditionalReads = 0;
+  blob.get = async (key, options) => {
+    if (options?.onlyIf.etagDoesNotMatch) conditionalReads++;
+    return get(key, options);
+  };
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 5_001;
+    assert.equal(await readFileIndex(blob), lookup);
+    assert.equal(conditionalReads, 1);
+    await fileRepository.create(file("new"));
+    assert.notEqual(await readFileIndex(blob), lookup);
+    assert.ok(await fileRepository.get("new"));
+  } finally {
+    Date.now = now;
+  }
+});
+
 test("search is capped and system state is hidden from list, search, trash, favorites and the sync picker", async () => {
   await bucketRepository.create({ id: "b", ...scope, size: 0, count: 0, createdAt: 1, updatedAt: 1 });
   await kv.set(keys.owner(), scope.userId);

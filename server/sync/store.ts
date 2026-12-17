@@ -8,6 +8,9 @@ import type {
 
 export type SyncRunSummary = Pick<SyncRun, "id" | "jobId" | "trigger" | "status" | "startedAt">;
 
+export type SyncRunState = Pick<SyncRun, "id" | "trigger" | "status" | "phase" | "stopRequested">;
+export type PendingSyncItem = Pick<TransferItem, "id" | "sourcePath" | "nextAttemptAt">;
+
 export type SyncStatsDelta = Partial<SyncRun["stats"]>;
 
 export type DeleteRunResult = "deleted" | "not-found" | "active";
@@ -34,6 +37,7 @@ export type SyncStore = {
   unlockJob(id: string, now?: number, runId?: string): Promise<void>;
   renewRunLease(runId: string, jobId: string, until: number): Promise<boolean>;
 
+  getRunState(id: string): Promise<SyncRunState | null>;
   getRun(id: string): Promise<SyncRun | null>;
   getActiveRun(jobId: string): Promise<SyncRun | null>;
   listRecentRunSummaries(limit: number, syncOnly?: boolean): Promise<SyncRunSummary[]>;
@@ -49,8 +53,9 @@ export type SyncStore = {
   deleteRun(id: string): Promise<DeleteRunResult>;
   deleteFinishedRuns(): Promise<ClearResult>;
 
-  getItem(id: string): Promise<TransferItem | null>;
+  getItem(id: string, runId?: string): Promise<TransferItem | null>;
   listItems(runId: string, status?: TransferItem["status"]): Promise<TransferItem[]>;
+  listPendingItems(runId: string): Promise<PendingSyncItem[]>;
   upsertItems(items: TransferItem[]): Promise<void>;
   updateItem(item: TransferItem): Promise<void>;
 
@@ -129,6 +134,10 @@ export class MemorySyncStore implements SyncStore {
     if (latest?.id !== runId || !["running", "queued"].includes(latest.status)) return false;
     this.locks.set(jobId, Math.max(until, this.locks.get(jobId) || 0));
     return true;
+  }
+
+  async getRunState(id: string) {
+    return this.getRun(id);
   }
 
   async getRun(id: string) {
@@ -252,9 +261,9 @@ export class MemorySyncStore implements SyncStore {
     return { deleted, kept };
   }
 
-  async getItem(id: string) {
+  async getItem(id: string, runId?: string) {
     const item = this.items.get(id);
-    return item ? clone(item) : null;
+    return item && (runId === undefined || item.runId === runId) ? clone(item) : null;
   }
 
   async listItems(runId: string, status?: TransferItem["status"]) {
@@ -263,6 +272,10 @@ export class MemorySyncStore implements SyncStore {
       .filter((item) => !status || item.status === status)
       .sort((a, b) => a.sourcePath.localeCompare(b.sourcePath))
       .map(clone);
+  }
+
+  async listPendingItems(runId: string) {
+    return this.listItems(runId, "pending");
   }
 
   async upsertItems(items: TransferItem[]) {

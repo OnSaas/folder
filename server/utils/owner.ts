@@ -56,8 +56,9 @@ export async function ensureOwnerAndBucket(): Promise<{
   let bucket = ownerId ? await bucketRepository.getByUser(ownerId) : null;
   if (!bucket) bucket = await findExistingBucket();
 
-  ownerId = bucket?.userId || ownerId || DEFAULT_OWNER_ID;
-  await setJson(keys.owner(), ownerId);
+  const resolvedOwnerId = bucket?.userId || ownerId || DEFAULT_OWNER_ID;
+  if (ownerId !== resolvedOwnerId) await setJson(keys.owner(), resolvedOwnerId);
+  ownerId = resolvedOwnerId;
 
   let user = await userRepository.get(ownerId);
   if (!user) {

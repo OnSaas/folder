@@ -669,3 +669,57 @@ describe("R2 sync store safeguards", () => {
     assert.equal(nameIssue("notes", "folder", { atRoot: true }), null);
   });
 });
+
+it("schedules live items from metadata and still reads legacy bodies and long paths", async () => {
+  const blob = new MemoryFolderBucket();
+  const store = new R2SyncStore(blob);
+  const fresh = item({ id: "fresh", sourcePath: "a", nextAttemptAt: NOW + 100 });
+  const legacy = item({ id: "legacy", sourcePath: "b" });
+  const long = item({ id: "long", sourcePath: "雪".repeat(500) });
+  await store.upsertItems([fresh, long, item({ id: "done", status: "done" })]);
+  await putJson(blob, itemKey(legacy.runId, legacy.id), legacy, "*");
+  const reads: string[] = [];
+  const lists: string[] = [];
+  const get = blob.get.bind(blob);
+  const list = blob.list.bind(blob);
+  blob.get = async key => { reads.push(key); return get(key); };
+  blob.list = async options => {
+    if (options?.prefix) lists.push(options.prefix);
+    return list({ ...options, limit: 1 });
+  };
+  const pending = await store.listPendingItems(fresh.runId);
+  assert.deepEqual(pending.map(({ id, nextAttemptAt }) => [id, nextAttemptAt]), [
+    ["fresh", NOW + 100], ["legacy", null], ["long", null],
+  ]);
+  assert.deepEqual(reads, [itemKey(legacy.runId, legacy.id), itemKey(long.runId, long.id)]);
+  assert.equal(lists.length, 4);
+  assert.ok(lists.every(prefix => prefix === ".folder/sync/items/run-1/"));
+
+  lists.length = 0;
+  assert.deepEqual(await store.getItem(fresh.id, fresh.runId), fresh);
+  assert.equal(await store.getItem(fresh.id, "another-run"), null);
+  assert.deepEqual(lists, []);
+  await store.updateItem({ ...fresh, status: "done" });
+  assert.deepEqual((await store.listPendingItems(fresh.runId)).map(row => row.id), ["legacy", "long"]);
+});
+
+it("reads run state without stats and sums both metadata and legacy contributions", async () => {
+  const blob = new MemoryFolderBucket();
+  const store = new R2SyncStore(blob);
+  const active = await store.saveRun(run());
+  const legacyKey = statsKey(active.id, "legacy");
+  await putJson(blob, legacyKey, { id: "legacy", copied: 2, bytes: 7 }, "*");
+  await store.incrementRunStats(active.id, { copied: 3, bytes: 11 });
+  await store.requestStop(active.id, "cancel");
+
+  const reads: string[] = [];
+  const get = blob.get.bind(blob);
+  blob.get = async key => { reads.push(key); return get(key); };
+  assert.equal((await store.getRunState(active.id))?.stopRequested, "cancel");
+  assert.deepEqual(reads, [runKey(active.id)]);
+  reads.length = 0;
+  const hydrated = await store.getRun(active.id);
+  assert.equal(hydrated?.stats.copied, 5);
+  assert.equal(hydrated?.stats.bytes, 18);
+  assert.deepEqual(reads, [runKey(active.id), legacyKey]);
+});

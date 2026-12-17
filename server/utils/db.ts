@@ -314,14 +314,11 @@ export const searchFiles = async (bucketName: string, query: string, requestedLi
   const q = query.trim().toLowerCase();
   if (!ownerId || !q) return [];
   const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 50;
-  const matches = [];
-  for (const file of await fileRepository.listByUser(ownerId)) {
+  return fileRepository.selectByUser(ownerId, file => {
     if (file.bucketName !== bucketName || file.deletedAt || isHiddenUserPath(bucketName, file.path) ||
-        !file.name.toLowerCase().includes(q)) continue;
-    matches.push({ id: file.id, name: file.name, path: toDisplayPath(bucketName, file.path), type: file.type });
-    if (matches.length === limit) break;
-  }
-  return matches;
+        !file.name.toLowerCase().includes(q)) return;
+    return { id: file.id, name: file.name, path: toDisplayPath(bucketName, file.path), type: file.type };
+  }, limit);
 };
 
 export const setFavorite = async (userId: string, fileId: string) => {

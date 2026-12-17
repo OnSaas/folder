@@ -23,6 +23,16 @@ import { shouldCopy, runSyncJob } from "./sync";
 import { MemorySyncStore } from "../sync/store";
 import { setSyncStoreOverride } from "../sync/runtime";
 
+it("finds sparse UTC cron times with exact minute and calendar boundaries", () => {
+  const from = Date.UTC(2026, 0, 2);
+  assert.equal(nextRunAt({ kind: "cron", expr: "0 0 1 1 *", tz: "Etc/UTC" }, from), Date.UTC(2027, 0, 1));
+  assert.equal(nextRunAt({ kind: "cron", expr: "0 0 31 2 *" }, from), undefined);
+  const exact = Date.UTC(2026, 0, 2, 1, 15);
+  const schedule = { kind: "cron", expr: "15,45 1-3/2 * * 5" };
+  assert.equal(nextRunAt(schedule, exact), exact);
+  assert.equal(nextRunAt(schedule, exact + 1), exact + 30 * 60_000);
+});
+
 describe("sync match", () => {
   it("excludes glob names", () => {
     assert.equal(isExcluded("files/a.tmp", "a.tmp", ["*.tmp"]), true);

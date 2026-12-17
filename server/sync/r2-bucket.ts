@@ -30,7 +30,7 @@ export type FolderPutOptions = {
 };
 
 export type FolderBucket = {
-  get(key: string): Promise<FolderBody | null>;
+  get(key: string, options?: { onlyIf: { etagDoesNotMatch: string } }): Promise<FolderBody | null>;
   head(key: string): Promise<FolderHead | null>;
   put(key: string, value: string | ArrayBuffer | Uint8Array, options?: FolderPutOptions): Promise<FolderPutResult | null>;
   delete(key: string | string[]): Promise<void>;

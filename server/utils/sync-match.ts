@@ -111,6 +111,30 @@ export function cronMatches(expr: string, date: Date, timeZone = "UTC") {
   );
 }
 
+const MINUTE_MS = 60_000;
+const DAY_MINUTES = 24 * 60;
+const CRON_SEARCH_MINUTES = DAY_MINUTES * 370;
+
+function nextUtcCronRun(fields: string[], start: number) {
+  const [minute, hour, dom, month, dow] = fields;
+  const minutes = Array.from({ length: 60 }, (_, value) => value).filter(value => fieldMatches(minute, value));
+  const hours = Array.from({ length: 24 }, (_, value) => value).filter(value => fieldMatches(hour, value));
+  if (!minutes.length || !hours.length) return undefined;
+  const dayMs = DAY_MINUTES * MINUTE_MS;
+  const end = start + CRON_SEARCH_MINUTES * MINUTE_MS;
+  for (let day = Math.floor(start / dayMs) * dayMs; day < end; day += dayMs) {
+    const date = new Date(day);
+    if (!fieldMatches(dom, date.getUTCDate()) || !fieldMatches(month, date.getUTCMonth() + 1) ||
+        !fieldMatches(dow, date.getUTCDay())) continue;
+    for (const h of hours) {
+      for (const m of minutes) {
+        const candidate = day + (h * 60 + m) * MINUTE_MS;
+        if (candidate >= start && candidate < end) return candidate;
+      }
+    }
+  }
+}
+
 export function nextRunAt(
   schedule: { kind: string; everyMinutes?: number; expr?: string; tz?: string },
   from: number
@@ -122,10 +146,17 @@ export function nextRunAt(
   }
   if (schedule.kind === "cron" && schedule.expr) {
     const tz = schedule.tz || "UTC";
-    const start = Math.ceil(from / 60_000) * 60_000;
-    for (let i = 0; i < 60 * 24 * 370; i++) {
-      const ts = start + i * 60_000;
-      if (cronMatches(schedule.expr, new Date(ts), tz)) return ts;
+    const fields = String(schedule.expr).trim().split(/\s+/);
+    if (fields.length !== 5) return undefined;
+    const start = Math.ceil(from / MINUTE_MS) * MINUTE_MS;
+    if (formatterFor(tz).resolvedOptions().timeZone === "UTC") return nextUtcCronRun(fields, start);
+    const [minute, hour, dom, month, dow] = fields;
+    for (let i = 0; i < CRON_SEARCH_MINUTES; i++) {
+      const ts = start + i * MINUTE_MS;
+      const local = zonedParts(new Date(ts), tz);
+      if (fieldMatches(minute, local.minute) && fieldMatches(hour, local.hour) &&
+          fieldMatches(dom, local.day) && fieldMatches(month, local.month) &&
+          fieldMatches(dow, local.weekday)) return ts;
     }
   }
   return undefined;
