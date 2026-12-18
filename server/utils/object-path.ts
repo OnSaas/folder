@@ -15,19 +15,35 @@ export function assertMountPath(mountPath: string) {
   return normalized;
 }
 
+const invalidPathCharacter = /[\\\u0000-\u001f\u007f-\u009f]/;
+
+export function assertObjectName(name: string) {
+  if (typeof name !== "string" || !name || name === "." || name === ".." || name.includes("/") || invalidPathCharacter.test(name)) {
+    fail("Invalid file name");
+  }
+  return name;
+}
+
+// JSON, parsed query parameters, IDs and driver keys already contain literal names.
 export function sanitizeObjectPath(input: string | undefined | null) {
-  let raw = String(input || "").replace(/\\/g, "/");
-  try {
-    raw = decodeURIComponent(raw);
-  } catch {
-    // keep raw
-  }
-  raw = raw.replace(/^\/+/, "");
-  const parts = raw.split("/").filter((part) => part && part !== ".");
-  if (parts.some((part) => part === ".." || part.includes("\0"))) {
-    fail("Invalid path");
-  }
+  if (input != null && typeof input !== "string") fail("Invalid path");
+  const parts = (input ?? "").split("/").filter(Boolean);
+  for (const part of parts) assertObjectName(part);
   return parts.join("/");
+}
+
+// URL path segments are decoded individually so encoded separators cannot create segments.
+export function decodeObjectUrlPath(path: string) {
+  return path.split("/").map(segment => {
+    if (!segment) return "";
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      fail("Invalid path encoding");
+    }
+    return assertObjectName(decoded);
+  }).join("/");
 }
 
 export function parentObjectPath(path: string) {

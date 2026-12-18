@@ -1,3 +1,4 @@
+import { decodeObjectUrlPath } from "../../utils/object-path";
 import { cloudflareEnv } from "../../sync/runtime";
 import type {
   DriverCaps,
@@ -44,15 +45,22 @@ function defaultBlob(): BlobBackend {
   return hubBlob() as unknown as BlobBackend;
 }
 
-// NuxtHub decodes its pathname argument. Keep the existing key mapping
-// and escape literal percent signs only where that decode used to fail.
+// NuxtHub decodes once at its API boundary. Native bindings take literal keys.
 function blobPath(path: string): string {
-  if (!path.includes("%")) return path;
+  return path.replace(/%/g, "%25");
+}
+
+// Older versions decoded valid escapes before touching R2. Try that mapping
+// only after an exact read misses, within the same bucket and namespace.
+function legacyBlobPath(path: string) {
+  if (!path.includes("%")) return null;
   try {
-    decodeURIComponent(path);
-    return path;
+    const decoded = decodeObjectUrlPath(path);
+    if (decoded === path || decoded.split("/")[0] !== path.split("/")[0]) return null;
+    if (decoded.split("/").some(part => part === ".folder" || part === ".trash")) return null;
+    return decoded;
   } catch {
-    return path.replace(/%/g, "%25");
+    return null;
   }
 }
 
@@ -104,7 +112,15 @@ export class R2Driver implements StorageDriver {
     this.blob = blob ?? defaultBlob();
   }
 
-  async head(path: string): Promise<ObjectMeta | null> {
+  async head(path: string, opts?: { legacyRead?: boolean }): Promise<ObjectMeta | null> {
+    const current = await this.headExact(path);
+    if (current || !opts?.legacyRead) return current;
+    const legacy = legacyBlobPath(path);
+    const previous = legacy && await this.headExact(legacy);
+    return previous ? { ...previous, path } : null;
+  }
+
+  private async headExact(path: string): Promise<ObjectMeta | null> {
     const native = cloudflareEnv()?.BLOB as {
       head?(key: string): Promise<{
         version?: string; size: number; httpEtag: string; uploaded: Date;
@@ -112,7 +128,7 @@ export class R2Driver implements StorageDriver {
       } | null>;
     } | undefined;
     if (native?.head) {
-      const object = await native.head(decodeURIComponent(blobPath(path)));
+      const object = await native.head(path);
       return object ? {
         path, version: object.version, size: object.size, etag: object.httpEtag,
         updatedAt: object.uploaded.getTime(), contentType: object.httpMetadata?.contentType,
@@ -141,7 +157,7 @@ export class R2Driver implements StorageDriver {
   private async getViaBlob(path: string, range?: { start: number; end: number }) {
     const body = await this.blob.get(blobPath(path));
     if (!body) return null;
-    const meta = (await this.head(path)) || {
+    const meta = (await this.headExact(path)) || {
       path,
       size: await sizeOf(body),
       updatedAt: Date.now(),
@@ -173,7 +189,7 @@ export class R2Driver implements StorageDriver {
       const onlyIf = expected
         ? new Headers({ "If-Match": expected.etag! })
         : new Headers({ "If-None-Match": "*" });
-      const result = await native!.put(decodeURIComponent(blobPath(path)), value, { onlyIf, httpMetadata: { contentType: opts.contentType } });
+      const result = await native!.put(path, value, { onlyIf, httpMetadata: { contentType: opts.contentType } });
       if (!result) throw new Error("目标已变化，需人工处理");
       return { path, size: result.size, etag: result.httpEtag, version: result.version, updatedAt: result.uploaded.getTime(), contentType: opts.contentType };
     };
@@ -194,12 +210,20 @@ export class R2Driver implements StorageDriver {
     } else {
       written = await write(body);
     }
-    return written ?? await this.head(path) ?? {
+    return written ?? await this.headExact(path) ?? {
       path, size: opts.size || 0, contentType: opts.contentType, updatedAt: Date.now(),
     };
   }
 
-  async get(path: string, opts?: { range?: { start: number; end: number } }) {
+  async get(path: string, opts?: { range?: { start: number; end: number }; legacyRead?: boolean }) {
+    const current = await this.getExact(path, opts);
+    if (current || !opts?.legacyRead) return current;
+    const legacy = legacyBlobPath(path);
+    const previous = legacy && await this.getExact(legacy, opts);
+    return previous ? { ...previous, meta: { ...previous.meta, path } } : null;
+  }
+
+  private async getExact(path: string, opts?: { range?: { start: number; end: number } }) {
     const native = cloudflareEnv()?.BLOB as {
       get(key: string, options?: { range: { offset: number; length: number } }): Promise<{
         body: ReadableStream; size: number; httpEtag: string; uploaded: Date; version?: string;
@@ -208,7 +232,7 @@ export class R2Driver implements StorageDriver {
     } | undefined;
     const range = opts?.range;
     if (!native) return this.getViaBlob(path, range);
-    const object = await native.get(decodeURIComponent(blobPath(path)), range ? {
+    const object = await native.get(path, range ? {
       range: { offset: range.start, length: range.end - range.start + 1 },
     } : undefined);
     if (!object) return null;
@@ -228,7 +252,7 @@ export class R2Driver implements StorageDriver {
   async move(from: string, to: string) {
     if (from === to) return;
     const source = await this.copyObject(from, to, true);
-    const current = await this.head(from);
+    const current = await this.headExact(from);
     if (!source || !current || current.etag !== source.etag ||
         current.updatedAt !== source.updatedAt || current.version !== source.version) {
       throw new Error("Source changed during move");
@@ -243,7 +267,7 @@ export class R2Driver implements StorageDriver {
   private async copyObject(from: string, to: string, createOnly: boolean) {
     let source;
     try {
-      source = await this.get(from);
+      source = await this.getExact(from);
     } catch (error) {
       if (isMissingBlob(error)) throw new MissingSourceObjectError(from);
       throw error;
@@ -273,11 +297,17 @@ export class R2Driver implements StorageDriver {
     }
   }
 
-  serve(event: unknown, path: string) {
+  async serve(event: unknown, path: string) {
     if (!this.blob.serve) {
       throw new Error("Blob serve is not available");
     }
-    return this.blob.serve(event, blobPath(path));
+    try {
+      return await this.blob.serve(event, blobPath(path));
+    } catch (error) {
+      const legacy = legacyBlobPath(path);
+      if (!legacy || !isMissingBlob(error)) throw error;
+      return this.blob.serve(event, blobPath(legacy));
+    }
   }
 
   handleMultipartUpload(event: unknown, options?: { prefix: string }) {

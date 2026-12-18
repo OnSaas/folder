@@ -187,7 +187,7 @@ export const fileTools = {
     const file = await liveFile(bucket, id);
     if (file.type === "folder") throw new ToolError("Choose a file to download");
     const driver = getDriver();
-    const meta = await driver.head(file.path);
+    const meta = await driver.head(file.path, { legacyRead: true });
     if (!meta) throw new ToolError("File body not found");
     const result = {
       url: new URL("/api/files/download/" + encodeURIComponent(id), origin).href,
@@ -195,7 +195,7 @@ export const fileTools = {
       size: meta.size,
     };
     if (meta.size > TEXT_BYTES || filePreview({ ...file, ...meta }).kind !== "text") return result;
-    const object = await driver.get(file.path);
+    const object = await driver.get(file.path, { legacyRead: true });
     if (!object) throw new ToolError("File body not found");
     const reader = object.body.getReader();
     const decoder = new TextDecoder("utf-8", { fatal: true });

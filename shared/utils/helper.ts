@@ -9,7 +9,7 @@ export const cleanPath = (path: string) => {
 export const getPreviewUrl = (path: string, deletedAt?: string) => {
   return (
     "/preview/" +
-    encodeURI(path) +
+    path.split("/").map(encodeURIComponent).join("/") +
     (deletedAt ? `?trashed=${new Date(deletedAt).toISOString()}` : "")
   );
 };

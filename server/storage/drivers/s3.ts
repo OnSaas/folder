@@ -5,7 +5,7 @@ import type {
   StorageDriver,
   UploadPlan,
 } from "./types";
-import { assertSafeUrlSync, safeFetch, type LookupFn, type SafeUrlOptions } from "../../utils/ssrf";
+import { assertSafeUrl, assertSafeUrlSync, safeFetch, type LookupFn, type SafeUrlOptions } from "../../utils/ssrf";
 import { driverErrorHint } from "./errors";
 
 export type S3Options = {
@@ -257,6 +257,7 @@ export class S3Driver implements StorageDriver {
 
   async presignGet(path: string, ttlSeconds: number) {
     const url = new URL(this.objectUrl(this.fullKey(path)));
+    await assertSafeUrl(url.href, this.safeOpts);
     url.searchParams.set("X-Amz-Expires", String(ttlSeconds));
     const signed = await this.client.sign(new Request(url.toString(), { method: "GET" }), {
       aws: { signQuery: true },

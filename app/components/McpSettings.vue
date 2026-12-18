@@ -4,7 +4,8 @@ type KeyView = {
   note: string;
   createdAt: number;
   enabled: boolean;
-  key: string | null;
+  mask: string;
+  permission: "file-read" | "file-write" | "credential-admin";
 };
 
 const { t } = useI18n();
@@ -20,7 +21,19 @@ const config = JSON.stringify({
 }, null, 2);
 
 const { data, status, refresh } = useFetch<{ keys: KeyView[] }>("/api/user/mcp-keys", { server: false });
-const visible = ref(new Set<string>());
+const visible = ref<{ id: string; key: string }>();
+const permission = ref<KeyView["permission"]>("file-read");
+const permissions = computed(() => (["file-read", "file-write", "credential-admin"] as const)
+  .map(value => ({ value, label: permissionLabel(value) })));
+
+function permissionLabel(value: KeyView["permission"]) {
+  const labels = {
+    "file-read": "settings.mcpRead",
+    "file-write": "settings.mcpWrite",
+    "credential-admin": "settings.mcpAdmin",
+  } as const;
+  return t(labels[value]);
+}
 const formOpen = ref(false);
 const configOpen = ref(false);
 const note = ref("");
@@ -50,11 +63,12 @@ function closeForm() {
   formOpen.value = false;
   note.value = "";
   custom.value = "";
+  permission.value = "file-read";
 }
 
 async function createKey() {
   if (!note.value.trim()) return;
-  if (await save("POST", undefined, { note: note.value, ...(custom.value ? { key: custom.value } : {}) })) {
+  if (await save("POST", undefined, { note: note.value, permission: permission.value, ...(custom.value ? { key: custom.value } : {}) })) {
     closeForm();
   }
 }
@@ -65,12 +79,27 @@ async function removeKey(id: string) {
     description: t("settings.mcpDeleteHint"),
     danger: true,
   })) return;
-  if (await save("DELETE", id)) visible.value.delete(id);
+  if (await save("DELETE", id) && visible.value?.id === id) visible.value = undefined;
 }
 
-function toggleVisibility(id: string) {
-  if (visible.value.has(id)) visible.value.delete(id);
-  else visible.value.add(id);
+async function accessKey(id: string, copy = false) {
+  if (busy.value) return;
+  if (!copy && visible.value?.id === id) {
+    visible.value = undefined;
+    return;
+  }
+  busy.value = true;
+  error.value = "";
+  try {
+    const { key } = await $fetch<{ key: string | null }>("/api/user/mcp-keys/" + encodeURIComponent(id));
+    if (!key) error.value = t("settings.mcpUnavailable");
+    else if (copy) await copyText(key);
+    else visible.value = { id, key };
+  } catch (failure) {
+    error.value = actionErrorMessage(failure, t("errors.generic"), t("errors.serverBusy"));
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 
@@ -91,6 +120,9 @@ function toggleVisibility(id: string) {
     <form v-if="formOpen" class="grid min-w-0 gap-3 rounded-md border border-default bg-elevated/40 p-3" @submit.prevent="createKey">
       <UFormField :label="t('settings.davNote')" required>
         <UInput v-model="note" :maxlength="120" class="w-full" required />
+      </UFormField>
+      <UFormField :label="t('settings.mcpPermission')">
+        <USelect v-model="permission" :items="permissions" class="w-full" />
       </UFormField>
       <UFormField :label="t('settings.mcpCustom')">
         <UInput v-model="custom" class="w-full" type="password" :maxlength="128" autocomplete="new-password" />
@@ -118,22 +150,22 @@ function toggleVisibility(id: string) {
         <div class="min-w-0 flex-1 basis-32">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span class="text-sm font-medium break-all">{{ row.note }}</span>
+            <span class="text-xs text-muted">{{ permissionLabel(row.permission) }}</span>
             <UBadge size="sm" variant="soft" :color="row.enabled ? 'primary' : 'neutral'">
               {{ t(row.enabled ? "settings.davEnabled" : "settings.davDisabled") }}
             </UBadge>
           </div>
-          <p v-if="row.key" class="mt-1 break-all font-mono text-xs text-muted">
-            {{ visible.has(row.id) ? row.key : "••••••••••••••••" }}
+          <p class="mt-1 break-all font-mono text-xs text-muted">
+            {{ visible?.id === row.id ? visible.key : row.mask }}
           </p>
-          <p v-else class="mt-1 text-xs text-muted">{{ t("settings.mcpUnavailable") }}</p>
         </div>
         <div class="flex shrink-0 items-center gap-1">
-          <UButton v-if="row.key" size="sm" color="neutral" variant="ghost"
-            :icon="visible.has(row.id) ? 'lucide:eye-off' : 'lucide:eye'"
-            :aria-label="t(visible.has(row.id) ? 'settings.davHide' : 'settings.davShow')"
-            @click="toggleVisibility(row.id)" />
-          <UButton v-if="row.key" size="sm" icon="lucide:copy" color="neutral" variant="ghost"
-            :aria-label="t('settings.copy')" @click="copyText(row.key)" />
+          <UButton size="sm" color="neutral" variant="ghost" :disabled="busy"
+            :icon="visible?.id === row.id ? 'lucide:eye-off' : 'lucide:eye'"
+            :aria-label="t(visible?.id === row.id ? 'settings.davHide' : 'settings.davShow')"
+            @click="accessKey(row.id)" />
+          <UButton size="sm" icon="lucide:copy" color="neutral" variant="ghost" :disabled="busy"
+            :aria-label="t('settings.copy')" @click="accessKey(row.id, true)" />
           <UButton size="sm" color="neutral" variant="ghost" :disabled="busy" @click="save('PATCH', row.id, { enabled: !row.enabled })">
             {{ t(row.enabled ? "settings.davDisable" : "settings.davEnable") }}
           </UButton>

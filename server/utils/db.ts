@@ -1,3 +1,4 @@
+import { assertObjectName } from "./object-path";
 import { backgroundTask, type BackgroundTask } from "./background";
 import { readDirectory } from "../storage/file-index";
 import { filePreview } from "../../shared/utils/file-preview";
@@ -743,7 +744,8 @@ export const renameFile = async (bucketName: string, fileId: string, name: strin
   const file = await fileRepository.get(fileId);
   if (!file || file.deletedAt || file.bucketName !== bucketName) fail(404, "errors.fileNotFound");
   const parentPath = file.path.split("/").slice(0, -1).join("/");
-  const newPath = cleanPath(parentPath ? `${parentPath}/${name}` : name);
+  assertObjectName(name);
+  const newPath = parentPath ? `${parentPath}/${name}` : name;
   return relocateFile(file, newPath, file.parentId, name);
 };
 
@@ -751,7 +753,7 @@ export const moveFile = async (bucketName: string, fileId: string, parentId: str
   const file = await fileRepository.get(fileId);
   if (!file || file.deletedAt || file.bucketName !== bucketName) fail(404, "errors.fileNotFound");
   const parent = await getParent(bucketName, parentId);
-  const newPath = cleanPath(`${parent.path}/${name ?? file.name}`);
+  const newPath = `${parent.path}/${assertObjectName(name ?? file.name)}`;
   return relocateFile(file, newPath, parent.id, name ?? file.name);
 };
 
@@ -765,7 +767,8 @@ export const copyFileItem = async (
     fail(404, "errors.fileNotFound");
   }
   const parentPath = file.path.split("/").slice(0, -1).join("/");
-  const newPath = cleanPath(parentPath ? `${parentPath}/${name}` : name);
+  assertObjectName(name);
+  const newPath = parentPath ? `${parentPath}/${name}` : name;
   if (newPath === file.path) return toApiFile(file);
   rejectReserved(bucketName, newPath);
   const conflict = await fileRepository.getByPath(bucketName, newPath);

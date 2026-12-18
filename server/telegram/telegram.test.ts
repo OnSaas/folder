@@ -88,8 +88,8 @@ test("only the exact webhook is public and the encrypted secret authorizes updat
   assert.equal(url, origin + TELEGRAM_WEBHOOK_PATH);
   const secret = String(secret_token);
   const packed = await kv.get<{ token: string; secret: string }>(keys.telegram(connection));
-  assert.match(packed!.token, /^v1\./);
-  assert.match(packed!.secret, /^v1\./);
+  assert.match(packed!.token, /^v2\.[a-f0-9]{32}\./);
+  assert.match(packed!.secret, /^v2\.[a-f0-9]{32}\./);
   assert.ok(!JSON.stringify(packed).includes(token));
   assert.ok(!JSON.stringify(packed).includes(secret));
   assert.equal(await authorizeUpdate(undefined), null);

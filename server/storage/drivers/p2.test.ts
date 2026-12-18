@@ -71,7 +71,7 @@ describe("P2 driver capability model", () => {
       new MemoryDriver("m"),
       new R2Driver("primary", fakeBlob()),
       new S3Driver("s", {
-        endpoint: "https://s3.example.com", region: "auto", bucket: "b",
+        endpoint: "https://1.1.1.1", region: "auto", bucket: "b",
         accessKeyId: "a", secretAccessKey: "s",
       }, async () => jsonRes({})),
       new WebDavDriver("w", { endpoint: "https://dav.example.com", username: "u", password: "p" }, async () => jsonRes({})),
@@ -121,7 +121,7 @@ describe("P2 driver capability model", () => {
       return new Response("", { status: 200 });
     };
     const driver = new S3Driver("s", {
-      endpoint: "https://s3.example.com", region: "auto", bucket: "b",
+      endpoint: "https://1.1.1.1", region: "auto", bucket: "b",
       accessKeyId: "a", secretAccessKey: "s",
     }, fetchImpl);
     assert.equal(driver.caps.move, true);
@@ -289,7 +289,7 @@ describe("P2 SSRF and redirect guard", () => {
     const lookup = async () => ["192.168.1.20"];
     await assert.rejects(
       assertSafeUrl("https://rebind.example.com", { lookup }),
-      /private or metadata address/
+      /private or (?:metadata|reserved) address/
     );
     const okLookup = async () => ["93.184.216.34"];
     await assertSafeUrl("https://rebind.example.com", { lookup: okLookup });
@@ -331,7 +331,7 @@ describe("P2 SSRF and redirect guard", () => {
       new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } });
     await assert.rejects(
       safeFetch(fetchImpl, "https://dav.example.com/file", {}, { allowHttp: true, lookup: async () => ["93.184.216.34"] }),
-      /private or metadata address/
+      /private or (?:metadata|reserved) address/
     );
   });
 

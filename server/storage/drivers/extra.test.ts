@@ -86,7 +86,7 @@ describe("webdav driver", () => {
     };
     const driver = new WebDavDriver(
       "dav",
-      { endpoint: "https://dav.test", username: "u", password: "p" },
+      { endpoint: "https://1.1.1.1", username: "u", password: "p" },
       fetchImpl
     );
     await driver.put("files/hello.txt", new TextEncoder().encode("hello world"), {

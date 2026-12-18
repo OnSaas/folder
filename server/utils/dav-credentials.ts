@@ -64,10 +64,8 @@ export async function sealDavPassword(event: Parameters<typeof tError>[0], passw
 
 export async function openDavPassword(credential: DavCredential) {
   if (!credential.encryptedPassword) return null;
-  const secret = getStorageSecret();
-  if (!secret) return null;
   try {
-    return await decryptSecret(credential.encryptedPassword, secret);
+    return await decryptSecret(credential.encryptedPassword);
   } catch {
     return null;
   }

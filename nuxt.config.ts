@@ -24,6 +24,7 @@ export default defineNuxtConfig({
   runtimeConfig: {
     adminPasswordHash: "",
     storageSecret: "",
+    storageSecretPrevious: "",
     bucketName: "files",
     session: {
       password: "",

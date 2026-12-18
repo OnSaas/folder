@@ -1,9 +1,8 @@
-import { assertWritable, invalidateList, resolveMount } from "~~/server/utils/mounts";
-import { sanitizeObjectPath } from "~~/server/utils/object-path";
+import { mountObjectPath, assertWritable, invalidateList, resolveMount } from "~~/server/utils/mounts";
 
 export default defineEventHandler(async (event) => {
   const { mountPath } = getRouterParams(event);
-  const path = sanitizeObjectPath(getHeader(event, "x-object-path") || getQuery(event).path as string);
+  const path = mountObjectPath(getHeader(event, "x-object-path") || getQuery(event).path as string);
   const contentType = getHeader(event, "content-type") || "application/octet-stream";
   const raw = await readRawBody(event, false);
   const { rec, driver } = await resolveMount(mountPath);

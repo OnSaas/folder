@@ -142,13 +142,13 @@ describe("WebDAV passwords", () => {
 
   beforeEach(async () => {
     ip = `203.0.113.${++ipN}`;
-    const current = await userRepository.get("owner");
+    await userRepository.changeDavCredentials("owner", () => []);
+    const current = await userRepository.getProfile("owner");
     assert.ok(current);
     await userRepository.update({
       ...current,
       name: "Owner",
       davUsername: "ada",
-      davCredentials: [],
     });
     await delKey(keys.davDisplayName());
     delete process.env.NUXT_ADMIN_PASSWORD_HASH;
@@ -164,7 +164,7 @@ describe("WebDAV passwords", () => {
 
     const stored = await userRepository.get("owner");
     const packed = stored?.davCredentials?.[0]?.encryptedPassword ?? "";
-    assert.match(packed, /^v1\./);
+    assert.match(packed, /^v2\.[a-f0-9]{32}\./);
     assert.notEqual(packed, "a");
     assert.equal(JSON.stringify(stored).includes('"a"'), false);
     assert.equal(await decryptSecret(packed), "a");
@@ -176,7 +176,7 @@ describe("WebDAV passwords", () => {
     assert.equal(changed.body.credentials[0].password, "123");
     const storedNext = await userRepository.get("owner");
     assert.equal(JSON.stringify(storedNext).includes('"123"'), false);
-    assert.match(storedNext?.davCredentials?.[0]?.encryptedPassword ?? "", /^v1\./);
+    assert.match(storedNext?.davCredentials?.[0]?.encryptedPassword ?? "", /^v2\.[a-f0-9]{32}\./);
     assert.equal(storedNext?.davCredentials?.[0]?.hash, undefined);
     assert.equal((await dav("other:a")).status, 401);
     assert.equal((await dav("other:123")).status, 207);
@@ -216,7 +216,7 @@ describe("WebDAV passwords", () => {
   it("hides a legacy hash until the password is replaced, then stores ciphertext", async () => {
     const user = await userRepository.get("owner");
     assert.ok(user);
-    await userRepository.update({
+    await setJson(keys.user("owner"), {
       ...user,
       davCredentials: [{
         id: "legacy",
@@ -240,7 +240,7 @@ describe("WebDAV passwords", () => {
     assert.equal(updated.body.credentials[0].viewable, true);
     const stored = await userRepository.get("owner");
     assert.equal(stored?.davCredentials?.[0]?.hash, undefined);
-    assert.match(stored?.davCredentials?.[0]?.encryptedPassword ?? "", /^v1\./);
+    assert.match(stored?.davCredentials?.[0]?.encryptedPassword ?? "", /^v2\.[a-f0-9]{32}\./);
     assert.equal(JSON.stringify(stored).includes('"a"'), false);
     assert.equal(JSON.stringify(stored).includes("legacy-secret"), false);
     assert.equal((await dav("x:legacy-secret")).status, 401);
@@ -250,7 +250,7 @@ describe("WebDAV passwords", () => {
   it("still accepts a legacy PBKDF2 hash and rejects it when disabled", async () => {
     const user = await userRepository.get("owner");
     assert.ok(user);
-    await userRepository.update({
+    await setJson(keys.user("owner"), {
       ...user,
       davCredentials: [{
         id: "slow",

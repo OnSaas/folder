@@ -11,6 +11,8 @@ export type DavCredential = {
   encryptedPassword?: string;
 };
 
+export type McpPermission = "file-read" | "file-write" | "credential-admin";
+
 export type McpKey = {
   id: string;
   note: string;
@@ -18,6 +20,8 @@ export type McpKey = {
   enabled: boolean;
   encryptedKey: string;
   verifier: string;
+  verifierKeyId?: string;
+  permission?: McpPermission;
 };
 
 export type UserRecord = {

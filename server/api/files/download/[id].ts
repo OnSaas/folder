@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
   const headOnly = event.method === "HEAD";
 
   if (getQuery(event).inline !== "1") {
-    if (headOnly && !await driver.head(path)) throw createError({ status: 404, message: "File not found" });
+    if (headOnly && !await driver.head(path, { legacyRead: true })) throw createError({ status: 404, message: "File not found" });
     if (headOnly) return;
     const body = await serveObject(event, driver, path, { downloadName: item.name });
     setHeader(event, "Content-Disposition", disposition("attachment", item.name));
@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ status: indexed.tooLarge ? 413 : 415, message: "Preview unavailable" });
   }
 
-  const meta = await driver.head(path);
+  const meta = await driver.head(path, { legacyRead: true });
   if (!meta) throw createError({ status: 404, message: "File not found" });
   const stored = filePreview({ ...item, contentType: meta.contentType || item.contentType, size: meta.size });
   if (!stored.kind || stored.contentType !== indexed.contentType) {
@@ -70,7 +70,7 @@ export default defineEventHandler(async (event) => {
     setHeader(event, "Content-Length", String(meta.size));
     return;
   }
-  const object = await driver.get(path, range ? { range } : undefined);
+  const object = await driver.get(path, { range, legacyRead: true });
   if (!object) throw createError({ status: 404, message: "File not found" });
   if (stored.kind === "text" && object.meta.size > TEXT_PREVIEW_LIMIT) {
     await object.body.cancel();

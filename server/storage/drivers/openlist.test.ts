@@ -377,7 +377,7 @@ test("saves encrypted credentials in memory KV and keeps them out of public stor
       type: "openlist", name: "OpenList", mountPath: "openlist", endpoint,
       rootPrefix: "/drive", username: "account", password: "password-here", token: "token-here",
     });
-    assert.match(rec.secret || "", /^v1\./);
+    assert.match(rec.secret || "", /^v2\.[a-f0-9]{32}\./);
     assert.deepEqual(JSON.parse(await decryptSecret(rec.secret!)), {
       username: "account", password: "password-here", token: "token-here",
     });

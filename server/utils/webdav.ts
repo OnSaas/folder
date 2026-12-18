@@ -1,3 +1,4 @@
+import { decodeObjectUrlPath, sanitizeObjectPath } from "./object-path";
 import { nudgeAutoclean } from "../autoclean/nudge";
 import { retentionAfterUpload } from "./retention";
 import { withFileMutationLock } from "./file-mutation-lock";
@@ -27,7 +28,7 @@ import {
   recordAuthFailure,
 } from "./rate-limit";
 import { withFileEventOutbox } from "./file-event-outbox";
-import { isStateRelPath } from "./state-folder";
+import { isStateEntry } from "./state-folder";
 
 export const DAV_ALLOW = "OPTIONS, GET, HEAD, PUT, DELETE, MKCOL, COPY, MOVE, PROPFIND";
 
@@ -42,14 +43,6 @@ export function isDavPath(pathname: string) {
   return DAV_MOUNTS.some((mount) => path === mount || path.startsWith(`${mount}/`));
 }
 
-function safeDecode(pathname: string) {
-  try {
-    return decodeURIComponent(pathname || "/");
-  } catch {
-    throw createError({ status: 400, message: "Invalid path encoding" });
-  }
-}
-
 function mountOf(path: string) {
   for (const mount of DAV_MOUNTS) {
     if (path === mount || path.startsWith(`${mount}/`)) return mount;
@@ -58,17 +51,11 @@ function mountOf(path: string) {
 }
 
 export function davMount(pathname: string) {
-  return mountOf(safeDecode(pathname));
+  return mountOf(pathname);
 }
 
 export function assertSafeRelPath(rel: string) {
-  const segments = rel.split("/");
-  for (const segment of segments) {
-    if (segment === "." || segment === ".." || segment.includes("\0")) {
-      throw createError({ status: 400, message: "Invalid path" });
-    }
-  }
-  return rel;
+  return sanitizeObjectPath(rel);
 }
 
 export function xmlEscape(value: string) {
@@ -93,13 +80,13 @@ export function parseBasicAuth(header?: string | null): { user: string; pass: st
 }
 
 export function davRelPath(pathname: string, mount?: string) {
-  let path = safeDecode(pathname);
+  let path = pathname;
   const prefix = mount || mountOf(path);
   if (path === prefix || path.startsWith(`${prefix}/`)) {
     path = path.slice(prefix.length);
   }
   path = path.replace(/^\/+|\/+$/g, "");
-  return path;
+  return decodeObjectUrlPath(path);
 }
 
 export function hrefFor(rel: string, mount = "/dav") {
@@ -168,8 +155,7 @@ ${etag}
 export async function resolveDavUser(_username: string, password: string) {
   if (!password) return null;
   const ownerId = (await getJson<string>(keys.owner())) || "owner";
-  const found = await userRepository.get(ownerId);
-  const user = found && await userRepository.migrateDav(found);
+  const user = await userRepository.getDavUser(ownerId);
   if (!user) return null;
   const credentials = user.davCredentials?.filter((credential) => credential.enabled) ?? [];
   for (const credential of credentials) {
@@ -221,15 +207,18 @@ export function destinationRel(
   destHeader: string | undefined
 ): string | null | typeof DEST_OTHER_HOST {
   if (!destHeader) return null;
+  const target = destHeader.trim();
+  if (target.startsWith("/") && !target.startsWith("//")) return davRelPath(target.split(/[?#]/, 1)[0]);
+  const absolute = /^(https?:\/\/[^/\\?#]+)([^?#]*)/i.exec(target);
+  if (!absolute) throw createError({ status: 400, message: "Invalid Destination" });
+  let authority: URL;
   try {
-    const base = getRequestURL(event);
-    const dest = new URL(destHeader, base);
-    if (dest.host && dest.host !== base.host) return DEST_OTHER_HOST;
-    return davRelPath(dest.pathname);
+    authority = new URL(absolute[1]);
   } catch {
-    // Absolute URL parse failed; treat as a plain path.
-    return davRelPath(destHeader);
+    throw createError({ status: 400, message: "Invalid Destination" });
   }
+  if (authority.host !== getRequestURL(event).host || authority.username || authority.password) return DEST_OTHER_HOST;
+  return davRelPath(absolute[2] || "/");
 }
 
 // Single-range parser for the Range header on file GETs.
@@ -261,9 +250,13 @@ export function parseRange(
 export async function handleDav(event: any) {
   const method = getMethod(event).toUpperCase();
   const url = getRequestURL(event);
-  const mount = davMount(url.pathname);
-  const rel = assertSafeRelPath(davRelPath(url.pathname, mount));
-  if (isStateRelPath(rel)) {
+  const requestTarget = event.node?.req?.originalUrl || event.node?.req?.url || event.path;
+  const pathname = typeof requestTarget === "string" && isDavPath(requestTarget.split("?")[0])
+    ? requestTarget.split("?")[0]
+    : url.pathname;
+  const mount = davMount(pathname);
+  const rel = assertSafeRelPath(davRelPath(pathname, mount));
+  if (isStateEntry(rel)) {
     const read = method === "GET" || method === "HEAD" || method === "PROPFIND" || method === "OPTIONS";
     throw createError({
       status: read ? 404 : 400,
@@ -372,7 +365,7 @@ export async function handleDav(event: any) {
       setResponseHeader(event, "Content-Range", `bytes */${size}`);
       throw createError({ status: 416, message: "Range Not Satisfiable" });
     }
-    const blob = await driver.get(node.file.path, range ? { range } : undefined);
+    const blob = await driver.get(node.file.path, { range, legacyRead: true });
     if (!blob) throw createError({ status: 404, message: "Not Found" });
     if (range) {
       setResponseStatus(event, 206);
@@ -459,7 +452,7 @@ export async function handleDav(event: any) {
       throw createError({ status: 502, message: DEST_OTHER_HOST });
     }
     assertSafeRelPath(destRel);
-    if (isStateRelPath(destRel)) {
+    if (isStateEntry(destRel)) {
       throw createError({ status: 400, message: "The name .folder is reserved at the system root" });
     }
     const dest = await resolveNode(bucket.name, destRel);
