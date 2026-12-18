@@ -1,7 +1,6 @@
 export const keys = {
   owner: () => `idx:owner`,
   user: (id: string) => `user:${id}`,
-  davUser: (username: string) => `idx:dav:user:${username.toLowerCase()}`,
   davUsage: (userId: string, credentialId: string, version: string) =>
     `dav:usage:${encodeURIComponent(userId)}:${encodeURIComponent(credentialId)}:${version}`,
   davDisplayName: () => "settings:dav-username",

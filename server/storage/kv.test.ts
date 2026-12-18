@@ -115,14 +115,4 @@ describe("kv repositories", () => {
     await favoriteRepository.add("u1", "file1");
     assert.equal(await favoriteRepository.has("u1", "file1"), true);
   });
-
-  it("indexes custom dav username", async () => {
-    const user = await userRepository.get("u1");
-    assert.ok(user);
-    const legacy = await userRepository.update({ ...user, davUsername: "ada.dav" }, user);
-    assert.equal((await userRepository.getByDavUsername("ADA.DAV"))?.id, "u1");
-    await userRepository.update({ ...legacy, davUsername: "ada2" }, legacy);
-    assert.equal(await userRepository.getByDavUsername("ada.dav"), null);
-    assert.equal((await userRepository.getByDavUsername("ada2"))?.id, "u1");
-  });
 });
