@@ -3,7 +3,7 @@ import {
   driverError,
   encodeKey,
   joinKey,
-  toBytes,
+  putWithLength,
   xmlLocal,
   xmlLocals,
 } from "./http";
@@ -158,19 +158,22 @@ export class WebDavDriver implements StorageDriver {
   }
 
   async put(path: string, body: ReadableStream | ArrayBuffer | Uint8Array, opts: { contentType?: string; size?: number }) {
-    const bytes = await toBytes(body);
-    const res = await this.req("PUT", path, {
-      headers: {
-        "content-type": opts.contentType || "application/octet-stream",
-        "content-length": String(opts.size ?? bytes.byteLength),
-      },
-      body: bytes as BodyInit,
-    });
+    const { res, size } = await putWithLength(body, opts.size, async (payload, size, duplex) => ({
+      res: await this.req("PUT", path, {
+        headers: {
+          "content-type": opts.contentType || "application/octet-stream",
+          "content-length": String(size),
+        },
+        body: payload,
+        ...(duplex ? { duplex } : {}),
+      }),
+      size,
+    }));
     if (!res.ok) driverError(res.status, await res.text());
     return (
       (await this.head(path)) || {
         path,
-        size: bytes.byteLength,
+        size,
         contentType: opts.contentType,
         updatedAt: Date.now(),
       }

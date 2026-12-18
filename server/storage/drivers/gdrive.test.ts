@@ -281,3 +281,43 @@ test("uses the mounted folder for empty prefixes and exposes Drive page tokens",
   assert.equal((await driver.listDirectory("", { limit: 1, cursor: first.cursor })).items[0]?.path, "b");
   assert.deepEqual(calls, ["first", "first", "page2"]);
 });
+
+test("Google Drive large copy resumes from the acknowledged byte and bounds chunk sizes", async () => {
+  const blockSize = 256 * 1024;
+  const size = 25 * blockSize;
+  let produced = 0;
+  let next = 0;
+  const sent: number[] = [];
+  const driver = driverFor(async (req) => {
+    if (!isDrive(req)) return Response.json({ access_token: "mock-access", refresh_token: online.refreshToken });
+    const url = new URL(req.url);
+    if (url.searchParams.get("alt") === "media") {
+      return new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (produced === size) return controller.close();
+          produced += blockSize;
+          controller.enqueue(new Uint8Array(blockSize));
+        },
+      }));
+    }
+    if (url.searchParams.get("uploadType") === "resumable") {
+      assert.equal(req.method, "PATCH");
+      assert.equal(req.headers.get("x-upload-content-length"), String(size));
+      return new Response(null, { headers: { location: "https://www.googleapis.com/upload/session" } });
+    }
+    if (url.pathname !== "/upload/session") return driveFile(size);
+    const length = (await req.arrayBuffer()).byteLength;
+    assert.equal(req.headers.get("content-range"), `bytes ${next}-${next + length - 1}/${size}`);
+    sent.push(length);
+    if (sent.length === 1) {
+      assert.ok(produced < size);
+      next = blockSize;
+    } else {
+      next += length;
+    }
+    if (next === size) return Response.json({ id: "mock-file" });
+    return new Response(null, { status: 308, headers: { range: `bytes=0-${next - 1}` } });
+  });
+  await driver.copy("source", "target");
+  assert.deepEqual(sent, [16 * blockSize, 15 * blockSize, 9 * blockSize]);
+});

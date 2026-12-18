@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { parsePropfind, WebDavDriver } from "./webdav";
 import { OneDriveDriver } from "./onedrive";
 import { GDriveDriver } from "./gdrive";
+import { OpenListDriver } from "./openlist";
 
 function jsonRes(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -221,4 +222,91 @@ describe("gdrive driver", () => {
     const probe = await driver.test();
     assert.equal(probe.ok, true);
   });
+});
+
+for (const driverType of ["WebDAV", "OpenList"]) {
+  it(`${driverType} sends a large upload as a fixed-length stream`, async () => {
+    const chunkSize = 256 * 1024;
+    const size = 40 * chunkSize;
+    let produced = 0;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (produced === size) return controller.close();
+        produced += chunkSize;
+        controller.enqueue(new Uint8Array(chunkSize));
+      },
+    });
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const req = new Request(input, init);
+      if (req.method === "HEAD") return textRes("", 404);
+      assert.equal(req.method, "PUT");
+      assert.equal(req.headers.get("content-length"), String(size));
+      assert.ok(produced < size);
+      let received = 0;
+      const reader = req.body!.getReader();
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        assert.ok(part.value.byteLength <= chunkSize);
+        received += part.value.byteLength;
+      }
+      assert.equal(received, size);
+      return jsonRes({ code: 200 });
+    };
+    const endpoint = "https://1.1.1.1";
+    const driver = driverType === "WebDAV"
+      ? new WebDavDriver("dav", { endpoint, username: "user", password: "pass" }, fetchImpl)
+      : new OpenListDriver("list", { endpoint, token: "mock" }, fetchImpl);
+    assert.equal((await driver.put("file", source, { size })).size, size);
+  });
+}
+
+it("bounds unknown-length uploads and cancels the source before contacting upstream", async () => {
+  let pulls = 0;
+  let cancelled = false;
+  const source = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls++;
+      controller.enqueue(new Uint8Array(1024 * 1024));
+    },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  const driver = new OpenListDriver("list", { endpoint: "https://1.1.1.1", token: "mock" },
+    async () => assert.fail("over-cap body must never reach upstream"));
+  await assert.rejects(driver.put("file", source, {}), { statusCode: 413, message: /8 MiB/ });
+  assert.equal(pulls, 9);
+  assert.equal(cancelled, true);
+});
+
+it("falls back to bounded buffering when a mock rejects a streaming request before reading it", async () => {
+  const size = 5 * 1024 * 1024;
+  let attempts = 0;
+  const source = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(new Uint8Array(size));
+      controller.close();
+    },
+  });
+  const driver = new OpenListDriver("list", { endpoint: "https://1.1.1.1", token: "mock" },
+    async (input, init) => {
+      if (++attempts === 1) throw new TypeError("Stream body is unsupported");
+      assert.equal((await new Request(input, init).arrayBuffer()).byteLength, size);
+      return jsonRes({ code: 200 });
+    });
+  await driver.put("file", source, { size });
+  assert.equal(attempts, 2);
+});
+
+it("rejects a declared over-cap fallback before it pulls the upload body", async () => {
+  let pulls = 0;
+  let cancelled = false;
+  const source = new ReadableStream<Uint8Array>({
+    pull() { pulls++; },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  const driver = new OpenListDriver("list", { endpoint: "https://1.1.1.1", token: "mock" },
+    async () => { throw new TypeError("Stream body is unsupported"); });
+  await assert.rejects(driver.put("file", source, { size: 9 * 1024 * 1024 }), { statusCode: 413, message: /8 MiB/ });
+  assert.equal(pulls, 0);
+  assert.equal(cancelled, true);
 });

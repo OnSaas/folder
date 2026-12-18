@@ -1,5 +1,5 @@
 import type { DriverCaps, ObjectMeta, QuotaInfo, StorageDriver, UploadPlan } from "./types";
-import { bytesToStream, driverError, formBody, joinKey, toBytes } from "./http";
+import { driverError, formBody, joinKey, SIMPLE_UPLOAD_LIMIT, toBytes, uploadBackoff, uploadChunks, uploadSize, type UploadBody } from "./http";
 import { safeFetch } from "../../utils/ssrf";
 import { driverErrorHint } from "./errors";
 
@@ -74,6 +74,11 @@ export class OneDriveDriver implements StorageDriver {
     const key = joinKey(this.opts.rootPrefix || "", path);
     if (!key) return "https://graph.microsoft.com/v1.0/me/drive/root";
     return `https://graph.microsoft.com/v1.0/me/drive/root:/${key.split("/").map(encodeURIComponent).join("/")}`;
+  }
+
+  private childrenUrl(path: string) {
+    const suffix = joinKey(this.opts.rootPrefix || "", path) ? ":/children" : "/children";
+    return `${this.itemPath(path)}${suffix}`;
   }
 
   private async token() {
@@ -205,13 +210,77 @@ export class OneDriveDriver implements StorageDriver {
   }
 
   async put(path: string, body: ReadableStream | ArrayBuffer | Uint8Array, opts: { contentType?: string; size?: number }) {
-    const bytes = await toBytes(body);
+    const size = uploadSize(body, opts.size);
+    if (size !== undefined && size > SIMPLE_UPLOAD_LIMIT) return this.putSession(path, body, size);
+    const bytes = await toBytes(body, size);
     const res = await this.graph("PUT", `${this.itemPath(path)}:/content`, {
       headers: { "content-type": opts.contentType || "application/octet-stream" },
       body: bytes as BodyInit,
     });
     if (!res.ok) graphOperationError(res, "upload");
     return itemMeta((await res.json()) as GraphItem, path);
+  }
+
+  private async putSession(path: string, body: UploadBody, size: number) {
+    let uploadUrl: string | undefined;
+    try {
+      const session = await this.graph("POST", `${this.itemPath(path)}:/createUploadSession`, {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+      });
+      if (!session.ok) graphOperationError(session, "upload session creation");
+      const { uploadUrl: location } = await session.json();
+      if (typeof location !== "string" || !location.startsWith("https://")) {
+        driverError(502, "OneDrive returned an invalid upload session URL");
+      }
+      uploadUrl = location;
+      // Graph requires non-final fragments to be multiples of 320 KiB.
+      for await (const { offset, chunk } of uploadChunks(body, size, 10 * 320 * 1024)) {
+        const end = offset + chunk.byteLength;
+        let next = offset;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const payload = chunk.subarray(next - offset);
+          let response = await safeFetch(this.fetchImpl, uploadUrl, {
+            method: "PUT",
+            headers: {
+              "content-length": String(payload.byteLength),
+              "content-range": `bytes ${next}-${end - 1}/${size}`,
+              "content-type": "application/octet-stream",
+            },
+            body: payload as BodyInit,
+          }).catch(() => undefined);
+          let probed = false;
+          if (!response || response.status >= 500 || response.status === 416) {
+            probed = true;
+            void response?.body?.cancel().catch(() => {});
+            await uploadBackoff(attempt);
+            response = await safeFetch(this.fetchImpl, uploadUrl, { method: "GET" }, { maxRedirects: 0 })
+              .catch(() => driverError(502, "OneDrive upload status request failed"));
+            if (!response.ok) graphOperationError(response, "upload status request");
+          } else if (response.status === 200 || response.status === 201) {
+            if (end !== size) driverError(502, "OneDrive upload session ended early");
+            return itemMeta(await response.json() as GraphItem, path);
+          } else if (response.status !== 202) {
+            graphOperationError(response, "upload");
+          }
+          const progress = await response.json();
+          next = Number(/^([0-9]+)-/.exec(progress.nextExpectedRanges?.[0])?.[1]);
+          if (next === end && end < size) break;
+          if (attempt === 2 || !(next >= offset && next < end) || next % (320 * 1024) !== 0) {
+            driverError(502, "OneDrive upload session did not advance");
+          }
+          if (!probed) await uploadBackoff(attempt);
+        }
+      }
+      driverError(502, "OneDrive upload session did not finish");
+    } catch (error) {
+      if (body instanceof ReadableStream && !body.locked) void body.cancel().catch(() => {});
+      if (uploadUrl) {
+        const response = await safeFetch(this.fetchImpl, uploadUrl, { method: "DELETE" }).catch(() => undefined);
+        void response?.body?.cancel().catch(() => {});
+      }
+      throw error;
+    }
   }
 
   async delete(path: string) {
@@ -228,15 +297,12 @@ export class OneDriveDriver implements StorageDriver {
   }
 
   async list(prefix: string) {
-    const suffix = prefix || this.opts.rootPrefix ? ":/children" : "/children";
-    const url = `${this.itemPath(prefix)}${suffix}`;
-    const { items } = await this.listFolderPage(prefix, url);
+    const { items } = await this.listFolderPage(prefix, this.childrenUrl(prefix));
     return { items };
   }
 
   async listDirectory(prefix: string, opts: { cursor?: string; limit: number }) {
-    const suffix = prefix || this.opts.rootPrefix ? ":/children" : "/children";
-    return this.listFolderPage(prefix, `${this.itemPath(prefix)}${suffix}`, opts);
+    return this.listFolderPage(prefix, this.childrenUrl(prefix), opts);
   }
 
   private async listFolderPage(prefix: string, endpoint: string, opts?: { cursor?: string; limit: number }) {
@@ -275,19 +341,22 @@ export class OneDriveDriver implements StorageDriver {
   async copy(from: string, to: string) {
     const got = await this.get(from);
     if (!got) driverError(404, "Source not found");
-    const bytes = await toBytes(got.body);
-    await this.put(to, bytes, { contentType: got.meta.contentType, size: bytes.byteLength });
+    await this.put(to, got.body, { contentType: got.meta.contentType, size: got.meta.size || undefined });
   }
 
   async mkdir(path: string) {
     const name = path.split("/").pop() || path;
     const parent = path.split("/").slice(0, -1).join("/");
-    const url = parent ? `${this.itemPath(parent)}:/children` : `${this.itemPath("")}/children`;
+    const url = this.childrenUrl(parent);
     const res = await this.graph("POST", url, {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" }),
     });
-    if (res.status !== 409 && !res.ok) graphOperationError(res, "folder creation");
+    if (res.status === 409) {
+      void res.body?.cancel().catch(() => {});
+      if ((await this.head(path))?.isDir) return;
+    }
+    if (!res.ok) graphOperationError(res, "folder creation");
   }
 
   async initUpload(): Promise<UploadPlan> {

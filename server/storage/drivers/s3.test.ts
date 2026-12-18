@@ -116,3 +116,32 @@ describe("S3 driver", () => {
     assert.match(calls[0].url, /delimiter=%2F|delimiter=\//);
   });
 });
+
+it("S3 lists only descendants of a literal mount root", async () => {
+  const root = "a+b[1].x";
+  const xml = `<ListBucketResult>
+    <Contents><Key>${root}/file</Key><Size>12</Size></Contents>
+    <Contents><Key>${root}</Key></Contents>
+    <Contents><Key>${root}/</Key></Contents>
+    <Contents><Key>${root}-other/file</Key></Contents>
+    <Contents><Key>ab1.x/file</Key></Contents>
+    <CommonPrefixes><Prefix>${root}/dir/</Prefix></CommonPrefixes>
+    <CommonPrefixes><Prefix>${root}/</Prefix></CommonPrefixes>
+    <CommonPrefixes><Prefix>other/</Prefix></CommonPrefixes>
+  </ListBucketResult>`;
+  const driver = new S3Driver("s3", {
+    endpoint: "https://1.1.1.1",
+    region: "auto",
+    bucket: "bucket",
+    accessKeyId: "mock",
+    secretAccessKey: "mock",
+    rootPrefix: root,
+    forcePathStyle: true,
+  }, async (input) => {
+    const req = new Request(input);
+    assert.equal(new URL(req.url).searchParams.get("prefix"), root + "/");
+    return new Response(xml);
+  });
+  const result = await driver.list("");
+  assert.deepEqual(result.items.map(({ path, isDir }) => [path, isDir]), [["file", false], ["dir", true]]);
+});

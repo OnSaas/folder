@@ -183,7 +183,8 @@ export class S3Driver implements StorageDriver {
   private async listObjects(prefix: string, opts: { cursor?: string; limit?: number } | undefined, recursive: boolean) {
     const keyPrefix = this.fullKey(prefix);
     const root = this.fullKey("");
-    const stripRoot = (key: string) => root && key.startsWith(`${root}/`) ? key.slice(root.length + 1) : key;
+    const mountPrefix = root ? `${root}/` : "";
+    const stripRoot = (key: string) => key.startsWith(mountPrefix) ? key.slice(mountPrefix.length) : "";
     const endpoint = this.opts.endpoint.replace(/\/+$/, "");
     const url = new URL(`${endpoint}/${this.opts.bucket}`);
     url.searchParams.set("list-type", "2");
@@ -198,6 +199,7 @@ export class S3Driver implements StorageDriver {
     for (const block of xmlAll(xml, "Contents")) {
       const key = xmlText(block, "Key");
       const logical = stripRoot(key);
+      if (!logical) continue;
       items.push({
         path: logical,
         size: Number(xmlText(block, "Size") || 0),
@@ -209,6 +211,7 @@ export class S3Driver implements StorageDriver {
     for (const block of xmlAll(xml, "CommonPrefixes")) {
       const key = xmlText(block, "Prefix");
       const logical = stripRoot(key);
+      if (!logical) continue;
       items.push({
         path: logical.replace(/\/+$/, ""),
         size: 0,

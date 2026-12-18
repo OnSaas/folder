@@ -1,5 +1,5 @@
 import type { DriverCaps, ObjectMeta, QuotaInfo, StorageDriver, UploadPlan } from "./types";
-import { driverError, formBody, joinKey, toBytes } from "./http";
+import { driverError, formBody, joinKey, SIMPLE_UPLOAD_LIMIT, toBytes, uploadBackoff, uploadChunks, uploadSize, type UploadBody } from "./http";
 import { safeFetch } from "../../utils/ssrf";
 import { driverErrorHint } from "./errors";
 import type { OAuthOptions } from "./onedrive";
@@ -239,7 +239,10 @@ export class GDriveDriver implements StorageDriver {
   }
 
   async put(path: string, body: ReadableStream | ArrayBuffer | Uint8Array, opts: { contentType?: string; size?: number }) {
-    const bytes = await toBytes(body);
+    const size = uploadSize(body, opts.size);
+    if (size !== undefined && size > SIMPLE_UPLOAD_LIMIT) return this.putSession(path, body, size, opts.contentType);
+    const bytes = await toBytes(body, size);
+    if (bytes.byteLength > SIMPLE_UPLOAD_LIMIT) return this.putSession(path, bytes, bytes.byteLength, opts.contentType);
     const { parentId, file, name } = await this.resolve(path, true);
     let id = file?.id;
     if (!id) {
@@ -261,6 +264,73 @@ export class GDriveDriver implements StorageDriver {
     if (!res.ok) driverError(res.status, "Google Drive request failed");
     const updated = await readDriveJson<DriveFile>(res);
     return fileMeta({ ...updated, size: String(bytes.byteLength), mimeType: opts.contentType }, path);
+  }
+
+  private async putSession(path: string, body: UploadBody, size: number, contentType?: string) {
+    try {
+      const { parentId, file, name } = await this.resolve(path, true);
+      const endpoint = "https://www.googleapis.com/upload/drive/v3/files";
+      const url = file?.id ? `${endpoint}/${file.id}` : endpoint;
+      const mediaType = contentType || "application/octet-stream";
+      const session = await this.api(file?.id ? "PATCH" : "POST", `${url}?uploadType=resumable`, {
+        headers: {
+          "content-type": "application/json",
+          "x-upload-content-type": mediaType,
+          "x-upload-content-length": String(size),
+        },
+        body: JSON.stringify(file?.id ? {} : { name, parents: [parentId] }),
+      });
+      const location = session.headers.get("location");
+      void session.body?.cancel().catch(() => {});
+      if (!session.ok) driverError(session.status, "Google Drive request failed");
+      if (!location?.startsWith("https://www.googleapis.com/")) {
+        driverError(502, "Google Drive returned an invalid upload session URL");
+      }
+      // Drive requires non-final chunks to be multiples of 256 KiB.
+      for await (const { offset, chunk } of uploadChunks(body, size, 4 * 1024 * 1024)) {
+        const end = offset + chunk.byteLength;
+        let next = offset;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const payload = chunk.subarray(next - offset);
+          let response = await safeFetch(this.fetchImpl, location, {
+            method: "PUT",
+            headers: {
+              "content-type": mediaType,
+              "content-length": String(payload.byteLength),
+              "content-range": `bytes ${next}-${end - 1}/${size}`,
+            },
+            body: payload as BodyInit,
+          }).catch(() => undefined);
+          if (!response || response.status >= 500) {
+            void response?.body?.cancel().catch(() => {});
+            await uploadBackoff(attempt);
+            response = await safeFetch(this.fetchImpl, location, {
+              method: "PUT",
+              headers: { "content-length": "0", "content-range": `bytes */${size}` },
+              body: "",
+            }).catch(() => driverError(502, "Google Drive request failed"));
+          }
+          if (response.ok) {
+            if (end !== size) driverError(502, "Google Drive upload session ended early");
+            const updated = await readDriveJson<DriveFile>(response);
+            return fileMeta({ ...updated, size: String(size), mimeType: contentType }, path);
+          }
+          void response.body?.cancel().catch(() => {});
+          if (response.status !== 308) driverError(response.status, "Google Drive request failed");
+          const range = response.headers.get("range");
+          next = range ? Number(/^bytes=0-([0-9]+)$/i.exec(range)?.[1]) + 1 : 0;
+          if (next === end && end < size) break;
+          if (attempt === 2 || !(next >= offset && next < end)) {
+            driverError(502, "Google Drive upload session did not advance");
+          }
+          await uploadBackoff(attempt);
+        }
+      }
+      driverError(502, "Google Drive upload session did not finish");
+    } finally {
+      // Drive v3 documents expiry for abandoned resumable sessions.
+      if (body instanceof ReadableStream && !body.locked) void body.cancel().catch(() => {});
+    }
   }
 
   async delete(path: string) {
@@ -319,8 +389,7 @@ export class GDriveDriver implements StorageDriver {
   async copy(from: string, to: string) {
     const got = await this.get(from);
     if (!got) driverError(404, "Source not found");
-    const bytes = await toBytes(got.body);
-    await this.put(to, bytes, { contentType: got.meta.contentType, size: bytes.byteLength });
+    await this.put(to, got.body, { contentType: got.meta.contentType, size: got.meta.size || undefined });
   }
 
   async mkdir(path: string) {
