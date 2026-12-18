@@ -1,6 +1,9 @@
 export const FILE_LIST_GRID =
   "grid w-full min-w-0 items-center grid-cols-[minmax(0,1fr)_auto] gap-2 px-2 @min-[36rem]/content:grid-cols-[minmax(0,42fr)_minmax(0,18fr)_minmax(0,25fr)_2rem_auto] @min-[36rem]/content:gap-3 @min-[36rem]/content:px-3";
 
+export const FILE_NAME_BUTTON =
+  "min-w-0 flex-1 text-left max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
+
 const kindKeys = new Set([
   "folder",
   "image",

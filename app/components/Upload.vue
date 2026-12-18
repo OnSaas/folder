@@ -48,13 +48,7 @@ const items = computed(() => [[
 <template>
   <div class="w-full sm:w-auto">
     <AppDropdownMenu :items="items">
-      <UButton
-        color="primary"
-        variant="solid"
-        icon="lucide:upload"
-        :label="t('upload.files')"
-        class="h-[50px] w-full justify-center sm:h-8 sm:w-auto [@media(pointer:coarse)]:min-h-[50px]!"
-      />
+      <UploadButton :label="t('upload.files')" />
     </AppDropdownMenu>
     <input
       ref="fileInput"

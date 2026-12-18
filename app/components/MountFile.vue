@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FileMenuItem } from "~/utils/file-menu";
-import { FILE_LIST_GRID } from "~/utils/file-list";
+import { FILE_LIST_GRID, FILE_NAME_BUTTON } from "~/utils/file-list";
 
 const { t, locale } = useI18n();
 const { ask } = useConfirm();
@@ -238,7 +238,7 @@ async function submitCopy() {
           <button
             type="button"
             data-file-name
-            class="min-w-0 flex-1 text-left"
+            :class="FILE_NAME_BUTTON"
             :title="displayName(item.name)"
             :aria-label="dir === 'col' ? `${t(selected ? 'file.deselect' : 'file.select')}: ${displayName(item.name)}` : undefined"
             :aria-pressed="dir === 'col' ? selected : undefined"
