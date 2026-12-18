@@ -25,6 +25,7 @@ export type UserRecord = {
   id: string;
   name: string;
   locale?: LocaleCode | null;
+  // Retained for user records written before DAV display names moved to settings.
   davUsername?: string | null;
   davCredentials?: DavCredential[];
   mcpKeys?: McpKey[];

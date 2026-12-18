@@ -77,7 +77,7 @@ afterEach(() => {
   for (const [key, value] of savedGlobals) globals[key] = value;
 });
 
-test("R2 CRUD, path/children lookups, favorites, trash, restore and purge are KV-independent", async () => {
+test("R2 CRUD, path/children lookups, favorites, trash, restore and index purge are KV-independent", async () => {
   const parent = await fileRepository.create(file("folder", "box/folder", { type: "folder" }));
   const record = await fileRepository.create(file("first", "box/folder/first.txt", { parentId: parent.id }));
   await favoriteRepository.add(scope.userId, record.id);
@@ -93,7 +93,7 @@ test("R2 CRUD, path/children lookups, favorites, trash, restore and purge are KV
   await fileRepository.update({ ...next, deletedAt: null });
   assert.equal((await fileRepository.listTrash(scope.userId)).length, 0);
   assert.ok(await favoriteRepository.has(scope.userId, record.id));
-  await fileRepository.purge(renamed);
+  await fileRepository.purgeMany([renamed]);
   assert.equal(await fileRepository.get(renamed.id), null);
   assert.deepEqual(await favoriteRepository.list(scope.userId), []);
 });

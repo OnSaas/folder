@@ -1,7 +1,7 @@
 import { hashPassword } from "../utils/password";
 import { SCHEMA_VERSION, type DavCredential, type McpKey, type UserRecord, type LocaleCode } from "../storage/types";
 import { keys } from "../storage/keys";
-import { delKey, getJson, setJson } from "../storage/kv";
+import { getJson, setJson } from "../storage/kv";
 
 // Keep read-modify-write operations for the same user ordered within an isolate.
 const pendingUpdates = new Map<string, Promise<unknown>>();
@@ -42,16 +42,8 @@ export const userRepository = {
     return getJson<UserRecord>(keys.user(id));
   },
 
-  async getByDavUsername(username: string): Promise<UserRecord | null> {
-    const direct = await userRepository.get(username);
-    if (direct) return direct;
-    const id = await getJson<string>(keys.davUser(username));
-    const indexed = id ? await userRepository.get(id) : null;
-    return indexed?.davUsername?.toLowerCase() === username.toLowerCase() ? indexed : null;
-  },
-
   async create(
-    data: Omit<UserRecord, "schemaVersion" | "updatedAt" | "davPassword" | "davPasswordHash"> & { updatedAt?: number }
+    data: Omit<UserRecord, "schemaVersion" | "updatedAt" | "davPassword" | "davPasswordHash" | "davUsername"> & { updatedAt?: number }
   ): Promise<UserRecord> {
     const now = Date.now();
     const record: UserRecord = {
@@ -59,28 +51,17 @@ export const userRepository = {
       id: data.id,
       name: data.name,
       locale: data.locale ?? null,
-      davUsername: data.davUsername ?? null,
       ...(data.davCredentials && { davCredentials: data.davCredentials }),
       createdAt: data.createdAt,
       updatedAt: data.updatedAt ?? now,
     };
     await setJson(keys.user(record.id), record);
-    if (record.davUsername) {
-      await setJson(keys.davUser(record.davUsername), record.id);
-    }
     return record;
   },
 
-  async update(record: UserRecord, previous?: UserRecord | null): Promise<UserRecord> {
-    const before = previous ?? (await userRepository.get(record.id));
+  async update(record: UserRecord): Promise<UserRecord> {
     const next = { ...record, schemaVersion: SCHEMA_VERSION, updatedAt: Date.now() };
     await setJson(keys.user(next.id), next);
-    if (before?.davUsername && before.davUsername !== next.davUsername) {
-      await delKey(keys.davUser(before.davUsername));
-    }
-    if (next.davUsername && next.davUsername !== before?.davUsername) {
-      await setJson(keys.davUser(next.davUsername), next.id);
-    }
     return next;
   },
 
@@ -88,7 +69,7 @@ export const userRepository = {
     return withUserUpdate(id, async () => {
       const user = await userRepository.get(id);
       if (!user || user.locale === locale) return user;
-      return userRepository.update(await normalizeDav({ ...user, locale }), user);
+      return userRepository.update(await normalizeDav({ ...user, locale }));
     });
   },
 
@@ -97,7 +78,7 @@ export const userRepository = {
     return withUserUpdate(user.id, async () => {
       const current = await userRepository.get(user.id);
       if (!current || !hasLegacyDavFields(current)) return current;
-      return userRepository.update(await normalizeDav(current), current);
+      return userRepository.update(await normalizeDav(current));
     });
   },
 
@@ -107,7 +88,7 @@ export const userRepository = {
       if (!user) return null;
       const keys = user.mcpKeys ?? [];
       const next = change(keys);
-      return next === keys ? user : userRepository.update({ ...user, mcpKeys: next }, user);
+      return next === keys ? user : userRepository.update({ ...user, mcpKeys: next });
     });
   },
 
@@ -122,7 +103,7 @@ export const userRepository = {
       const credentials = normalized.davCredentials ?? [];
       const next = change(credentials);
       if (next === credentials && normalized === user) return user;
-      return userRepository.update({ ...normalized, davCredentials: next }, user);
+      return userRepository.update({ ...normalized, davCredentials: next });
     });
   },
 };

@@ -1910,7 +1910,8 @@ describe("sync folder selection", () => {
     ]) await snapshot(selected, sourcePath, targetPath);
     const previous = await fileRepository.get("b-file");
     assert.ok(previous);
-    await fileRepository.purge(previous);
+    // Remove the index record and object separately to simulate a missing source.
+    await fileRepository.purgeMany([previous]);
     await primary.delete("files/b/keep.txt");
 
     const result = await run(selected);

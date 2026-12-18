@@ -65,7 +65,7 @@ describe("FILE_LIST_GRID", () => {
       "../pages/mount/[...slug].vue",
     ]) {
       const source = readFileSync(new URL(path, import.meta.url), "utf8");
-      assert.match(source, /import \{ FILE_LIST_GRID \} from "~\/utils\/file-list"/);
+      assert.match(source, /import \{ FILE_LIST_GRID(?:, FILE_NAME_BUTTON)? \} from "~\/utils\/file-list"/);
       assert.match(source, /FILE_LIST_GRID/);
     }
   });

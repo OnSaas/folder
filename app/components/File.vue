@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RetentionRule } from "~~/shared/utils/retention";
-import { FILE_LIST_GRID } from "~/utils/file-list";
+import { FILE_LIST_GRID, FILE_NAME_BUTTON } from "~/utils/file-list";
 
 const { file, dir, selected, retentionRule } = defineProps<{
   file: IFile;
@@ -114,7 +114,7 @@ const onDragStart = (event: DragEvent) => {
           <button
             type="button"
             data-file-name
-            class="min-w-0 flex-1 text-left max-sm:min-h-11"
+            :class="FILE_NAME_BUTTON"
             :title="file.name"
             :aria-label="dir === 'col' ? `${t(selected ? 'file.deselect' : 'file.select')}: ${file.name}` : undefined"
             :aria-pressed="dir === 'col' ? selected : undefined"

@@ -23,6 +23,7 @@ const mkdirOpen = ref(false);
 const mkdirName = ref("");
 const busy = ref(false);
 const uploading = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
 const selectedIds = ref<string[]>([]);
 const toast = useAppToast();
 
@@ -105,32 +106,39 @@ const onUpload = async (event: Event) => {
 <template>
   <AppMain :title="displayName(storage?.name || mountPath)" :parent="parent" :badge="readonly ? t('settings.readOnly') : undefined">
     <template #actions>
-      <div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
-        <div class="flex min-w-0 items-center gap-2">
+      <AppFilesToolbar>
+        <template #view>
           <ToggleButton v-model="view" />
-        </div>
-        <div v-if="!readonly" class="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-initial">
+        </template>
+        <template v-if="!readonly" #create>
           <UButton
             size="sm"
             color="neutral"
             variant="outline"
             icon="lucide:folder-plus"
-            class="h-[50px] flex-1 justify-center px-2.5 sm:h-8 sm:flex-initial [@media(pointer:coarse)]:min-h-[50px]!"
+            class="h-[50px] w-full justify-center px-2.5 sm:h-8 sm:w-auto [@media(pointer:coarse)]:min-h-[50px]!"
             @click="mkdirOpen = true"
           >
             {{ t("common.new") }}
           </UButton>
-          <label class="flex-1 sm:flex-initial">
-            <span
-              class="inline-flex h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-md bg-(--folder-primary) px-2.5 text-sm font-medium text-(--folder-primary-text) sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
-            >
-              <Icon :name="uploading ? 'lucide:loader-circle' : 'lucide:upload'" :class="{ 'animate-spin': uploading }" class="size-4" />
-              {{ t(uploading ? "common.loading" : "settings.uploadHere") }}
-            </span>
-            <input type="file" class="hidden" :disabled="uploading" @change="onUpload" />
-          </label>
-        </div>
-      </div>
+          <UploadButton
+            :label="t(uploading ? 'common.loading' : 'settings.uploadHere')"
+            :loading="uploading"
+            :disabled="uploading"
+            @click="fileInput?.click()"
+          />
+        </template>
+      </AppFilesToolbar>
+      <input
+        v-if="!readonly"
+        ref="fileInput"
+        type="file"
+        class="sr-only"
+        tabindex="-1"
+        aria-hidden="true"
+        :disabled="uploading"
+        @change="onUpload"
+      />
     </template>
     <div class="flex flex-col gap-4">
       <div v-if="error" class="flex min-w-0 flex-wrap items-center gap-2">

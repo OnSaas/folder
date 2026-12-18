@@ -21,7 +21,7 @@ const open = useActiveMenu(useId());
       :disabled="disabled"
       data-file-menu
       :aria-label="$t('file.more')"
-      class="ml-auto size-11 shrink-0 justify-center sm:size-8"
+      class="ml-auto size-11 shrink-0 justify-center sm:size-8 [@media(pointer:coarse)]:size-11"
       @click.stop
       @mousedown.stop
       @dblclick.stop
