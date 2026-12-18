@@ -1,6 +1,6 @@
 import { pathPage } from "./path-page";
 import { assertSafeUrlSync, safeFetch } from "../../utils/ssrf";
-import { driverError, joinKey, toBytes } from "./http";
+import { driverError, isUnsupportedStream, joinKey, putWithLength } from "./http";
 import type { DriverCaps, ObjectMeta, StorageDriver } from "./types";
 
 type OpenListOptions = {
@@ -118,6 +118,7 @@ export class OpenListDriver implements StorageDriver {
     try {
       response = await safeFetch(this.fetchImpl, `${this.endpoint}/api/${route}`, { ...init, headers });
     } catch (error) {
+      if (init.body instanceof ReadableStream && isUnsupportedStream(error)) throw error;
       this.reachabilityError(route.split("?")[0]!, startedAt, error, token, init.body);
     }
     const result = await response.json().catch(() => null) as {
@@ -185,7 +186,7 @@ export class OpenListDriver implements StorageDriver {
     let result = await this.request<T>(route, init, token);
     if (result.status === 401 && this.options.username && this.options.password) {
       if (this.accessToken === token) this.accessToken = "";
-      result = await this.request<T>(route, init, await this.token());
+      if (!(init.body instanceof ReadableStream)) result = await this.request<T>(route, init, await this.token());
     }
     return result;
   }
@@ -321,17 +322,20 @@ export class OpenListDriver implements StorageDriver {
   async put(path: string, body: ReadableStream | ArrayBuffer | Uint8Array, opts: { contentType?: string; size?: number }) {
     const target = this.path(path);
     if (!pathParts(path).length) driverError(400, "Choose a file path inside the OpenList root");
-    const bytes = await toBytes(body);
-    await this.api("fs/put", {
-      method: "PUT",
-      headers: {
-        "File-Path": encodeURIComponent(target),
-        "Content-Type": opts.contentType || "application/octet-stream",
-        "Content-Length": String(bytes.byteLength),
-      },
-      body: bytes as BodyInit,
+    const size = await putWithLength(body, opts.size, async (payload, length, duplex) => {
+      await this.api("fs/put", {
+        method: "PUT",
+        headers: {
+          "File-Path": encodeURIComponent(target),
+          "Content-Type": opts.contentType || "application/octet-stream",
+          "Content-Length": String(length),
+        },
+        body: payload,
+        ...(duplex ? { duplex } : {}),
+      });
+      return length;
     });
-    return { path, size: bytes.byteLength, contentType: opts.contentType, updatedAt: Date.now() };
+    return { path, size, contentType: opts.contentType, updatedAt: Date.now() };
   }
 
   async mkdir(path: string) {

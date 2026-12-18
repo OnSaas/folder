@@ -275,3 +275,94 @@ test("pages through a mounted OneDrive directory using Graph's continuation toke
   assert.deepEqual((await driver.listDirectory("", { limit: 1, cursor: first.cursor })).items.map(item => item.path), ["b"]);
   assert.deepEqual(calls, ["first", "page2"]);
 });
+
+for (const [rootPrefix, path, endpoint] of [
+  ["mounted", "new", "/root:/mounted:/children"],
+  ["", "new", "/root/children"],
+  ["mounted", "nested/new", "/root:/mounted/nested:/children"],
+]) {
+  test(`OneDrive mkdir targets ${endpoint}`, async () => {
+    const driver = driverFor(async (req) => {
+      if (!isGraph(req)) return Response.json({ access_token: "mock-access" });
+      assert.equal(req.method, "POST");
+      assert.ok(new URL(req.url).pathname.endsWith(endpoint));
+      assert.equal((await req.json()).name, "new");
+      return Response.json({ folder: {} }, { status: 201 });
+    }, { ...online, rootPrefix });
+    await driver.mkdir(path);
+  });
+}
+
+for (const isFolder of [true, false]) {
+  test(`OneDrive mkdir checks the conflicting ${isFolder ? "folder" : "file"}`, async () => {
+    const calls: string[] = [];
+    const driver = driverFor((req) => {
+      if (!isGraph(req)) return Response.json({ access_token: "mock-access" });
+      calls.push(req.method);
+      if (req.method === "POST") return Response.json({}, { status: 409 });
+      assert.match(req.url, /\/root:\/mounted\/new$/);
+      return Response.json(isFolder ? { folder: {} } : { file: {} });
+    }, { ...online, rootPrefix: "mounted" });
+    if (isFolder) await driver.mkdir("new");
+    else await assert.rejects(driver.mkdir("new"), { statusCode: 409 });
+    assert.deepEqual(calls, ["POST", "GET"]);
+  });
+}
+
+for (const fail of [false, true]) {
+  test(`OneDrive large copy ${fail ? "cancels its failed session" : "uses bounded upload fragments"}`, async () => {
+    const blockSize = 320 * 1024;
+    const size = 17 * blockSize;
+    let produced = 0;
+    let uploaded = 0;
+    let cancelled = false;
+    let deleted = false;
+    let probes = 0;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (produced === size) return controller.close();
+        produced += blockSize;
+        controller.enqueue(new Uint8Array(blockSize));
+      },
+      cancel() { cancelled = true; },
+    });
+    const driver = driverFor(async (req) => {
+      const url = new URL(req.url);
+      if (url.hostname === "api.oplist.org") return Response.json({ access_token: "mock-access" });
+      if (req.method === "GET" && url.pathname.endsWith(":/content")) return new Response(source);
+      if (req.method === "GET" && isGraph(req)) return Response.json({ size });
+      if (req.method === "GET") {
+        probes++;
+        assert.equal(req.headers.get("authorization"), null);
+        return Response.json({ nextExpectedRanges: [`${uploaded}-`] });
+      }
+      if (req.method === "POST") {
+        assert.match(url.pathname, /\/root:\/target:\/createUploadSession$/);
+        return Response.json({ uploadUrl: "https://1.1.1.1/session" });
+      }
+      assert.equal(req.headers.get("authorization"), null);
+      if (req.method === "DELETE") {
+        deleted = true;
+        return new Response(null, { status: 204 });
+      }
+      const length = (await req.arrayBuffer()).byteLength;
+      assert.equal(length, Math.min(10 * blockSize, size - uploaded));
+      assert.equal(req.headers.get("content-range"), `bytes ${uploaded}-${uploaded + length - 1}/${size}`);
+      uploaded += length;
+      if (fail) return Response.json({}, { status: 403 });
+      if (uploaded === size) return Response.json({ size }, { status: 201 });
+      assert.ok(produced < size);
+      return new Response(null, { status: 503 });
+    });
+    if (fail) {
+      await assert.rejects(driver.copy("source", "target"), { statusCode: 403 });
+      assert.equal(cancelled, true);
+      assert.equal(deleted, true);
+    } else {
+      await driver.copy("source", "target");
+      assert.equal(uploaded, size);
+      assert.equal(deleted, false);
+      assert.equal(probes, 1);
+    }
+  });
+}
