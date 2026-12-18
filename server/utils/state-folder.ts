@@ -19,10 +19,11 @@ export function isTrashPath(path: string): boolean {
 /** System object key `{bucket}/.folder` or the raw bucket-root `.folder/` prefix. */
 export function isHiddenUserPath(bucketName: string, fullPath: string): boolean {
   const clean = sanitizeObjectPath(fullPath);
-  if (isStateRelPath(clean)) return true;
+  if (isStateRelPath(clean) || isTrashPath(clean)) return true;
   const bucket = sanitizeObjectPath(bucketName);
   if (!bucket || !clean.startsWith(`${bucket}/`)) return false;
-  return isStateRelPath(clean.slice(bucket.length + 1));
+  const relative = clean.slice(bucket.length + 1);
+  return isStateRelPath(relative) || isTrashPath(relative);
 }
 
 export function isReservedRootName(name: string, atRoot: boolean): boolean {

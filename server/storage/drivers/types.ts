@@ -39,10 +39,10 @@ export interface StorageDriver {
   readonly id: string;
   readonly type: DriverType;
   readonly caps: DriverCaps;
-  head(path: string): Promise<ObjectMeta | null>;
+  head(path: string, opts?: { legacyRead?: boolean }): Promise<ObjectMeta | null>;
   get(
     path: string,
-    opts?: { range?: { start: number; end?: number } }
+    opts?: { range?: { start: number; end: number }; legacyRead?: boolean }
   ): Promise<{ body: ReadableStream; meta: ObjectMeta } | null>;
   put(
     path: string,

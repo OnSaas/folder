@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { encryptSecret, decryptSecret } from "../../utils/storage-secret";
-import { sanitizeObjectPath, assertMountPath, pathToId, idToPath } from "../../utils/object-path";
+import { decodeObjectUrlPath, sanitizeObjectPath, assertMountPath, pathToId, idToPath } from "../../utils/object-path";
 import { S3Driver } from "./s3";
 import { displayStorageName, toPublicStorage } from "../../utils/storages";
 import { SCHEMA_VERSION } from "../types";
@@ -12,7 +12,7 @@ describe("storage secrets", () => {
   it("round-trips encryption", async () => {
     process.env.NUXT_STORAGE_SECRET = "x".repeat(32);
     const packed = await encryptSecret("hello-secret");
-    assert.match(packed, /^v1\./);
+    assert.match(packed, /^v2\.[a-f0-9]{32}\./);
     assert.equal(await decryptSecret(packed), "hello-secret");
     await assert.rejects(() => decryptSecret(packed, "y".repeat(32)));
   });
@@ -22,7 +22,7 @@ describe("object path", () => {
   it("rejects traversal", () => {
     assert.equal(sanitizeObjectPath("a/b"), "a/b");
     assert.throws(() => sanitizeObjectPath("../etc/passwd"));
-    assert.throws(() => sanitizeObjectPath("a/%2e%2e/b"));
+    assert.throws(() => decodeObjectUrlPath("a/%2e%2e/b"));
     assert.equal(assertMountPath("b2-backup"), "b2-backup");
     assert.equal(assertMountPath("/Folder"), "folder");
     assert.equal(assertMountPath("Folder"), "folder");

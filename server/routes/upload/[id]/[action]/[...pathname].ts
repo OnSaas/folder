@@ -1,3 +1,5 @@
+import { decodeObjectUrlPath } from "~~/server/utils/object-path";
+import { isHiddenUserPath } from "~~/server/utils/state-folder";
 import { insertUpdateFile, updateContentType } from "~~/server/utils/db";
 import { getContentType } from "~~/shared/utils/helper";
 import { getDriver, R2Driver } from "~~/server/storage/drivers";
@@ -11,10 +13,12 @@ export default eventHandler(async (event) => {
   const { bucket, user } = await verifyBucket(event);
   // @ts-ignore
   const userId = user.id;
-  const { id, action, pathname } = getRouterParams(event, { decode: true });
-  const segments = pathname?.split("/") ?? [];
-  if (!segments.length || segments.some(part => !part || part === "." || part === ".." || /[\\\u0000-\u001f]/.test(part)) ||
-      (action !== "create" && segments[0] !== bucket.name)) {
+  const { id, action, pathname } = getRouterParams(event);
+  const path = decodeObjectUrlPath(pathname ?? "");
+  const segments = path.split("/");
+  if (segments.some(part => !part) ||
+      (action !== "create" && segments[0] !== bucket.name) ||
+      isHiddenUserPath(bucket.name, path)) {
     throw createError({ status: 400, message: "Invalid upload path" });
   }
 

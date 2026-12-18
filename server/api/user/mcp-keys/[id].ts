@@ -1,16 +1,23 @@
 import { userRepository } from "../../../repositories/user";
-import { revealMcpKeys } from "../../../mcp/keys";
+import { listMcpKeys, revealMcpKey } from "../../../mcp/keys";
 
 export default defineEventHandler(async event => {
   const { user } = await requireUserSession(event);
   if (!user?.id) throw createError({ status: 401 });
   setResponseHeader(event, "Cache-Control", "no-store");
 
+  const id = getRouterParam(event, "id");
+  if (event.method === "GET") {
+    const record = await userRepository.getMcpUser(user.id);
+    const key = record?.mcpKeys?.find(row => row.id === id);
+    if (!key) throw createError({ status: 404 });
+    return { key: await revealMcpKey(key) };
+  }
+
   if (event.method !== "PATCH" && event.method !== "DELETE") {
-    setResponseHeader(event, "Allow", "PATCH, DELETE");
+    setResponseHeader(event, "Allow", "GET, PATCH, DELETE");
     throw createError({ status: 405 });
   }
-  const id = getRouterParam(event, "id");
   const remove = event.method === "DELETE";
   const enabled = remove ? undefined : (await readBody(event))?.enabled;
   if (!remove && typeof enabled !== "boolean") throw createError({ status: 400 });
@@ -23,5 +30,5 @@ export default defineEventHandler(async event => {
     return keys.map(row => row === current ? { ...row, enabled: Boolean(enabled) } : row);
   });
   if (!updated) throw createError({ status: 404 });
-  return { keys: await revealMcpKeys(updated.mcpKeys) };
+  return { keys: listMcpKeys(updated.mcpKeys) };
 });

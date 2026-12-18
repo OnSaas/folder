@@ -1,3 +1,4 @@
+import type { UserRecord } from "../storage/types";
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryKv } from "../storage/memory";
@@ -10,7 +11,7 @@ import {
 import { userRepository } from "../repositories/user";
 import { bucketRepository } from "../repositories/bucket";
 import { keys } from "../storage/keys";
-import { setJson } from "../storage/kv";
+import { getJson, setJson } from "../storage/kv";
 import { sha256Hex } from "./password";
 import { davSettings, generateDavCredential } from "./dav-credentials";
 import { listPendingFileEvents } from "./file-events";
@@ -143,7 +144,8 @@ describe("S1/P1 dual-path WebDAV", () => {
     setDriverOverride("primary", primary);
     await setJson(keys.owner(), "owner");
     await userRepository.create({ id: "owner", name: "Owner", createdAt: 1 });
-    await userRepository.update({
+    await setJson(keys.user("owner"), {
+      schemaVersion: 1,
       id: "owner",
       name: "Owner",
       createdAt: 1,
@@ -173,7 +175,7 @@ describe("S1/P1 dual-path WebDAV", () => {
     }
   });
 
-  it("migrates a legacy SHA-256 password and preserves access under the legacy and system usernames", async () => {
+  it("reads a legacy SHA-256 password and preserves access under the legacy and system usernames", async () => {
     for (const path of ["/dav", "/webdav"]) {
       for (const username of ["ada", "owner"]) {
         const res = await dav({ method: "PROPFIND", path, credentials: `${username}:password123` });
@@ -187,8 +189,8 @@ describe("S1/P1 dual-path WebDAV", () => {
     assert.equal("davPassword" in stored, false);
   });
 
-  it("migrates a plaintext password into a slow hash without storing plaintext", async () => {
-    const original = await userRepository.get("owner");
+  it("reads a legacy plaintext password and exposes only its slow hash to the application", async () => {
+    const original = await getJson<UserRecord>(keys.user("owner"));
     assert.ok(original);
     await setJson(keys.user("owner"), { ...original, davCredentials: undefined, davPassword: "old-secret" });
     try {
@@ -221,7 +223,7 @@ describe("S1/P1 dual-path WebDAV", () => {
     assert.ok(stored);
     const settings = await davSettings(stored);
     for (const item of [first, second]) {
-      assert.match(item.credential.encryptedPassword ?? "", /^v1\./);
+      assert.match(item.credential.encryptedPassword ?? "", /^v2\.[a-f0-9]{32}\./);
       assert.equal(item.credential.hash, undefined);
       assert.ok(!JSON.stringify(stored).includes(item.password));
       assert.equal(JSON.stringify(settings).includes(item.password), false);
@@ -502,16 +504,14 @@ describe("S1/P1 dual-path WebDAV", () => {
   });
 
   it("rejects traversal, bad encoding, cross-host Destination, oversized PUT and LOCK", async () => {
-    // traversal segments can never leave the bucket tree: the URL layer
-    // normalizes dot segments, and assertSafeRelPath rejects raw ones
     const traversal = await dav({
       method: "PUT",
       path: "/dav/%2e%2e/etc/passwd",
       body: "x",
     });
-    assert.ok([200, 201].includes(traversal.status));
+    assert.equal(traversal.status, 400);
     const inside = await dav({ method: "GET", path: "/dav/etc/passwd" });
-    assert.equal(inside.status, 200, "traversal PUT must land inside the bucket tree");
+    assert.equal(inside.status, 404);
 
     // raw traversal segments are rejected before any storage access
     assert.throws(() => assertSafeRelPath("a/../b"));

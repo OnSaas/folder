@@ -232,9 +232,13 @@
     "result": "扫描 {scanned} · 新增 {added} · 移除 {removed} · 更新 {updated} · 保留 {kept} · 缺少对象 {missing} · {seconds} 秒"
   },
   "settings": {
+    "mcpPermission": "权限",
+    "mcpRead": "读取文件",
+    "mcpWrite": "读写文件",
+    "mcpAdmin": "完整权限（含 WebDAV 密码管理）",
     "mcpTitle": "MCP",
     "mcpEndpoint": "端点",
-    "mcpHint": "使用此端点和密钥连接 MCP 客户端。密钥可访问所有 Folder 工具。轮换时，先创建新密钥并更新客户端，再停用旧密钥",
+    "mcpHint": "使用此端点和具有所需权限的密钥连接 MCP 客户端。轮换时，先创建新密钥并更新客户端，再停用旧密钥",
     "mcpKeys": "访问密钥",
     "mcpNew": "新建密钥",
     "mcpCustom": "自定义密钥（可选）",
@@ -275,7 +279,7 @@
     "davGenerated": "新的 WebDAV 密码",
     "davRevealHint": "可随时查看和复制",
     "davUsername": "用户名",
-    "davUsernameHint": "客户端可填任意用户名",
+    "davUsernameHint": "仅用于客户端配置，任意用户名均可连接",
     "davUsernameRequired": "请填写用户名",
     "davUsernameInvalid": "用户名不能包含冒号或控制字符",
     "davPassword": "密码",

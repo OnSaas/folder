@@ -1,3 +1,4 @@
+import { decodeObjectUrlPath } from "../../utils/object-path";
 import type { DriverCaps, ObjectMeta, StorageDriver, UploadPlan } from "./types";
 import {
   driverError,
@@ -56,11 +57,15 @@ export function parsePropfind(xml: string, baseUrl: string): ObjectMeta[] {
     } catch {
       continue;
     }
-    let rel = href.pathname;
-    if (rel.startsWith(base.pathname)) rel = rel.slice(base.pathname.length);
-    rel = decodeURIComponent(rel.replace(/^\/+|\/+$/g, ""));
-    const isSelf = href.pathname.replace(/\/+$/, "") === base.pathname.replace(/\/+$/, "");
-    if (isSelf && !rel) continue;
+    if (href.origin !== base.origin || !href.pathname.startsWith(base.pathname)) continue;
+    const relative = href.pathname.slice(base.pathname.length).replace(/\/+$/, "");
+    if (!relative) continue;
+    let rel: string;
+    try {
+      rel = decodeObjectUrlPath(relative);
+    } catch {
+      continue;
+    }
     const isDir = /<(?:[\w-]+:)?collection\b/i.test(block);
     const size = Number(xmlLocal(block, "getcontentlength") || 0);
     const updated = Date.parse(xmlLocal(block, "getlastmodified") || "") || Date.now();

@@ -1604,7 +1604,7 @@ describe("sync folder selection", () => {
     assert.deepEqual(parseJobBody({ name: "Old job" }, job()).sourceFolders, []);
     for (const sourceFolders of [
       null, "docs", [42], ["/etc"], ["C:/docs"], ["\\server\\docs"], ["https://example.com"],
-      [""], ["a//b"], ["a//"], ["a/../b"], ["a/./b"], ["a/%2e%2e"], [".trash/sub"],
+      [""], ["a//b"], ["a//"], ["a/../b"], ["a/./b"], [".trash/sub"],
       ["a", "a/"], ["a/b", "a"], Array.from({ length: 51 }, (_, index) => String(index)),
     ]) {
       assert.throws(() => parseJobBody({ targetStorageId, sourceFolders }), { statusCode: 400 });
@@ -1778,7 +1778,7 @@ describe("sync folder selection", () => {
       return new Response(req.method === "HEAD" ? null : "x", { headers: { "content-length": "1" } });
     };
     setDriverOverride("fake-s3", new S3Driver("fake-s3", {
-      endpoint: "https://s3.example.test", bucket: "bucket", region: "auto",
+      endpoint: "https://1.1.1.1", bucket: "bucket", region: "auto",
       accessKeyId: "fake", secretAccessKey: "fake",
     }, fetchImpl));
     t.after(() => setDriverOverride("fake-s3", null));
@@ -1850,7 +1850,7 @@ describe("sync folder selection", () => {
       return new Response("x", { headers: { "content-length": "1" } });
     };
     setDriverOverride("legacy-s3", new S3Driver("legacy-s3", {
-      endpoint: "https://s3.example.test", bucket: "bucket", region: "auto",
+      endpoint: "https://1.1.1.1", bucket: "bucket", region: "auto",
       rootPrefix: "mount.v1", accessKeyId: "fake", secretAccessKey: "fake",
     }, fetchImpl));
     t.after(() => setDriverOverride("legacy-s3", null));

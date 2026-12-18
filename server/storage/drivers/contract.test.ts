@@ -135,7 +135,10 @@ describe("driver contract", () => {
     assert.equal(await driver.head(moved), null);
 
     await blob.put("files/old name.txt", body);
-    assert.equal((await driver.head("files/old%20name.txt"))?.size, body.length);
+    assert.equal(await driver.head("files/old%20name.txt"), null);
+    assert.equal((await driver.head("files/old%20name.txt", { legacyRead: true }))?.size, body.length);
+    await driver.put("files/old%20name.txt", Uint8Array.of(42), {});
+    assert.equal((await driver.head("files/old%20name.txt", { legacyRead: true }))?.size, 1);
   });
 
   it("treats a missing blob as empty instead of an error", async () => {

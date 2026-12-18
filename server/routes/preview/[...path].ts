@@ -1,3 +1,4 @@
+import { decodeObjectUrlPath } from "../../utils/object-path";
 import { getDriver, trashObjectKey } from "~~/server/storage/drivers";
 import { serveObject } from "~~/server/storage/drivers/serve";
 import { verifyBucket } from "~~/server/utils/permission";
@@ -18,7 +19,7 @@ export default defineEventHandler(async (event) => {
   if (query.trashed) {
     deletedAt = new Date(query.trashed as string);
   }
-  const fullPath = toObjectPath(bucket.name, decodeURIComponent(params.path));
+  const fullPath = toObjectPath(bucket.name, decodeObjectUrlPath(params.path));
   const file = await getFile(bucket.name, fullPath, deletedAt);
   if (!file) {
     throw createError({

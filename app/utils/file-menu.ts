@@ -127,7 +127,7 @@ export function fileMenuGroups(
       icon: folder ? "lucide:folder-open" : "lucide:eye",
       ...(folder
         ? { onSelect: handlers.openFolder }
-        : { href: `/preview/${file.path}`, target: "_blank" }),
+        : { href: `/preview/${file.path.split("/").map(encodeURIComponent).join("/")}`, target: "_blank" }),
     },
     {
       quick: true,

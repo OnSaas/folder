@@ -232,9 +232,13 @@
     "result": "Scanned {scanned} · Added {added} · Removed {removed} · Updated {updated} · Kept {kept} · Missing bodies {missing} · {seconds}s"
   },
   "settings": {
+    "mcpPermission": "Permissions",
+    "mcpRead": "Read files",
+    "mcpWrite": "Read and write files",
+    "mcpAdmin": "Full access including WebDAV password management",
     "mcpTitle": "MCP",
     "mcpEndpoint": "Endpoint",
-    "mcpHint": "Connect MCP clients using this endpoint and a key. Keys grant full access to Folder tools. To rotate a key, create its replacement, update your clients, then disable the old key",
+    "mcpHint": "Connect MCP clients using this endpoint and a key with the permissions they need. To rotate a key, create its replacement, update your clients, then disable the old key",
     "mcpKeys": "Access keys",
     "mcpNew": "New key",
     "mcpCustom": "Custom key (optional)",
@@ -275,7 +279,7 @@
     "davGenerated": "New WebDAV password",
     "davRevealHint": "You can view and copy this password any time",
     "davUsername": "Username",
-    "davUsernameHint": "Any username works",
+    "davUsernameHint": "For client setup only — any username works",
     "davUsernameRequired": "Username is required",
     "davUsernameInvalid": "Username cannot contain a colon or control characters",
     "davPassword": "Password",

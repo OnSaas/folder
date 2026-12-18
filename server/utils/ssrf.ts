@@ -17,6 +17,7 @@ function isIpv6Literal(host: string) {
 }
 
 function parseIpv4(ip: string): number[] | null {
+  if (!isIpv4Literal(ip)) return null;
   const parts = ip.split(".").map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
   return parts;
@@ -56,10 +57,16 @@ function isNonPublicIp(ip: string) {
       (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99)
     )) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
   }
-  const bare = ip.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!isIpv6Literal(bare)) return true;
+  const literal = ip.replace(/^\[|\]$/g, "");
+  if (!isIpv6Literal(literal)) return true;
+  let bare: string;
+  try {
+    bare = new URL(`https://[${literal}]/`).hostname.slice(1, -1);
+  } catch {
+    return true;
+  }
   return !/^[23][0-9a-f]{3}:/.test(bare)
-    || /^(2001:(?:[0-9a-f]{0,2}|db8):|2002:|3fff:)/.test(bare);
+    || /^(2001:(?:[01]?[0-9a-f]{1,2}|db8)?:|2002:|3fff:)/.test(bare);
 }
 
 function isBlockedHostname(hostname: string) {
@@ -68,27 +75,29 @@ function isBlockedHostname(hostname: string) {
   return BLOCKED_NAME_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
-let cachedNodeLookup: LookupFn | null | undefined;
+async function workerLookup(host: string): Promise<string[]> {
+  const answers = await Promise.all([1, 28].map(async type => {
+    const url = new URL("https://cloudflare-dns.com/dns-query");
+    url.search = new URLSearchParams({ name: host, type: String(type) }).toString();
+    const response = await fetch(url, {
+      headers: { Accept: "application/dns-json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error("DNS lookup failed");
+    const result = await response.json() as { Status: number; Answer?: { type: number; data: string }[] };
+    if (result.Status === 3) return [];
+    if (result.Status !== 0) throw new Error("DNS lookup failed");
+    return (result.Answer ?? []).filter(answer => answer.type === type).map(answer => answer.data);
+  }));
+  return answers.flat();
+}
 
 async function defaultLookup(host: string): Promise<string[]> {
-  if (cachedNodeLookup !== undefined) {
-    if (!cachedNodeLookup) return [];
-    return cachedNodeLookup(host);
-  }
-  try {
-    const dns = await import("node:dns/promises");
-    cachedNodeLookup = async (h: string) => {
-      const records = await dns.lookup(h, { all: true });
-      return records.map((r) => r.address);
-    };
-  } catch {
-    // Edge runtime (Workers): no node:dns. Literal-IP and redirect checks
-    // still apply; hostname resolution is enforced at save/test time in
-    // environments that can resolve.
-    cachedNodeLookup = null;
-  }
-  if (!cachedNodeLookup) return [];
-  return cachedNodeLookup(host);
+  if ("WebSocketPair" in globalThis || "__env__" in globalThis) return workerLookup(host);
+  const dns = await import("node:dns/promises");
+  const records = await dns.lookup(host, { all: true });
+  return records.map(record => record.address);
 }
 
 export class UnsafeUrlError extends Error {
@@ -126,7 +135,7 @@ function parseAndCheckBase(raw: string, opts: SafeUrlOptions): URL {
     throw new UnsafeUrlError(`Endpoint host is not allowed: ${hostname}`);
   }
   if (isIpv4Literal(hostname) || isIpv6Literal(hostname)) {
-    if ((opts.publicOnly ? isNonPublicIp : isPrivateIp)(hostname)) {
+    if (isNonPublicIp(hostname)) {
       throw new UnsafeUrlError(`Endpoint resolves to a private or metadata address: ${hostname}`);
     }
   }
@@ -151,11 +160,10 @@ export async function assertSafeUrl(raw: string, opts: SafeUrlOptions = {}): Pro
   } catch {
     addresses = [];
   }
-  if (addresses.length) {
-    for (const addr of addresses) {
-      if ((opts.publicOnly ? isNonPublicIp : isPrivateIp)(addr)) {
-        throw new UnsafeUrlError(`Endpoint host ${hostname} resolves to a private or metadata address (${addr})`);
-      }
+  if (!addresses.length) throw new UnsafeUrlError(`No DNS addresses found for endpoint host ${hostname}`);
+  for (const addr of addresses) {
+    if (isNonPublicIp(addr)) {
+      throw new UnsafeUrlError(`Endpoint host ${hostname} resolves to a private or reserved address (${addr})`);
     }
   }
   return url;
@@ -188,6 +196,9 @@ export async function safeFetch(
   opts: SafeFetchOptions = {}
 ): Promise<Response> {
   let url = await assertSafeUrl(typeof raw === "string" ? raw : raw.url, opts);
+  if (typeof raw !== "string") {
+    init = { ...init, method: init.method ?? raw.method, headers: init.headers ?? raw.headers };
+  }
   let redirects = 0;
   while (true) {
     const req =

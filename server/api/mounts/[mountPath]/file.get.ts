@@ -1,11 +1,10 @@
-import { resolveMount } from "~~/server/utils/mounts";
-import { sanitizeObjectPath } from "~~/server/utils/object-path";
+import { mountObjectPath, resolveMount } from "~~/server/utils/mounts";
 import { serveObject } from "~~/server/storage/drivers/serve";
 
 export default defineEventHandler(async (event) => {
   const { mountPath } = getRouterParams(event);
   const query = getQuery(event);
-  const path = sanitizeObjectPath(String(query.path || ""));
+  const path = mountObjectPath(String(query.path || ""));
   const { rec, driver } = await resolveMount(mountPath);
   if (driver.presignGet && query.proxy !== "1") {
     const url = await driver.presignGet(path, 300);

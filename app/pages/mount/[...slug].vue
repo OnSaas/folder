@@ -87,8 +87,8 @@ const onUpload = async (event: Event) => {
   try {
     await $fetch(api("/upload/part"), {
       method: "POST",
+      query: { path: joinPath(file.name) },
       headers: {
-        "x-object-path": joinPath(file.name),
         "content-type": file.type || "application/octet-stream",
       },
       body: file,

@@ -60,7 +60,7 @@ export async function ensureOwnerAndBucket(): Promise<{
   if (ownerId !== resolvedOwnerId) await setJson(keys.owner(), resolvedOwnerId);
   ownerId = resolvedOwnerId;
 
-  let user = await userRepository.get(ownerId);
+  let user = await userRepository.getProfile(ownerId);
   if (!user) {
     user = await userRepository.create({
       id: ownerId,

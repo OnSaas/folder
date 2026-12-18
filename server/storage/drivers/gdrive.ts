@@ -1,6 +1,6 @@
 import type { DriverCaps, ObjectMeta, QuotaInfo, StorageDriver, UploadPlan } from "./types";
 import { driverError, formBody, joinKey, SIMPLE_UPLOAD_LIMIT, toBytes, uploadBackoff, uploadChunks, uploadSize, type UploadBody } from "./http";
-import { safeFetch } from "../../utils/ssrf";
+import { safeFetch, UnsafeUrlError } from "../../utils/ssrf";
 import { driverErrorHint } from "./errors";
 import type { OAuthOptions } from "./onedrive";
 
@@ -141,7 +141,8 @@ export class GDriveDriver implements StorageDriver {
           ...init,
           headers: { authorization: `Bearer ${token}`, ...(init.headers || {}) },
         }, { crossOrigin });
-      } catch {
+      } catch (error) {
+        if (error instanceof UnsafeUrlError) throw error;
         driverError(502, "Google Drive request failed");
       }
     };

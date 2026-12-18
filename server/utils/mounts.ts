@@ -1,3 +1,4 @@
+import { isStateEntry } from "./state-folder";
 import { storageRepository } from "../repositories/storage";
 import { getStoredDriver } from "../storage/drivers";
 import { assertMountPath, parentObjectPath, pathToId, sanitizeObjectPath } from "./object-path";
@@ -23,8 +24,14 @@ export async function resolveMount(mountPath: string) {
   return { rec, driver };
 }
 
+export function mountObjectPath(raw: string | null | undefined) {
+  const path = sanitizeObjectPath(raw);
+  if (isStateEntry(path)) throw createError({ status: 400, message: "This name is reserved at the storage root" });
+  return path;
+}
+
 export async function cachedList(rec: StorageRecord, driver: StorageDriver, path: string, cursor?: string) {
-  const prefix = sanitizeObjectPath(path);
+  const prefix = mountObjectPath(path);
   const cacheKey = JSON.stringify([rec.id, rec.updatedAt, prefix]);
   if (!cursor) {
     const hit = listCache.get(cacheKey);
@@ -32,7 +39,7 @@ export async function cachedList(rec: StorageRecord, driver: StorageDriver, path
   }
   if (!driver.list) throw createError({ status: 400, message: "Driver cannot list" });
   const result = await driver.list(prefix, { cursor, limit: 200 });
-  const items = result.items.map((item) => ({
+  const items = result.items.filter(item => !isStateEntry(item.path)).map((item) => ({
     id: pathToId(item.path),
     name: item.path.split("/").filter(Boolean).pop() || item.path,
     type: item.isDir ? "folder" : "file",
@@ -63,8 +70,8 @@ export function assertWritable(rec: StorageRecord) {
 }
 
 export async function relocateObject(mountPath: string, fromRaw: string, toRaw: string, copy: boolean) {
-  const from = sanitizeObjectPath(fromRaw);
-  const to = sanitizeObjectPath(toRaw);
+  const from = mountObjectPath(fromRaw);
+  const to = mountObjectPath(toRaw);
   const { rec, driver } = await resolveMount(mountPath);
   assertWritable(rec);
   if (copy) {
