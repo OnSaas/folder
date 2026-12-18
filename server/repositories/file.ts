@@ -260,10 +260,6 @@ export const fileRepository = {
     return claimed;
   },
 
-  async purge(record: FileRecord): Promise<void> {
-    await fileRepository.purgeMany([record]);
-  },
-
   async purgeMany(victims: FileRecord[], claimedOnly = false): Promise<void> {
     const bucket = getBlobBinding();
     if (!bucket) {
