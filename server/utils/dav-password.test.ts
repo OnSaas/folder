@@ -295,6 +295,89 @@ describe("WebDAV passwords", () => {
     assert.equal((await dav(`client:${password}`)).status, 401);
   });
 
+  it("authenticates and changes independent DAV passwords without listing KV", async (t) => {
+    const listing = t.mock.method(kv, "keys");
+    const first = await call(postPassword, apiEvent("POST", { note: "First", password: "first-pass" }));
+    assert.equal(first.status, 200);
+    const { id } = first.body.settings.credentials[0];
+    assert.equal((await dav("client:first-pass")).status, 207);
+    const second = await call(postPassword, apiEvent("POST", { note: "Second", password: "second-pass" }));
+    assert.equal(second.status, 200);
+    assert.equal((await dav("client:first-pass")).status, 207);
+    assert.equal((await dav("client:second-pass")).status, 207);
+    assert.equal((await call(patchPassword, apiEvent("PATCH", { enabled: false }, { id }))).status, 200);
+    assert.equal((await dav("client:first-pass")).status, 401);
+    assert.equal((await dav("client:second-pass")).status, 207);
+    assert.equal((await call(patchPassword, apiEvent("PATCH", { enabled: true }, { id }))).status, 200);
+    assert.equal((await dav("client:first-pass")).status, 207);
+
+    const edited = await call(patchPassword, apiEvent("PATCH", { note: "Edited", password: "replacement" }, { id }));
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.credentials.find((row: { id: string }) => row.id === id).note, "Edited");
+    assert.equal((await dav("client:replacement")).status, 207);
+    assert.equal((await dav("client:first-pass")).status, 401);
+    assert.equal((await call(patchPassword, apiEvent("DELETE", undefined, { id }))).status, 200);
+    assert.equal((await dav("client:replacement")).status, 401);
+    assert.equal((await dav("client:second-pass")).status, 207);
+    assert.equal((await call(getDav, apiEvent("GET"))).body.credentials.length, 1);
+    assert.equal((await userRepository.get("owner"))?.davCredentials?.some(row => row.id === id), false);
+    assert.equal(listing.mock.callCount(), 0);
+  });
+
+  it("seeds untouched legacy DAV ids and honors overrides for rows stored only in the profile", async () => {
+    const index = "credential-index:owner:dav";
+    await delKey(index);
+    const user = await userRepository.getProfile("owner");
+    await setJson(keys.user("owner"), {
+      ...user,
+      davCredentials: [
+        { id: "legacy-first", note: "First", createdAt: 1, enabled: true, hash: await sha256Hex("legacy-first") },
+        { id: "legacy-second", note: "Second", createdAt: 2, enabled: true, hash: await sha256Hex("legacy-second") },
+      ],
+    });
+    const id = "legacy-first";
+    assert.equal((await dav("client:legacy-first")).status, 207);
+    assert.equal(await getJson(index), null);
+    assert.equal((await call(patchPassword, apiEvent("PATCH", { enabled: false }, { id }))).status, 200);
+    assert.equal(await getJson("credential:owner:dav:legacy-first"), null);
+    assert.equal(await getJson("credential:owner:dav:legacy-second"), null);
+    assert.deepEqual(await getJson(index), ["legacy-first", "legacy-second"]);
+    assert.equal((await dav("client:legacy-first")).status, 401);
+    assert.equal((await dav("client:legacy-second")).status, 207);
+    assert.equal((await call(patchPassword, apiEvent("DELETE", undefined, { id }))).status, 200);
+    assert.deepEqual(await getJson(index), ["legacy-second"]);
+    assert.equal((await dav("client:legacy-first")).status, 401);
+    assert.equal((await userRepository.getDavUser("owner"))?.davCredentials?.length, 1);
+  });
+
+  for (const field of ["davPassword", "davPasswordHash"] as const) {
+    it(`authenticates the legacy ${field} default and honors disable and revoke overrides`, async () => {
+      const index = "credential-index:owner:dav";
+      const credential = "credential:owner:dav:default";
+      await delKey(index);
+      await delKey(`revoked:${credential}`);
+      await delKey(`enabled:${credential}`);
+      const user = await userRepository.getProfile("owner");
+      await setJson(keys.user("owner"), {
+        ...user,
+        [field]: field === "davPassword" ? "default-pass" : await sha256Hex("default-pass"),
+      });
+      assert.equal((await dav("client:default-pass")).status, 207);
+      const params = { id: "default" };
+      assert.equal((await call(patchPassword, apiEvent("PATCH", { enabled: false }, params))).status, 200);
+      assert.deepEqual(await getJson(index), ["default"]);
+      assert.equal(await getJson(credential), null);
+      assert.equal((await dav("client:default-pass")).status, 401);
+      assert.equal((await call(patchPassword, apiEvent("PATCH", { enabled: true }, params))).status, 200);
+      assert.equal((await dav("client:default-pass")).status, 207);
+      assert.equal((await call(patchPassword, apiEvent("DELETE", undefined, params))).status, 200);
+      assert.deepEqual(await getJson(index), []);
+      assert.equal((await dav("client:default-pass")).status, 401);
+      assert.deepEqual((await userRepository.getDavUser("owner"))?.davCredentials, []);
+      await setJson(keys.user("owner"), user);
+    });
+  }
+
   it("accepts any username with a valid password and keeps the old username working", async () => {
     await call(postPassword, apiEvent("POST", { note: "主", password: "valid-pass" }));
     const first = await call(getDav, apiEvent("GET"));

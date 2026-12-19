@@ -1,7 +1,7 @@
 import { hashPassword } from "../utils/password";
 import { SCHEMA_VERSION, type DavCredential, type McpKey, type UserRecord, type LocaleCode } from "../storage/types";
 import { keys } from "../storage/keys";
-import { delKey, getJson, listKeys, setJson } from "../storage/kv";
+import { delKey, getJson, getList, setJson } from "../storage/kv";
 
 // Keep read-modify-write operations for the same user ordered within an isolate.
 const pendingUpdates = new Map<string, Promise<unknown>>();
@@ -27,25 +27,51 @@ function credentialKey(prefix: string, id: string) {
   return prefix + encodeURIComponent(id);
 }
 
-// Legacy rows remain a fallback. Fetch their overrides directly because KV
-// listing and direct reads can become visible at different times.
-async function readCredentials<T extends Credential>(userId: string, kind: CredentialKind, legacy: T[], additionalId?: string) {
+function indexKey(userId: string, kind: CredentialKind) {
+  return `credential-index:${encodeURIComponent(userId)}:${kind}`;
+}
+
+async function writeCredentialIndex(userId: string, kind: CredentialKind, rows: Credential[], removed: Iterable<string>) {
+  const key = indexKey(userId, kind);
+  // Re-read after the change to retain additions visible since our snapshot.
+  const current = await getJson<string[]>(key);
+  const ids = new Set([...(Array.isArray(current) ? current : []), ...rows.map(row => row.id)]);
+  for (const id of removed) ids.delete(id);
+  if (!Array.isArray(current) || ids.size !== current.length || current.some(id => !ids.has(id))) {
+    await setJson(key, [...ids]);
+  }
+}
+
+async function readCredentials<T extends Credential>(
+  userId: string,
+  kind: CredentialKind,
+  legacy: T[],
+  legacyDefault?: () => Promise<T>,
+) {
   const prefix = credentialPrefix(userId, kind);
-  const old = new Map(legacy.map(row => [credentialKey(prefix, row.id), row]));
-  const known = new Set([...old.keys(), ...await listKeys(prefix)]);
-  if (additionalId) known.add(credentialKey(prefix, additionalId));
-  const rows = await Promise.all([...known].map(async key => {
+  const old = new Map(legacy.map(row => [row.id, row]));
+  const known = new Set([...old.keys(), ...await getList(indexKey(userId, kind))]);
+  if (legacyDefault) known.add("default");
+  let fallback: T | undefined;
+  const rows = await Promise.all([...known].map(async id => {
+    const key = credentialKey(prefix, id);
     const [record, revoked, enabled] = await Promise.all([
       getJson<T>(key),
       getJson<boolean>(`revoked:${key}`),
       getJson<boolean>(`enabled:${key}`),
     ]);
-    const row = record ?? old.get(key);
-    if (revoked || !row) return null;
-    return enabled === null ? row : { ...row, enabled };
+    if (revoked) return null;
+    const row = record ?? old.get(id);
+    if (row) return enabled === null ? row : { ...row, enabled };
+    if (id === "default" && legacyDefault) {
+      const defaultRow = await legacyDefault();
+      fallback = enabled === null ? defaultRow : { ...defaultRow, enabled };
+    }
+    return null;
   }));
-  return rows.filter((row): row is NonNullable<typeof row> => row !== null)
+  const credentials = rows.filter((row): row is NonNullable<typeof row> => row !== null)
     .sort((a, b) => a.createdAt - b.createdAt);
+  return fallback ? [fallback, ...credentials] : credentials;
 }
 
 async function changeCredentials<T extends Credential>(
@@ -79,6 +105,7 @@ async function changeCredentials<T extends Credential>(
     await setJson(`revoked:${key}`, true);
     await delKey(key);
   }
+  await writeCredentialIndex(userId, kind, next, before.keys());
   return next;
 }
 
@@ -95,18 +122,18 @@ function readMcp(user: UserRecord) {
   return readCredentials(user.id, "mcp", user.mcpKeys ?? []);
 }
 
-async function readDav(user: UserRecord) {
-  const legacy = user.davCredentials ?? [];
-  const hasLegacyDefault = !user.davCredentials && Boolean(user.davPassword || user.davPasswordHash);
-  const credentials = await readCredentials(user.id, "dav", legacy, hasLegacyDefault ? "default" : undefined);
-  if (!hasLegacyDefault || credentials.some(row => row.id === "default")) return credentials;
-
-  const key = credentialKey(credentialPrefix(user.id, "dav"), "default");
-  if (await getJson<boolean>(`revoked:${key}`)) return credentials;
-  const hash = user.davPassword ? await hashPassword(user.davPassword) : user.davPasswordHash;
-  const enabled = await getJson<boolean>(`enabled:${key}`);
-  if (hash) credentials.unshift({ id: "default", note: "", createdAt: user.updatedAt, enabled: enabled ?? true, hash });
-  return credentials;
+function readDav(user: UserRecord) {
+  const { davCredentials, davPassword, davPasswordHash } = user;
+  const legacyDefault = !davCredentials && (davPassword || davPasswordHash)
+    ? async (): Promise<DavCredential> => ({
+      id: "default",
+      note: "",
+      createdAt: user.updatedAt,
+      enabled: true,
+      hash: davPassword ? await hashPassword(davPassword) : davPasswordHash,
+    })
+    : undefined;
+  return readCredentials(user.id, "dav", davCredentials ?? [], legacyDefault);
 }
 
 export const userRepository = {
@@ -144,14 +171,17 @@ export const userRepository = {
       createdAt: data.createdAt,
       updatedAt: data.updatedAt ?? now,
     };
-    await setJson(keys.user(record.id), record);
-    for (const row of data.davCredentials ?? []) {
-      await setJson(credentialKey(credentialPrefix(record.id, "dav"), row.id), row);
-    }
-    for (const row of data.mcpKeys ?? []) {
-      await setJson(credentialKey(credentialPrefix(record.id, "mcp"), row.id), row);
-    }
-    return record;
+    return withUserUpdate(record.id, async () => {
+      await setJson(keys.user(record.id), record);
+      const { davCredentials, mcpKeys } = data;
+      if (davCredentials?.length) {
+        await changeCredentials(record.id, "dav", [], () => davCredentials);
+      }
+      if (mcpKeys?.length) {
+        await changeCredentials(record.id, "mcp", [], () => mcpKeys);
+      }
+      return record;
+    });
   },
 
   async update(record: UserRecord): Promise<UserRecord> {
