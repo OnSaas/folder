@@ -114,8 +114,9 @@ test("DAV route, object IDs and R2 preserve Unicode and a literal encoded-separa
   assert.equal(assertObjectName("notes%2F旧"), "notes%2F旧");
 });
 
-test("MCP middleware enforces permissions while signed-in routes reveal a single key", async () => {
+test("MCP middleware enforces permissions while signed-in routes reveal a single key", async (t) => {
   const kv = new MemoryKv();
+  const listing = t.mock.method(kv, "keys");
   setKvOverride(kv);
   process.env.NUXT_STORAGE_SECRET = "independent-test-secret-for-mcp";
   const readValue = "mcp-read-test-token-with-32-characters";
@@ -128,8 +129,21 @@ test("MCP middleware enforces permissions while signed-in routes reveal a single
     await setJson(keys.user(profile.id), {
       ...profile, schemaVersion: 1, updatedAt: 1, mcpKeys: [legacyKey],
     });
-    await userRepository.changeMcpKeys(profile.id, rows => [...rows, readKey, writeKey]);
     await bucketRepository.create({ id: "b", name: "files", userId: profile.id, size: 0, count: 0, createdAt: 1 });
+
+    const authenticate = (value: string) => request(new Request("https://folder.example/mcp", {
+      method: "POST",
+      headers: { "x-api-key": value, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    }));
+    const index = "credential-index:owner:mcp";
+    assert.equal(await kv.get(index), null);
+    assert.equal(await kv.get(`credential:owner:mcp:${legacyKey.id}`), null);
+    assert.equal((await authenticate(legacyValue)).status, 200);
+    await userRepository.changeMcpKeys(profile.id, rows => [...rows, readKey]);
+    assert.equal((await authenticate(readValue)).status, 200);
+    await userRepository.changeMcpKeys(profile.id, rows => [...rows, writeKey]);
+    assert.deepEqual(await kv.get(index), [legacyKey.id, readKey.id, writeKey.id]);
 
     const call = async (value: string, name: string, args: object = {}) => {
       const response = await request(new Request("https://folder.example/mcp", {
@@ -181,10 +195,67 @@ test("MCP middleware enforces permissions while signed-in routes reveal a single
     const changed = (await patched.json()).keys.find((row: { id: string }) => row.id === readKey.id);
     assert.equal(changed.enabled, false);
     assert.equal(changed.key, undefined);
+    assert.equal((await authenticate(readValue)).status, 401);
+    assert.equal((await authenticate(writeValue)).status, 200);
+
+    const legacyUrl = listUrl + "/" + legacyKey.id;
+    const disabled = await request(new Request(legacyUrl, {
+      method: "PATCH",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    }));
+    assert.equal(disabled.status, 200);
+    assert.equal(await kv.get(`credential:owner:mcp:${legacyKey.id}`), null);
+    assert.equal((await authenticate(legacyValue)).status, 401);
+    for (const url of [detailUrl, legacyUrl]) {
+      assert.equal((await request(new Request(url, { method: "DELETE", headers }))).status, 200);
+    }
+    assert.equal((await authenticate(readValue)).status, 401);
+    assert.equal((await authenticate(legacyValue)).status, 401);
+    assert.equal((await authenticate(writeValue)).status, 200);
+    assert.deepEqual(await kv.get(index), [writeKey.id, created.id]);
+    assert.deepEqual((await userRepository.get(profile.id))?.mcpKeys?.map(row => row.id).sort(),
+      [writeKey.id, created.id].sort());
+    assert.equal(listing.mock.callCount(), 0);
   } finally {
     setKvOverride(null);
     delete process.env.NUXT_STORAGE_SECRET;
   }
+});
+
+test("credential indexes seed on user creation and preserve an addition visible after the change snapshot", async (t) => {
+  const kv = new MemoryKv();
+  setKvOverride(kv);
+  t.after(() => setKvOverride(null));
+  const dav = { id: "initial", note: "Initial", createdAt: 1, enabled: true, hash: "test-hash" };
+  const mcpKey = await createMcpKey("Initial", undefined, "test-storage-secret");
+  await userRepository.create({ ...profile, davCredentials: [dav], mcpKeys: [mcpKey] });
+  const index = "credential-index:owner:dav";
+  assert.deepEqual(await kv.get(index), [dav.id]);
+  assert.deepEqual(await kv.get("credential-index:owner:mcp"), [mcpKey.id]);
+  assert.deepEqual((await userRepository.get(profile.id))?.mcpKeys, [mcpKey]);
+  assert.deepEqual((await userRepository.getDavUser(profile.id))?.davCredentials, [dav]);
+
+  const concurrent = { ...dav, id: "concurrent", createdAt: 2 };
+  const set = kv.set.bind(kv);
+  t.mock.method(kv, "set", async (key: string, value: unknown, opts?: { ttl?: number }) => {
+    if (key === "credential:owner:dav:initial") {
+      await set("credential:owner:dav:concurrent", concurrent);
+      await set(index, [dav.id, concurrent.id]);
+    }
+    await set(key, value, opts);
+  });
+  const added = { ...dav, id: "added", createdAt: 3 };
+  await userRepository.changeDavCredentials(profile.id, rows => [{ ...rows[0], note: "Edited" }, added]);
+  assert.deepEqual(await kv.get(index), [dav.id, concurrent.id, added.id]);
+  assert.deepEqual((await userRepository.getDavUser(profile.id))?.davCredentials?.map(row => row.id),
+    [dav.id, concurrent.id, added.id]);
+  await userRepository.changeDavCredentials(profile.id, rows => rows.filter(row => row.id !== dav.id));
+  assert.deepEqual(await kv.get(index), [concurrent.id, added.id]);
+  // A stale index and credential write from another isolate cannot undo revocation.
+  await set(index, [dav.id, concurrent.id, added.id]);
+  await set("credential:owner:dav:initial", dav);
+  assert.deepEqual((await userRepository.getDavUser(profile.id))?.davCredentials, [concurrent, added]);
 });
 
 test("storage and MCP verification survive rotation, and migration writes the current key ID", async () => {
