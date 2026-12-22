@@ -43,6 +43,90 @@ export function isDavPath(pathname: string) {
   return DAV_MOUNTS.some((mount) => path === mount || path.startsWith(`${mount}/`));
 }
 
+// Browser-origin allow list for DAV. Exact match only: no "*", no reflection of
+// arbitrary origins, no suffix matching. The onme export page is the only
+// browser client that talks to /dav directly.
+export const DAV_CORS_ORIGINS = ["https://auth.oonn.me"] as const;
+
+export const DAV_CORS_MAX_AGE = "86400";
+
+export const DAV_CORS_ALLOWED_HEADERS = [
+  "Authorization",
+  "Content-Type",
+  "Depth",
+  "If-None-Match",
+  "If-Match",
+  "If-Modified-Since",
+  "If-Unmodified-Since",
+  "Destination",
+  "Overwrite",
+  "Range",
+  "X-Requested-With",
+] as const;
+
+export const DAV_CORS_EXPOSED_HEADERS = [
+  "Content-Length",
+  "Content-Range",
+  "ETag",
+  "DAV",
+  "Allow",
+  "Retry-After",
+  "Last-Modified",
+  "WWW-Authenticate",
+] as const;
+
+export function davCorsOrigin(origin?: string | null) {
+  if (!origin) return null;
+  const value = origin.trim();
+  return DAV_CORS_ORIGINS.includes(value as (typeof DAV_CORS_ORIGINS)[number]) ? value : null;
+}
+
+function appendVary(event: any, ...names: string[]) {
+  const current = getResponseHeader(event, "vary");
+  const parts = (Array.isArray(current) ? current.join(",") : String(current || ""))
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const seen = new Set(parts.map((part) => part.toLowerCase()));
+  for (const name of names) {
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    parts.push(name);
+  }
+  if (parts.length) setResponseHeader(event, "Vary", parts.join(", "));
+}
+
+// Applies the CORS response headers for a real (non-preflight) DAV request.
+// A non-allow-listed origin gets no Access-Control-Allow-* headers at all.
+export function applyDavCors(event: any) {
+  if (!isDavPath(getRequestURL(event).pathname)) return false;
+  const origin = davCorsOrigin(getHeader(event, "origin"));
+  if (!origin) return false;
+  setResponseHeader(event, "Access-Control-Allow-Origin", origin);
+  setResponseHeader(event, "Access-Control-Expose-Headers", DAV_CORS_EXPOSED_HEADERS.join(", "));
+  // Deliberately no Access-Control-Allow-Credentials: browser clients send
+  // credentials: "omit" plus an explicit Authorization header.
+  appendVary(event, "Origin");
+  return true;
+}
+
+// Answers a browser preflight before any auth work happens. Returns true when
+// the request was fully handled here, false to fall through to handleDav.
+export function davCorsPreflight(event: any) {
+  if (!isDavPath(getRequestURL(event).pathname)) return false;
+  if (getMethod(event).toUpperCase() !== "OPTIONS") return false;
+  const origin = davCorsOrigin(getHeader(event, "origin"));
+  if (!origin) return false;
+  if (!getHeader(event, "access-control-request-method")) return false;
+  setResponseHeader(event, "Access-Control-Allow-Origin", origin);
+  setResponseHeader(event, "Access-Control-Allow-Methods", DAV_ALLOW);
+  setResponseHeader(event, "Access-Control-Allow-Headers", DAV_CORS_ALLOWED_HEADERS.join(", "));
+  setResponseHeader(event, "Access-Control-Max-Age", DAV_CORS_MAX_AGE);
+  appendVary(event, "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers");
+  setResponseStatus(event, 204);
+  return true;
+}
+
 function mountOf(path: string) {
   for (const mount of DAV_MOUNTS) {
     if (path === mount || path.startsWith(`${mount}/`)) return mount;
@@ -201,6 +285,12 @@ async function resolveNode(bucketName: string, rel: string) {
 
 const DEST_MISSING = "Destination required" as const;
 const DEST_OTHER_HOST = "Destination is on another host" as const;
+
+// True only for the literal "*" precondition; entity-tag lists are not used by
+// the DAV clients we serve and stay unhandled.
+export function ifNoneMatchStar(event: any) {
+  return (getHeader(event, "if-none-match") || "").trim() === "*";
+}
 
 export function destinationRel(
   event: any,
@@ -394,6 +484,10 @@ export async function handleDav(event: any) {
   if (method === "PUT") {
     if (node.kind === "folder" || node.kind === "root") {
       throw createError({ status: 405, message: "Method Not Allowed" });
+    }
+    // RFC 7232: If-None-Match: * means "only create, never overwrite".
+    if (ifNoneMatchStar(event) && node.kind !== "missing") {
+      throw createError({ status: 412, message: "Precondition Failed" });
     }
     const declaredLength = Number(getHeader(event, "content-length") || 0);
     if (declaredLength > DAV_MAX_PUT_BYTES) {
