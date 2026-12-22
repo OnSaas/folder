@@ -1,6 +1,18 @@
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
-import { createApp, defineEventHandler as h3Handler, toWebHandler } from "h3";
+import {
+  createApp,
+  defineEventHandler as h3Handler,
+  getHeader as h3GetHeader,
+  getMethod as h3GetMethod,
+  getRequestURL as h3GetRequestURL,
+  getResponseHeader as h3GetResponseHeader,
+  readRawBody as h3ReadRawBody,
+  sendNoContent as h3SendNoContent,
+  setResponseHeader as h3SetResponseHeader,
+  setResponseStatus as h3SetResponseStatus,
+  toWebHandler,
+} from "h3";
 import { MemoryKv } from "../storage/memory";
 import { setKvOverride, setJson } from "../storage/kv";
 import { MemoryDriver } from "../storage/drivers/memory";
@@ -42,27 +54,30 @@ function installGlobals() {
     err.status = opts?.status;
     return err;
   };
-  g.defineEventHandler = (handler: any) => handler;
-  g.getMethod = (event: any) => event.req.method;
-  g.getRequestURL = (event: any) => new URL(event.req.url);
-  g.getHeader = (event: any, name: string) => event.req.headers.get(name) ?? undefined;
+  // Every h3 auto-import below is the real h3 export, not a hand-written
+  // stand-in. Hand-written stubs assume the Node-friendly event shape: the old
+  // `getRequestURL` did `new URL(event.req.url)`, which only works while
+  // `event.req` is a fetch Request carrying an absolute URL. CI resolves h3
+  // 1.15.11 (Nuxt 3's copy), where `event.req` is an `IncomingMessage` and
+  // `.url` is `/dav/...`, so that stub threw ERR_INVALID_URL and h3 turned it
+  // into the 500 the deploy run reported. The real exports read the event
+  // through h3's own accessors and behave the same on either major.
+  g.defineEventHandler = h3Handler;
+  g.getMethod = (event: any) => h3GetMethod(event);
+  g.getRequestURL = (event: any) => h3GetRequestURL(event);
+  g.getHeader = (event: any, name: string) => h3GetHeader(event, name);
   g.setResponseHeader = (event: any, name: string, value: string) => {
-    event.res.headers.set(name, String(value));
+    h3SetResponseHeader(event, name, String(value));
   };
-  g.getResponseHeader = (event: any, name: string) => event.res.headers.get(name);
+  g.getResponseHeader = (event: any, name: string) => h3GetResponseHeader(event, name);
   g.setStatus = (event: any, status: number) => {
-    event.res.status = status;
+    h3SetResponseStatus(event, status);
   };
   g.setResponseStatus = (event: any, status: number) => {
-    event.res.status = status;
+    h3SetResponseStatus(event, status);
   };
-  // Nuxt auto-imports this from h3; the stub keeps the same contract as h3's
-  // sendNoContent (empty response, headers staged on the event still merged).
-  g.sendNoContent = (_event: any, code: number) => new Response(null, { status: code });
-  g.readRawBody = async (event: any) => {
-    const buf = await event.req.arrayBuffer().catch(() => new ArrayBuffer(0));
-    return buf.byteLength ? new Uint8Array(buf) : undefined;
-  };
+  g.sendNoContent = (event: any, code: number) => h3SendNoContent(event, code);
+  g.readRawBody = (event: any) => h3ReadRawBody(event, false);
   g.getRequestIP = () => "127.0.0.1";
   g.getCookie = () => undefined;
   g.useEvent = () => ({ headers: new Headers(), path: "/" });

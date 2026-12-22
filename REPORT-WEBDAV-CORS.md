@@ -1,5 +1,78 @@
 # REPORT: Folder WebDAV CORS for onme (auth.oonn.me)
 
+## 修复三：CI 里中间件测试 500（commit 5a8bc93 之后）
+
+### 现象
+
+`5a8bc93` 推 main 后 Actions run `51067689564` 的 Test 步骤失败、Deploy 被跳过。结果 662 pass / 4 fail，4 个全是 `server/middleware/dav.test.ts` 的子测试（第 2–5 个），报错 `500 !== 204` / `500 !== 200`。本地同一文件 5/5 通过。
+
+### 根因
+
+CI 日志里 h3 打出了具体的错误栈，不是猜的：
+
+```
+# [h3] [unhandled] TypeError: Invalid URL
+#   cause: TypeError: Invalid URL
+#       at g.getRequestURL (.../server/middleware/dav.test.ts:47:37)
+#       at Object.handler (.../server/middleware/dav.ts:4:16)
+#       at .../node_modules/.pnpm/h3@1.15.11/node_modules/h3/dist/index.mjs:2017:31
+#   code: 'ERR_INVALID_URL',
+#   input: '/dav/test.authbackup'
+```
+
+测试里手写的 `getRequestURL` stub 是 `(event) => new URL(event.req.url)`。这个写法默认 `event.req` 是 fetch `Request`、`.url` 是绝对 URL。两个环境解析到的是**两个不同大版本的 h3**：
+
+| 环境 | h3 版本 | `event.req` | `.url` |
+| --- | --- | --- | --- |
+| 本 worktree（最小 node_modules） | 2.1.2 | fetch `Request` | `https://box.test/dav/test.authbackup` |
+| CI（`pnpm install` 全量依赖 + `nuxt prepare`） | 1.15.11（Nuxt 3 的副本） | Node `IncomingMessage` | `/dav/test.authbackup` |
+
+h3 1.x 里 `event.req` 的 getter 返回 `event.node.req`（`IncomingMessage`），URL 是相对路径，`new URL('/dav/...')` 抛 `ERR_INVALID_URL`；h3 把未处理的异常统一成 500。于是中间件第一行 `getRequestURL(event)` 就炸，四个子测试全部拿到 500。`pnpm-lock.yaml` 同时锁着 `h3@1.15.11`（Nuxt 3 依赖）和 `h3@2.0.2`（其他依赖），本地这台机器的 `node_modules` 是手工最小集（只有 h3 2.1.2），所以两边对不上。
+
+一句话：**手写 stub 固化了 h3 2.x 的 event 形状，CI 用的是 h3 1.x。产品代码没问题，问题在测试的替身。**
+
+### 验证
+
+磁盘上 `/tmp/npmcache-ente2/_npx/.../node_modules/h3` 正好是一份真实的 h3 1.15.11。把它作为测试的 `h3` 解析目标，原测试在本地复现出与 CI 逐字相同的失败：
+
+```
+#   code: 'ERR_INVALID_URL', input: '/dav/test.authbackup'
+    not ok 2..5  (500 !== 204 / 500 !== 200)
+# pass 1 / fail 4
+```
+
+以及两个版本下 `event.req` 的实测差异：
+
+```
+h3 2.1.2 : {"ctor":"Request","url":"https://box.test/dav/test.authbackup"}
+h3 1.15.11: {"ctor":"<IncomingMessage>","url":"/dav/test.authbackup"}
+```
+
+### 修复
+
+`server/middleware/dav.test.ts` 里所有 h3 auto-import 的 stub 改成**真实 h3 导出**，不再手写替身：
+
+```ts
+g.getRequestURL = (event) => h3GetRequestURL(event);
+g.getHeader = (event, name) => h3GetHeader(event, name);
+g.setResponseHeader = (event, name, value) => h3SetResponseHeader(event, name, String(value));
+g.getResponseHeader = (event, name) => h3GetResponseHeader(event, name);
+g.setResponseStatus = (event, status) => h3SetResponseStatus(event, status);
+g.sendNoContent = (event, code) => h3SendNoContent(event, code);
+g.readRawBody = (event) => h3ReadRawBody(event, false);
+g.defineEventHandler = h3Handler;
+g.getMethod = (event) => h3GetMethod(event);
+```
+
+这样测试用的是「事件自身携带的真相」，h3 用哪个大版本都能正确取值，`sendNoContent` 也从手写 `new Response(null)` 换成真实实现（staged 头合并语义一致）。产品代码 `server/middleware/dav.ts` 未改动：它在两个版本下都正确。
+
+同一份修复在两个版本下都跑：
+
+| 条件 | 修复前 | 修复后 |
+| --- | --- | --- |
+| h3 1.15.11（CI 条件） | 1 pass / 4 fail，`ERR_INVALID_URL` + `500 !== 204` | 5 pass / 0 fail |
+| h3 2.1.2（本 worktree） | 5 pass | 5 pass |
+
 ## 修复二：预检 302 短路（commit 0f18353 之后）
 
 ### 现象
@@ -47,7 +120,7 @@ if (davCorsPreflight(event)) return sendNoContent(event, 204);
 
 有效性验证：把 `server/middleware/dav.ts` 换回 `0f18353` 的版本重跑，新测试报 `302 !== 204` 失败（2 fail / 3 pass）；换回修复版全绿。即这个测试确实能抓住这类问题。
 
-Nitro auto-import 在纯 `node --test` 下不存在，测试沿用仓库既有做法，在 `globalThis` 上装 stub。除 `sendNoContent` 外都是 h3 原生 event 方法的等价壳；`sendNoContent` stub 保持与 h3 相同的契约（空响应 + 204，staging 头仍由 h3 合并）。这一步也说明了限制：stub 是手写的，如果 h3 的合并语义将来变化，stub 不会自动跟上。
+Nitro auto-import 在纯 `node --test` 下不存在，测试沿用仓库既有做法，在 `globalThis` 上装 stub。这些 stub 现在全部直接转调真实 h3 导出（见「修复三」），不再手写等价壳。
 
 ## 根因
 
@@ -125,6 +198,8 @@ node --import tsx --test --test-concurrency=1 server/utils/webdav.test.ts \
 - 新增 `middleware/dav.test.ts` 5 个用例：见上一节表格。这批用例是唯一真正经过 h3 composable 调度的测试，也是唯一能抓住「预检返回 undefined 被 302 覆盖」的测试
 
 全量 `pnpm test`（66 个文件，含新增的中间件测试）：**647 pass / 4 fail**。4 个失败是 `app/utils/confirm-dialog`、`app/utils/file-loading`、`app/utils/view-mode` 三个前端文件和 `server/mcp/mcp.test.ts`。同一份命令在**未改动的 `origin/main` 上结果完全相同**（642 pass / 4 fail，同样这 4 个），diff 只有新增的 5 个用例，已用 `git stash` 前后对照跑过。前三个是 `.nuxt` 缺失导致的环境问题；`server/mcp/mcp.test.ts` 是并发下的既有 flake——单独跑该文件是通过的。都不是本次改动的回归。
+
+修复三之后再跑一遍（本 worktree 现在是最小 node_modules + h3 2.1.2）：五个 DAV 文件逐个跑是 webdav 5/5、dav-acceptance 19/19、dav-cors 10/10、middleware/dav 5/5，`dav-password.test.ts` 因 `~~` 别名解析失败（下段解释，给上临时 tsconfig 后 **16 pass / 0 fail**），合计 **55 pass / 0 fail**。全量 `pnpm test` **542 pass / 14 fail**，把同一份改动用 `git stash` 撤掉后**数字完全相同**（542 pass / 14 fail，失败的也是同一批），失败集中在 `~~` 别名、`.nuxt` 缺失和 `security-boundaries` / `sync-p3` 这类依赖全量依赖的文件，全部是环境差异，不是回归。CI 的条件（全量依赖 + `nuxt prepare`）本机磁盘装不出来（仓库只有 20G、已用 95%），所以用 h3 1.15.11 单独复现 CI 条件，见「修复三」。
 
 `dav-password.test.ts` 直接 `import("~~/server/api/...")`，本 worktree 无 `.nuxt` 时 `~~` 别名解析不了。用一份临时 tsconfig（`paths: { "~~/*": ["<repo>/*"] }`，放在 `/tmp`，未进仓库）指向仓库根后 **16 pass / 0 fail**，证明失败只是别名缺失。
 
