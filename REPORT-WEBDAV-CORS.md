@@ -1,5 +1,54 @@
 # REPORT: Folder WebDAV CORS for onme (auth.oonn.me)
 
+## 修复二：预检 302 短路（commit 0f18353 之后）
+
+### 现象
+
+`0f18353` 合并部署后，线上实测：
+
+```
+OPTIONS https://box.oonn.me/dav/test.authbackup
+Origin: https://auth.oonn.me
+Access-Control-Request-Method: PUT
+→ 302 Location: /auth/signin
+```
+
+CORS 头齐全（Max-Age、Allow-Methods、Allow-Headers、Vary 都在），但状态码是 302，浏览器预检遇到重定向直接判失败。
+
+### 根因
+
+`server/middleware/dav.ts` 里预检分支写成了 `if (davCorsPreflight(event)) return;`。`davCorsPreflight` 已经把 204 和全部 CORS 头写到 event 上并返回 `true`，但中间件返回的是 `undefined`。
+
+Nitro/h3 的中间件是 composable 的：某一层返回 `undefined` 表示「我没处理，继续往下走」。于是请求继续命中页面路由，未登录的页面逻辑发出 302 `/auth/signin`，这个重定向覆盖了 event 上暂存的 204。h3 只会把 event 上 staging 的**头**合并进最终响应，**状态码**由最后返回响应的那一层决定，所以 CORS 头留下来、状态被换掉——正好对上线上看到的「头齐全 + 302」。
+
+第一版测试抓不到这个问题，因为 `dav-cors.test.ts` 的 `dav()` 是把中间件逻辑抄了一份，抄的版本自己写死了 `return { status: event.status, ... }`，没有经过 h3 的 composable 调度，也没有下游 handler。
+
+### 修复
+
+`server/middleware/dav.ts` 预检分支改为真正的空响应短路：
+
+```ts
+if (davCorsPreflight(event)) return sendNoContent(event, 204);
+```
+
+选 `sendNoContent(event, 204)` 而不是手写 `new Response(null, { status: 204, headers })`：仓库既有风格是直接用 h3 的 auto-import 全局函数（`server/middleware/legacy-sync.ts` 的 `sendRedirect`、`server/utils/webdav.ts` 的 `readRawBody` 都是这样），`sendNoContent` 是 h3 2.1.2 的正式导出（`const sendNoContent = (_, code) => noContent(code)`），配 Nitro auto-import 可直接用。它返回 `HTTPResponse`，h3 在 `prepareResponse` 里会把 event 上 staging 的 204 状态与全部 CORS 头合并进去，头不会丢。
+
+### 新测试
+
+新增 `server/middleware/dav.test.ts`（5 个用例），不走 helper，而是把**真实中间件**当作 h3 的一层 layer，挂在一个会发 302 `/auth/signin` 的下游 handler 前面，用真实 `createApp` + `toWebHandler` 跑：
+
+| 用例 | 断言 |
+| --- | --- |
+| 中间件可作为 handler 加载 | `typeof default === "function"` |
+| 白名单预检 204 且不到达下游 | `/dav`、`/webdav` 两个挂载点 status 204、无 `location`、下游调用计数 0 |
+| 短路响应保留完整 CORS 头 | ACAO、Methods、Headers、Max-Age 86400、三个 Vary 项、无 Allow-Credentials |
+| 非白名单预检不带任何 CORS 头 | 走 `handleDav` 的普通 OPTIONS，200 + `DAV: 1`，无 `Access-Control-*` |
+| 非 DAV 路径完全交给下游 | `/auth/signin`、`/api/files`、`/davx/a.txt` 均下游处理，无 CORS |
+
+有效性验证：把 `server/middleware/dav.ts` 换回 `0f18353` 的版本重跑，新测试报 `302 !== 204` 失败（2 fail / 3 pass）；换回修复版全绿。即这个测试确实能抓住这类问题。
+
+Nitro auto-import 在纯 `node --test` 下不存在，测试沿用仓库既有做法，在 `globalThis` 上装 stub。除 `sendNoContent` 外都是 h3 原生 event 方法的等价壳；`sendNoContent` stub 保持与 h3 相同的契约（空响应 + 204，staging 头仍由 h3 合并）。这一步也说明了限制：stub 是手写的，如果 h3 的合并语义将来变化，stub 不会自动跟上。
+
 ## 根因
 
 onme 导出页在浏览器里直接对 `https://box.oonn.me/dav/<filename>` 做 WebDAV 备份/恢复。跨源 PUT 带 `Authorization`、`Content-Type`、`If-None-Match`，属于需要预检的请求。
@@ -13,9 +62,10 @@ onme 导出页在浏览器里直接对 `https://box.oonn.me/dav/<filename>` 做 
 | 文件 | 改动 |
 | --- | --- |
 | `server/utils/webdav.ts` | 新增 CORS 常量与 `davCorsOrigin` / `applyDavCors` / `davCorsPreflight` / `ifNoneMatchStar`；PUT 补 `If-None-Match: *` 前置条件 |
-| `server/middleware/dav.ts` | 预检短路 + try/catch 包住 `handleDav`，成功与抛错两条路径都调用 `applyDavCors` |
+| `server/middleware/dav.ts` | 预检短路（返回 `sendNoContent(event, 204)` 而非裸 `return`）+ try/catch 包住 `handleDav`，成功与抛错两条路径都调用 `applyDavCors` |
+| `server/middleware/dav.test.ts` | 新增 5 个中间件层用例：把真实中间件挂进真实 h3 app，下游放 302 重定向，验证预检真短路（修复二新增） |
 | `server/utils/dav-cors.test.ts` | 新增 10 个 CORS 单测（新建文件，沿用 `dav-acceptance.test.ts` 的 harness 风格） |
-| `package.json` | 把新测试文件加进 `test` 脚本 |
+| `package.json` | 把两个新测试文件加进 `test` 脚本 |
 
 放在中间件层统一包装的理由：`handleDav` 有大量提前 return（PROPFIND/GET/HEAD/MKCOL/PUT/DELETE/COPY/MOVE/405）外加抛错路径，逐个改会漏；中间件一处包住 `handleDav` 的返回值和 catch 分支即可全覆盖，流式响应（`blob.body`）不需要读出内容就能加头。
 
@@ -62,17 +112,23 @@ Vary: Origin
 
 ## 测试
 
+DAV 相关五个文件（修复二之后）：
+
 ```
 node --import tsx --test --test-concurrency=1 server/utils/webdav.test.ts \
-  server/utils/dav-cors.test.ts server/utils/dav-acceptance.test.ts
+  server/utils/dav-acceptance.test.ts server/utils/dav-cors.test.ts \
+  server/utils/dav-password.test.ts server/middleware/dav.test.ts
 ```
 
-- 三个文件合计 **34 pass / 0 fail**（webdav.test 5 + dav-cors.test 10 + dav-acceptance 19）
+- 五个文件合计 **55 pass / 0 fail**（webdav.test 5 + dav-acceptance 19 + dav-cors 10 + dav-password 16 + middleware/dav 5）
 - 新增 `dav-cors.test.ts` 10 个用例：白名单精确匹配（含 9 种恶意/近似 Origin 反例）、双挂载预检 204 且 9 个方法 + 7 个必需请求头 + Max-Age + 三个 Vary 项齐全、非白名单预检无任何 ACAO、白名单 Origin 无 request-method 时回落到普通 200 OPTIONS、成功请求（PUT/GET/PROPFIND/DELETE）带 ACAO + Vary + Expose-Headers、401/404/412 错误响应同样带 CORS、非白名单来源的普通请求无 CORS、非 DAV 路径无 CORS、`If-None-Match: *` 的 201/412/204 三种情形、普通响应不被注入 Vary
+- 新增 `middleware/dav.test.ts` 5 个用例：见上一节表格。这批用例是唯一真正经过 h3 composable 调度的测试，也是唯一能抓住「预检返回 undefined 被 302 覆盖」的测试
 
-全量 `pnpm test`（65 个文件）：**56 个文件通过，9 个文件失败**。这 9 个失败（`app/utils/confirm-dialog`、`app/utils/file-loading`、`app/utils/view-mode`、`server/utils/sync-p3`、`server/utils/dav-password`、`server/utils/security-boundaries`、`server/utils/auth-flow`、`server/storage/drivers/p2`、`server/utils/file-download`）在**未改动的 `origin/main` 上完全相同地失败**，已用 pristine worktree 逐个跑过对照。原因是这些文件依赖 `~~` / Nuxt auto-import 解析，而本 worktree 没有 `.nuxt`（`nuxt prepare` 未跑）。属于环境缺失，不是本次改动的回归。
+全量 `pnpm test`（66 个文件，含新增的中间件测试）：**647 pass / 4 fail**。4 个失败是 `app/utils/confirm-dialog`、`app/utils/file-loading`、`app/utils/view-mode` 三个前端文件和 `server/mcp/mcp.test.ts`。同一份命令在**未改动的 `origin/main` 上结果完全相同**（642 pass / 4 fail，同样这 4 个），diff 只有新增的 5 个用例，已用 `git stash` 前后对照跑过。前三个是 `.nuxt` 缺失导致的环境问题；`server/mcp/mcp.test.ts` 是并发下的既有 flake——单独跑该文件是通过的。都不是本次改动的回归。
 
-类型检查：仓库的 `tsc` 依赖 `.nuxt/tsconfig.server.json`，本 worktree 无 `.nuxt`，无法跑官方类型检查命令。退路是用 `tsc --noEmit --strict` 直接检查两个改动文件：报错全是 `Cannot find name`（Nitro auto-import 未定义），和 codebase 其余文件同质；两个文件内**没有任何非 auto-import 类错误**。
+`dav-password.test.ts` 直接 `import("~~/server/api/...")`，本 worktree 无 `.nuxt` 时 `~~` 别名解析不了。用一份临时 tsconfig（`paths: { "~~/*": ["<repo>/*"] }`，放在 `/tmp`，未进仓库）指向仓库根后 **16 pass / 0 fail**，证明失败只是别名缺失。
+
+类型检查：仓库的 `tsc` 依赖 `.nuxt/tsconfig.server.json`，本 worktree 无 `.nuxt`（`node_modules` 只有 h3/tsx/typescript/ulidx 等测试所需的最小集，`nuxt` 根本不在，`nuxt prepare` 跑不了），无法跑官方类型检查命令。退路是用 `tsc --noEmit --strict` 直接检查改动文件：报错全是 `Cannot find name`（Nitro auto-import 未定义），和 codebase 其余文件同质；改动文件内**没有任何非 auto-import 类错误**。eslint 同样未安装，没能跑。
 
 ## 本地往返（合成数据）
 
@@ -92,11 +148,19 @@ node --import tsx --test --test-concurrency=1 server/utils/webdav.test.ts \
 
 GET 取回内容与 PUT 写入逐字节一致。
 
+修复二中用真实 h3 app（`createApp` + `use(middleware)` + `toWebHandler`，下游放一个发 302 `/auth/signin` 的 handler）复跑了线上那条请求：
+
+| 版本 | status | location | 下游 handler 调用次数 | CORS 头 |
+| --- | --- | --- | --- | --- |
+| `0f18353`（修复前） | 302 | `/auth/signin` | 1 | 齐全但状态被覆盖，与线上实测一致 |
+| 修复后 | 204 | 无 | 0 | 齐全，状态保住 |
+
 ## 未验证项
 
 - 浏览器真实预检行为：本地只用 HTTP 客户端按预检语义构造请求，没有跑真实浏览器。最终判定要等协调员在 `box.oonn.me` 上用线上页面确认
+- 修复后 `box.oonn.me` 的线上实测：按 brief 由协调员在合并部署后做，本线不部署、不碰生产
+- Nitro 自身的 middleware 调度与裸 h3 `app.use` 是否逐字一致：测试用的是 h3 2.1.2 的 `createApp`，Nitro 在其之上另有包装，未逐一核对；但「返回 undefined 继续往下走」这条语义两者一致，线上 302 也是这么来的
 - onme 导出页的真实端到端往返：本线不碰 onme 仓库、不连生产，未验证
-- 线上实际响应：按 brief 由协调员做，本线只做本地
 - `If-None-Match` 传具体 ETag 列表的行为：未实现，未测
 - 官方 `pnpm test` 全绿与 `nuxt typecheck`：需要先 `nuxt prepare`，本 worktree 磁盘/依赖条件不满足，未跑
 - 部署后的 Cloudflare 边缘行为（例如边缘是否另有 CORS 覆盖）：未验证
