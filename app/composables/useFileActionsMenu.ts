@@ -3,6 +3,7 @@ import type { Ref } from "vue";
 
 export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
   const { t } = useI18n();
+  const { downloading, downloadZip } = useZipDownload();
   const router = useRouter();
   const { target } = useRetention();
   const { setFavorite, settingFavorite, deleteFiles, deleting, restoreFiles, restoring, purgeFiles, purging } = useFileActions();
@@ -34,6 +35,8 @@ export function useFileActionsMenu(file: Ref<IFile | null | undefined>) {
       current,
       t,
       {
+        downloading: downloading.value,
+        downloadZip: () => apply(async () => { await downloadZip(ids, batch ? undefined : current.name); }),
         openFolder: () => { router.push(systemFileUrl(current.path)); },
         select: () => toggleSelected(current.id),
         favorite: () => apply(() => setFavorite(current.id, !current.isFavorite)),

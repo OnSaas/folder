@@ -1,10 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fileMenuGroups, syncSubmenuItem, type FileMenuHandlers } from "./file-menu";
+import { fileMenuGroups, syncSubmenuItem, type FileMenuItem, type FileMenuHandlers } from "./file-menu";
 import { selectableStorageTargets } from "./cross-targets";
 
 const t = (key: string) => key;
 const handlers: FileMenuHandlers = {
+  downloadZip: () => {},
   openFolder: () => {},
   select: () => {},
   favorite: () => {},
@@ -26,16 +27,26 @@ const baseFile = {
   type: "file",
 };
 
-const labels = (groups: any[][]) =>
+const labels = (groups: FileMenuItem[][]) =>
   groups.flat().map((item) => item.label).filter(Boolean);
 
-const groupLabels = (groups: any[][]) =>
+const groupLabels = (groups: FileMenuItem[][]) =>
   groups.map((group) => group.map((item) => item.label).filter(Boolean));
 
-const syncItem = (groups: any[][]) =>
-  groups.flat().find((item) => item.label === "operations.sync") as any;
+const syncItem = (groups: FileMenuItem[][]) =>
+  groups.flat().find((item) => item.label === "operations.sync");
 
 describe("fileMenuGroups", () => {
+  it("routes folders and batches to ZIP and disables a second request", () => {
+    for (const batch of [false, true]) {
+      const file = batch ? baseFile : { ...baseFile, type: "folder" };
+      const download = fileMenuGroups(file, t, { ...handlers, downloading: true }, batch, batch)
+        .flat().find(item => item.label === "file.download");
+      assert.equal(download?.onSelect, handlers.downloadZip);
+      assert.equal(download?.disabled, true);
+    }
+  });
+
   it("omits open with for folders", () => {
     const groups = fileMenuGroups({ ...baseFile, type: "folder" }, t, handlers);
     assert.equal(labels(groups).includes("file.openWith"), false);
@@ -45,9 +56,9 @@ describe("fileMenuGroups", () => {
     const groups = fileMenuGroups(baseFile, t, handlers);
     const openWith = groups
       .flat()
-      .find((item) => item.label === "file.openWith") as any;
+      .find((item) => item.label === "file.openWith");
     assert.ok(openWith);
-    assert.equal(openWith.children[0].label, "file.editor");
+    assert.equal(openWith.children![0].label, "file.editor");
   });
 
   it("opens folders through the folder handler and enables sync submenu children", () => {
@@ -56,10 +67,10 @@ describe("fileMenuGroups", () => {
       ...handlers, openFolder: () => { opened = true; },
     });
     const sync = syncItem(groups);
-    assert.equal(sync.disabled, undefined);
-    assert.equal(sync.children[0].disabled, undefined);
-    assert.equal(sync.children[1].disabled, undefined);
-    assert.equal(sync.children[2].disabled, undefined);
+    assert.equal(sync!.disabled, undefined);
+    assert.equal(sync!.children![0].disabled, undefined);
+    assert.equal(sync!.children![1].disabled, undefined);
+    assert.equal(sync!.children![2].disabled, undefined);
     const open = groups.flat().find((item) => item.label === "file.open");
     assert.ok(open?.quick);
     open.onSelect?.();
@@ -96,7 +107,7 @@ describe("fileMenuGroups", () => {
       { ...handlers, retention: () => {} }
     );
     assert.deepEqual(groupLabels(groups), [
-      ["file.open", "file.rename", "file.removeFavorite", "file.moveToTrash"],
+      ["file.open", "file.rename", "file.removeFavorite", "file.download", "file.moveToTrash"],
       ["file.select", "file.moveTo"],
       ["operations.sync"],
       ["retention.title"],
@@ -105,7 +116,7 @@ describe("fileMenuGroups", () => {
 
   it("offers only applicable actions on selected items in a batch", () => {
     const groups = fileMenuGroups(baseFile, t, handlers, true, true);
-    assert.deepEqual(groupLabels(groups), [["file.moveToTrash"], ["file.deselect"]]);
+    assert.deepEqual(groupLabels(groups), [["file.download", "file.moveToTrash"], ["file.deselect"]]);
     assert.deepEqual(groups.flat().filter(item => item.quick), groups[0]);
 
     const trash = fileMenuGroups({ ...baseFile, deletedAt: "today" }, t, handlers, true, true);
@@ -125,7 +136,7 @@ describe("fileMenuGroups", () => {
   it("orders sync submenu children", () => {
     const sync = syncItem(fileMenuGroups(baseFile, t, handlers));
     assert.deepEqual(
-      sync.children.map((child: any) => child.label),
+      sync!.children!.map((child) => child.label),
       ["operations.copyAcross", "operations.moveAcross", "operations.newSyncTask"]
     );
   });
@@ -139,7 +150,7 @@ describe("fileMenuGroups", () => {
       addSync: () => { calls.push("addSync"); },
     });
     const sync = syncItem(groups);
-    for (const child of sync.children) child.onSelect();
+    for (const child of sync!.children!) child.onSelect!();
     assert.deepEqual(calls, ["crossCopy", "crossMove", "addSync"]);
   });
 
@@ -152,9 +163,9 @@ describe("fileMenuGroups", () => {
         addSync: () => {},
       },
       { hideMoveAcross: true }
-    ) as any;
+    );
     assert.equal(item.disabled, undefined);
-    assert.deepEqual(item.children.map((child: { label: string }) => child.label), [
+    assert.deepEqual(item.children!.map((child) => child.label), [
       "operations.copyAcross", "operations.newSyncTask",
     ]);
   });

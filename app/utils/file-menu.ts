@@ -10,6 +10,8 @@ type MenuFile = {
 type Translate = (key: string) => string;
 
 export type FileMenuHandlers = {
+  downloadZip: () => void;
+  downloading?: boolean;
   openFolder: () => void;
   select: () => void;
   favorite: () => void;
@@ -117,7 +119,14 @@ export function fileMenuGroups(
     color: "error",
     onSelect: handlers.trash,
   };
-  if (batch) return [[trash], [selection]];
+  const download: FileMenuItem = {
+    quick: true,
+    label: t("file.download"),
+    icon: "lucide:download",
+    disabled: handlers.downloading,
+    onSelect: handlers.downloadZip,
+  };
+  if (batch) return [[download, trash], [selection]];
 
   const folder = file.type === "folder";
   const quickActions: FileMenuItem[] = [
@@ -141,13 +150,13 @@ export function fileMenuGroups(
       icon: file.isFavorite ? "lucide:star-off" : "lucide:star",
       onSelect: handlers.favorite,
     },
-    ...(!folder ? [{
+    ...(folder ? [download] : [{
       quick: true,
       label: t("file.download"),
       icon: "lucide:download",
       href: `/api/files/download/${file.id}`,
       target: "_blank",
-    }] : []),
+    }]),
     trash,
   ];
 
