@@ -50,6 +50,11 @@
     "undo": "Undo"
   },
   "navigation": {
+    "operationsGroup": "Operations",
+    "systemGroup": "System",
+    "foldersGroup": "Folders",
+    "breadcrumb": "Breadcrumb",
+
     "home": "Home",
     "settings": "Settings",
     "recent": "Recent",

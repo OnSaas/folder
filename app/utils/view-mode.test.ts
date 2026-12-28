@@ -68,15 +68,17 @@ describe("view mode consumers", () => {
     }
   });
 
+  const css = readFileSync(new URL("../assets/css/main.css", import.meta.url), "utf8");
+
   it("keeps only list and grid in the view container", () => {
-    assert.match(view, /list:/);
-    assert.match(view, /grid:/);
+    assert.match(view, /name === 'list'/);
+    assert.match(view, /folder-file-grid/);
     assert.doesNotMatch(view, /grid-compact/);
     assert.doesNotMatch(view, /table:/);
   });
 
   it("gives the grid responsive columns based on the content width", () => {
-    assert.match(view, /grid: "[^"]*grid-cols-2[^"]*@min-\[29rem\]\/content:grid-cols-3[^"]*@min-\[43rem\]\/content:grid-cols-4[^"]*@min-\[57rem\]\/content:grid-cols-5[^"]*@min-\[71rem\]\/content:grid-cols-6/);
+    assert.match(css, /\.folder-file-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fill,/);
   });
 });
 

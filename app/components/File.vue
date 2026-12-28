@@ -32,7 +32,6 @@ const sizeLabel = computed(() =>
   folderSizeText(file, formatBytes, (count) => t("file.itemCount", { count }))
 );
 const typeLabel = computed(() => t(`kinds.${fileKindKey(file.type)}`));
-const meta = computed(() => [sizeLabel.value, when.value].filter((part) => part && part !== "—").join(" · "));
 
 const onCardClick = (event: MouseEvent) => {
   const action = resolveFileClick(event.target, {
@@ -63,8 +62,8 @@ const onDragStart = (event: DragEvent) => {
         'group isolate w-full min-w-0 cursor-pointer overflow-hidden',
         file.deletedAt ? 'opacity-80' : '',
         dir === 'row'
-          ? [FILE_LIST_GRID, 'min-h-11']
-          : 'relative flex h-full flex-col rounded-lg border bg-elevated',
+          ? [FILE_LIST_GRID, 'min-h-14']
+          : 'relative flex h-full flex-col rounded-2xl border bg-elevated',
         dir === 'col' && (selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented'),
         dir === 'row' && (selected ? 'bg-primary/10' : 'hover:bg-muted'),
       ]"
@@ -77,7 +76,7 @@ const onDragStart = (event: DragEvent) => {
           data-file-upper
           :class="[
             'relative shrink-0 overflow-hidden bg-muted',
-            dir === 'row' ? 'size-8 rounded-md max-sm:size-11 [@media(pointer:coarse)]:size-11' : 'h-16 w-full',
+            dir === 'row' ? 'size-8 rounded-md max-sm:size-11 [@media(pointer:coarse)]:size-11' : 'h-20 w-full',
           ]"
         >
           <Thumbnail :file="file" :layout="dir" />
@@ -110,7 +109,7 @@ const onDragStart = (event: DragEvent) => {
             <Icon name="lucide:history" :class="dir === 'row' ? 'size-2.5' : 'size-3'" aria-hidden="true" />
           </span>
         </div>
-        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'file-grid-caption min-h-11 px-2.5 py-1.5' : 'flex-1']">
+        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'file-grid-caption items-start px-3 py-3' : 'flex-1']">
           <button
             type="button"
             data-file-name
@@ -123,19 +122,8 @@ const onDragStart = (event: DragEvent) => {
             @dblclick.stop
             @keydown.enter.stop
           >
-            <span class="line-clamp-2 wrap-anywhere text-sm font-medium leading-5 text-highlighted">
-              {{ file.name }}
-            </span>
-            <span
-              v-if="dir === 'col' || dir === 'row'"
-              :class="[
-                'truncate text-xs leading-4 text-muted tabular-nums max-sm:whitespace-normal max-sm:break-words',
-                dir === 'row' ? 'block @min-[36rem]/content:hidden' : 'block',
-              ]"
-              :title="meta"
-            >
-              {{ meta }}
-            </span>
+            <FileCaption :dir="dir" :name="file.name" :kind="typeLabel" :value="sizeLabel" :date="when || '—'"
+              :status="file.deletedAt ? t('navigation.trash') : file.isFavorite ? t('navigation.favorites') : undefined" />
           </button>
           <FileMoreMenu v-if="dir === 'col'" :items="items" :busy="busy" :disabled="blocked" />
         </div>

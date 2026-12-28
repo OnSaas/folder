@@ -57,8 +57,8 @@ defineShortcuts({
       <AppAside ref="asideRef" />
       <div
         :class="[
-          '@container/content min-w-0 grow overflow-auto px-4 py-4 pb-28 transition-[margin] duration-150 ease-out sm:px-6 sm:py-6 max-sm:pb-[calc(7rem_+_env(safe-area-inset-bottom))]',
-          aside ? 'md:ml-56' : 'ml-0',
+          '@container/content min-w-0 grow overflow-auto px-4 py-6 pb-28 transition-[margin] duration-150 ease-out md:px-8 md:pt-8 xl:pr-10 max-sm:pb-[calc(7rem_+_env(safe-area-inset-bottom))]',
+          aside ? 'md:ml-(--folder-sidebar)' : 'ml-0',
         ]"
       >
         <slot />

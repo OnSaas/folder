@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { systemFileUrl } from "~~/shared/utils/system-file-url";
-import { FILE_LIST_GRID } from "~/utils/file-list";
 
 const props = defineProps<{
   title?: string;
@@ -21,7 +20,6 @@ const { rules } = useRetention();
 const retentionByFolder = computed(() => new Map(rules.value.map(rule => [rule.folderId, rule])));
 
 const heading = computed(() => props.title || props.folder?.name || t("navigation.home"));
-const isList = computed(() => view.value === "list");
 const trashBytes = computed(() =>
   files.value.reduce((sum, file) => sum + (Number(file.size) || 0), 0)
 );
@@ -56,10 +54,16 @@ const groups = computed(() => {
     .filter((group) => group.files.length);
 });
 
-const parentLink = computed(() => props.folder
-  ? parentFromSystemPath(props.folder.path, t("navigation.home"))
-  : null
+const ancestors = computed(() => props.folder
+  ? systemAncestors(props.folder.path, t("navigation.home"))
+  : undefined
 );
+
+const subtitle = computed(() => {
+  if (typeof props.folder?.count === "number") return t("file.itemCount", { count: props.folder.count });
+  if (ready.value && isEnd.value) return t("file.itemCount", { count: files.value.length });
+  return undefined;
+});
 
 const onOpen = (file: IFile) => {
   if (!file.deletedAt) router.push(systemFileUrl(file.path));
@@ -127,7 +131,7 @@ watch(filesTick, () => refresh());
   <Title v-if="title">{{ title }}</Title>
   <Title v-else-if="folder">{{ folder.name }}</Title>
   <Title v-else>{{ folder?.name || "/" }}</Title>
-  <AppMain :title="heading" :parent="parentLink">
+  <AppMain :title="heading" :ancestors="ancestors" :subtitle="subtitle ?? ''">
     <template #actions>
       <AppFilesToolbar>
         <template #leading>
@@ -168,33 +172,22 @@ watch(filesTick, () => refresh());
       </AppFilesToolbar>
     </template>
     <div
-      v-if="endpoint === 'trash' && files.length"
-      class="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-default px-3 py-1 text-sm"
+      v-if="endpoint === 'trash' && (files.length || (loading && !ready))"
+      class="flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-default px-3 py-1 text-sm"
     >
-      <span class="inline-flex items-center gap-1.5">
-        <Icon name="lucide:files" class="size-4 text-muted" />
-        <span class="font-medium tabular-nums">{{ files.length }}</span>
-      </span>
-      <span class="inline-flex items-center gap-1.5 text-muted">
-        <Icon name="lucide:hard-drive" class="size-4" />
-        <span class="tabular-nums">{{ formatBytes(trashBytes) }}</span>
-      </span>
-    </div>
-    <div
-      v-if="isList && files.length"
-      class="hidden rounded-t-lg border border-b-0 border-default bg-muted @min-[36rem]/content:block"
-    >
-      <div :class="[FILE_LIST_GRID, 'py-2 text-xs text-muted']">
-        <span class="min-w-0 truncate pl-11 [@media(pointer:coarse)]:pl-14">{{ t("sort.name") }}</span>
-        <span class="min-w-0 truncate">{{ t("file.size") }}</span>
-        <span class="min-w-0 truncate">{{ t("sort.modified") }}</span>
-        <span class="flex min-w-0 items-center justify-center" :title="t('file.type')">
-          <Icon name="lucide:shapes" class="size-3.5" />
-          <span class="sr-only">{{ t("file.type") }}</span>
+      <USkeleton v-if="loading && !ready" class="h-4 w-24" />
+      <template v-else>
+        <span class="inline-flex items-center gap-1.5">
+          <Icon name="lucide:files" class="size-4 text-muted" />
+          <span class="font-medium tabular-nums">{{ files.length }}</span>
         </span>
-        <span aria-hidden="true" class="w-8 max-sm:w-11 [@media(pointer:coarse)]:w-11" />
-      </div>
+        <span class="inline-flex items-center gap-1.5 text-muted">
+          <Icon name="lucide:hard-drive" class="size-4" />
+          <span class="tabular-nums">{{ formatBytes(trashBytes) }}</span>
+        </span>
+      </template>
     </div>
+
     <div v-if="error" class="flex flex-wrap items-center gap-2">
       <p role="alert" class="text-sm text-error">{{ error }}</p>
       <UButton size="sm" color="neutral" variant="outline" @click="retry">{{ t("operations.retry") }}</UButton>
@@ -202,17 +195,20 @@ watch(filesTick, () => refresh());
     <AppView
       v-if="files.length || (loading && !ready)"
       :name="view"
-      :class="isList && files.length ? '@min-[36rem]/content:rounded-t-none @min-[36rem]/content:border-t-0' : ''"
       v-slot="{ dir }"
       :loading="loading && !ready"
     >
+      <div v-if="endpoint === 'recent' && loading && !ready" aria-hidden="true" class="col-span-full flex min-h-9 items-center px-3">
+        <USkeleton class="h-4 w-24" />
+      </div>
       <template v-for="group in groups" :key="group.key">
         <h3
           v-if="group.label"
-          class="col-span-full flex h-8 items-center gap-1.5 px-1 text-xs font-medium text-muted"
+          class="col-span-full flex min-h-9 items-center gap-2 px-3 text-xs font-medium text-muted"
         >
           <Icon name="lucide:clock" class="size-3.5" />
           {{ group.label }}
+          <UBadge size="sm" color="neutral" variant="subtle">{{ group.files.length }}</UBadge>
         </h3>
         <DropTarget
           v-for="entry in group.files"

@@ -202,10 +202,10 @@ async function submitCopy() {
         'isolate w-full min-w-0 cursor-pointer',
         dir === 'col'
           ? [
-              'relative flex h-full flex-col items-stretch overflow-hidden rounded-lg border bg-elevated',
+              'relative flex h-full flex-col items-stretch overflow-hidden rounded-2xl border bg-elevated',
               selected ? 'border-primary ring-1 ring-primary' : 'border-default hover:border-accented',
             ]
-          : [FILE_LIST_GRID, 'min-h-11', selected ? 'bg-primary/10' : 'hover:bg-muted'],
+          : [FILE_LIST_GRID, 'min-h-14', selected ? 'bg-primary/10' : 'hover:bg-muted'],
       ]"
       data-file-card
       @click.stop="onCardClick"
@@ -215,7 +215,7 @@ async function submitCopy() {
           data-file-upper
           :class="[
             'relative shrink-0 overflow-hidden bg-muted',
-            dir === 'col' ? 'h-16 w-full' : 'size-8 rounded-md max-sm:size-11 [@media(pointer:coarse)]:size-11',
+            dir === 'col' ? 'h-20 w-full' : 'size-8 rounded-md max-sm:size-11 [@media(pointer:coarse)]:size-11',
           ]"
         >
           <Icon
@@ -234,7 +234,7 @@ async function submitCopy() {
             @click.stop="onCardClick"
           />
         </div>
-        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'file-grid-caption min-h-11 px-2.5 py-1.5' : 'flex-1']">
+        <div data-file-lower :class="['flex min-w-0 items-center gap-2', dir === 'col' ? 'file-grid-caption items-start px-3 py-3' : 'flex-1']">
           <button
             type="button"
             data-file-name
@@ -244,11 +244,10 @@ async function submitCopy() {
             :aria-pressed="dir === 'col' ? selected : undefined"
             @click.stop="onCardClick"
           >
-            <span class="line-clamp-2 wrap-anywhere text-sm font-medium">{{ displayName(item.name) }}</span>
-            <span v-if="dir === 'col'" class="block truncate text-xs text-muted tabular-nums">{{ sizeLabel }}</span>
-            <span v-else class="block truncate text-xs text-muted tabular-nums @min-[36rem]/content:hidden">{{ sizeLabel }}</span>
+            <FileCaption :dir="dir" :name="displayName(item.name)" :kind="t(`kinds.${fileKindKey(item.type)}`)"
+              :value="sizeLabel" :date="when || '—'" :status="readonly ? t('settings.readOnly') : undefined" />
           </button>
-          <Icon v-if="readonly" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
+          <Icon v-if="readonly && dir === 'row'" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
           <FileMoreMenu v-if="dir === 'col'" :items="busy ? [] : menuItems" />
         </div>
       </div>

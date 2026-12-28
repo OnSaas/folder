@@ -58,11 +58,10 @@ describe("FILE_LIST_GRID", () => {
 
   it("is reused by list headers and rows across system and mounted lists", () => {
     for (const path of [
-      "../components/App/Files.vue",
+      "../components/App/View.vue",
       "../components/File.vue",
       "../components/MountFile.vue",
       "../components/FileSkeleton.vue",
-      "../pages/mount/[...slug].vue",
     ]) {
       const source = readFileSync(new URL(path, import.meta.url), "utf8");
       assert.match(source, /import \{ FILE_LIST_GRID(?:, FILE_NAME_BUTTON)? \} from "~\/utils\/file-list"/);

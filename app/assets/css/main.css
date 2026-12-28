@@ -52,7 +52,7 @@
   --folder-accent: #fa5b24;
   --folder-primary: #c43d10;
   --folder-primary-text: #ffffff;
-  --folder-sidebar: 224px;
+  --folder-sidebar: 240px;
   --folder-header: 56px;
 }
 
@@ -217,34 +217,22 @@ body:has(.folder-modal-sheet[data-state="open"]) .folder-select-panel {
   z-index: 40;
 }
 
-.file-grid-caption [data-file-name] > :first-child {
-  min-height: 2lh;
+.file-grid-caption [data-file-menu] {
+  position: absolute;
+  inset-block-start: 0.25rem;
+  inset-inline-end: 0.25rem;
+  z-index: 20;
+  background-color: var(--ui-bg-elevated);
 }
 
-.file-grid-caption [data-file-name] > :last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+[data-file-card]:has(.file-grid-caption) [data-retention-badge] {
+  inset-inline-start: 0.25rem;
+  inset-inline-end: auto;
 }
 
-@container content (width < 27rem) {
-  .file-grid-caption [data-file-menu] {
-    position: absolute;
-    inset-block-start: 0.25rem;
-    inset-inline-end: 0.25rem;
-    z-index: 20;
-    background-color: var(--ui-bg-elevated);
-  }
-
-  [data-file-card]:has(.file-grid-caption) [data-retention-badge] {
-    inset-inline-start: 0.25rem;
-    inset-inline-end: auto;
-  }
-
-  .file-grid-caption [data-file-menu]:hover,
-  .file-grid-caption [data-file-menu][data-state="open"] {
-    background-color: var(--ui-bg-accented);
-  }
+.file-grid-caption [data-file-menu]:hover,
+.file-grid-caption [data-file-menu][data-state="open"] {
+  background-color: var(--ui-bg-accented);
 }
 
 .folder-modal-sheet :is(.folder-modal-header, .folder-modal-footer) {
@@ -295,5 +283,52 @@ body:has(.folder-modal-sheet[data-state="open"]) .folder-select-panel {
   .folder-modal-sheet .folder-modal-body {
     /* Keep a scrollable area even when the keyboard leaves very little room. */
     min-height: 3.5rem;
+  }
+}
+
+@layer components {
+  .folder-aside-link {
+    @apply flex h-11 min-w-0 items-center gap-2 rounded-full px-3 text-sm text-default hover:bg-muted;
+  }
+
+  .folder-aside-link:is([aria-current="page"], [aria-current="location"]) {
+    @apply bg-muted font-semibold text-highlighted;
+  }
+
+  .folder-panel {
+    @apply min-w-0 rounded-2xl border border-default bg-elevated p-4 sm:p-6;
+  }
+
+  .folder-item-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(17rem, 100%));
+    gap: 1rem;
+  }
+}
+
+.folder-file-grid {
+  grid-template-columns: repeat(auto-fill, min(12.5rem, calc((100% - 1rem) / 2)));
+  gap: 1rem;
+}
+
+.folder-form {
+  container: folder-form / inline-size;
+}
+
+@container folder-form (min-width: 28rem) {
+  .folder-form > .folder-form-field:has(> :first-child label) {
+    display: grid;
+    grid-template-columns: minmax(7rem, 30%) minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: start;
+  }
+
+  .folder-form > .folder-form-field:has(> :first-child label) > :first-child {
+    padding-block-start: 0.375rem;
+  }
+
+  .folder-form > .folder-form-field:has(> :first-child label) > :last-child {
+    margin-block-start: 0;
+    min-width: 0;
   }
 }

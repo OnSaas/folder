@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { FILE_LIST_GRID } from "~/utils/file-list";
 
 const { t } = useI18n();
 const {
@@ -18,7 +17,6 @@ const {
 } = useMountFiles();
 
 const view = useViewMode();
-const dir = computed(() => viewModeDir(view.value));
 const mkdirOpen = ref(false);
 const mkdirName = ref("");
 const busy = ref(false);
@@ -37,8 +35,14 @@ const toggleSelected = (item: any) => {
     : [...selectedIds.value, item.id];
 };
 
-const parent = computed(() =>
-  parentFromMountPath(
+const heading = computed(() => displayName(restPath.value.split("/").at(-1) || storage.value?.name || mountPath.value));
+const subtitle = computed(() => !loading.value && !error.value && !cursor.value
+  ? t("file.itemCount", { count: items.value.length })
+  : ""
+);
+
+const ancestors = computed(() =>
+  mountAncestors(
     mountPath.value,
     restPath.value,
     storage.value?.name || mountPath.value
@@ -104,7 +108,10 @@ const onUpload = async (event: Event) => {
 };
 </script>
 <template>
-  <AppMain :title="displayName(storage?.name || mountPath)" :parent="parent" :badge="readonly ? t('settings.readOnly') : undefined">
+  <AppMain
+    :title="heading" :subtitle="subtitle" :ancestors="ancestors"
+    path-icon="lucide:hard-drive" :badge="readonly ? t('settings.readOnly') : undefined"
+  >
     <template #actions>
       <AppFilesToolbar>
         <template #view>
@@ -145,28 +152,12 @@ const onUpload = async (event: Event) => {
         <p role="alert" class="min-w-0 flex-1 text-sm break-all text-error">{{ error }}</p>
         <UButton size="sm" color="neutral" variant="outline" :loading="loading" @click="refresh">{{ t("operations.retry") }}</UButton>
       </div>
-      <FileSkeleton v-if="loading && !items.length" dir="row" />
 
-      <div
-        v-if="dir === 'row' && items.length"
-        class="hidden rounded-t-lg border border-b-0 border-default bg-muted @min-[36rem]/content:block"
-      >
-        <div :class="[FILE_LIST_GRID, 'py-2 text-xs text-muted']">
-          <span class="min-w-0 truncate pl-11 [@media(pointer:coarse)]:pl-14">{{ t("sort.name") }}</span>
-          <span class="min-w-0 truncate">{{ t("file.size") }}</span>
-          <span class="min-w-0 truncate">{{ t("sort.modified") }}</span>
-          <span class="flex min-w-0 items-center justify-center" :title="t('file.type')">
-            <Icon name="lucide:shapes" class="size-3.5" />
-            <span class="sr-only">{{ t("file.type") }}</span>
-          </span>
-          <span aria-hidden="true" class="w-8 max-sm:w-11 [@media(pointer:coarse)]:w-11" />
-        </div>
-      </div>
       <AppView
-        v-if="items.length"
+        v-if="items.length || loading"
         :name="view"
-        :class="dir === 'row' ? '@min-[36rem]/content:rounded-t-none @min-[36rem]/content:border-t-0' : ''"
-        :loading="false"
+        :loading="loading && !items.length"
+        v-slot="{ dir }"
       >
         <MountFile
           v-for="item in items"
