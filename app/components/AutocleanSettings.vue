@@ -126,7 +126,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="flex min-w-0 flex-col gap-4">
+  <section class="folder-panel flex min-w-0 flex-col gap-4">
     <SectionTitle icon="lucide:eraser" :title="t('autoclean.title')">
       <InfoHint :label="t('autoclean.title')">
         <p>{{ t("autoclean.intro") }}</p>
@@ -138,7 +138,7 @@ onMounted(async () => {
     <SectionTitle as="h3" icon="lucide:scroll-text" :title="t('autoclean.logs')">
       <InfoHint :label="t('autoclean.logs')">{{ t("autoclean.logsHelp") }}</InfoHint>
     </SectionTitle>
-    <ul class="divide-y divide-default rounded-md border border-default">
+    <ul class="divide-y divide-default">
       <li class="flex h-14 items-center gap-3 px-3">
         <Icon name="lucide:scroll-text" class="size-4 shrink-0 text-muted" />
         <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.logsSwitch") }}</span>
@@ -184,7 +184,7 @@ onMounted(async () => {
     <SectionTitle as="h3" icon="lucide:trash" :title="t('autoclean.trash')">
       <InfoHint :label="t('autoclean.trash')">{{ t("autoclean.trashHelp") }}</InfoHint>
     </SectionTitle>
-    <ul class="divide-y divide-default rounded-md border border-default">
+    <ul class="divide-y divide-default">
       <li class="flex h-14 items-center gap-3 px-3">
         <Icon name="lucide:trash" class="size-4 shrink-0 text-muted" />
         <span class="min-w-0 flex-1 truncate text-sm">{{ t("autoclean.trashSwitch") }}</span>

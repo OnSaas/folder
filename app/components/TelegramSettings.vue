@@ -102,7 +102,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [[
 </script>
 
 <template>
-  <section class="flex min-w-0 flex-col gap-3" aria-labelledby="telegram-heading">
+  <section class="folder-panel flex min-w-0 flex-col gap-3" aria-labelledby="telegram-heading">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-1">
         <h2 id="telegram-heading" class="inline-flex items-center gap-2 font-semibold">
@@ -169,7 +169,7 @@ const menu = computed<DropdownMenuItem[][]>(() => [[
       {{ t("telegram.empty") }}
     </p>
 
-    <form v-if="draft" class="grid min-w-0 gap-4 rounded-md border border-default bg-elevated/40 p-3" @submit.prevent="change('save')">
+    <form v-if="draft" class="folder-form grid min-w-0 gap-4 border-t border-default pt-4" @submit.prevent="change('save')">
       <UFormField>
         <template #label>
           <span class="inline-flex items-center gap-1">

@@ -104,8 +104,8 @@ async function accessKey(id: string, copy = false) {
 </script>
 
 <template>
-  <section class="flex min-w-0 flex-col gap-4">
-    <SectionTitle icon="lucide:plug" :title="t('settings.mcpTitle')">
+  <section class="folder-panel flex min-w-0 flex-col gap-4">
+    <SectionTitle icon="lucide:plug" :title="t('settings.mcpTitle')" :count="data?.keys.length">
       <InfoHint :label="t('settings.mcpTitle')">{{ t("settings.mcpHint") }}</InfoHint>
     </SectionTitle>
 
@@ -117,7 +117,7 @@ async function accessKey(id: string, copy = false) {
         {{ t("settings.mcpNew") }}
       </UButton>
     </div>
-    <form v-if="formOpen" class="grid min-w-0 gap-3 rounded-md border border-default bg-elevated/40 p-3" @submit.prevent="createKey">
+    <form v-if="formOpen" class="folder-form grid min-w-0 gap-3 border-t border-default pt-4" @submit.prevent="createKey">
       <UFormField :label="t('settings.davNote')" required>
         <UInput v-model="note" :maxlength="120" class="w-full" required />
       </UFormField>
@@ -145,7 +145,7 @@ async function accessKey(id: string, copy = false) {
     <p v-else-if="!data?.keys.length" class="rounded-md border border-dashed border-default px-3 py-5 text-sm text-muted">
       {{ t("settings.mcpEmpty") }}
     </p>
-    <ul v-else class="divide-y divide-default rounded-md border border-default">
+    <ul v-else class="divide-y divide-default">
       <li v-for="row in data.keys" :key="row.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3">
         <div class="min-w-0 flex-1 basis-32">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">

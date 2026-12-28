@@ -47,37 +47,37 @@ useSeoMeta({ title: t("settings.title") });
 <template>
   <AppMain :title="t('settings.title')">
     <div class="flex min-w-0 flex-col gap-6 @min-[52rem]/content:flex-row @min-[52rem]/content:gap-10">
-      <nav class="flex flex-wrap gap-1 @min-[52rem]/content:w-44 @min-[52rem]/content:shrink-0 @min-[52rem]/content:flex-col" :aria-label="t('settings.title')">
+      <nav class="flex flex-wrap gap-1 @min-[52rem]/content:w-48 @min-[52rem]/content:shrink-0 @min-[52rem]/content:flex-col" :aria-label="t('settings.title')">
         <button
           v-for="section in sections"
           :key="section.key"
           type="button"
           :aria-current="active === section.key ? 'page' : undefined"
           :class="[
-            'inline-flex min-h-11 items-center gap-1.5 rounded-md px-3 text-left text-sm @min-[52rem]/content:pointer-fine:min-h-9',
+            'inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-left text-sm',
             active === section.key
-              ? 'bg-primary/10 font-medium text-primary'
+              ? 'bg-muted font-semibold text-highlighted'
               : 'hover:bg-elevated',
           ]"
           @click="select(section.key)"
         >
           <Icon :name="section.icon" class="size-4 shrink-0 opacity-70" />
-          {{ section.label }}
+          <span class="min-w-0">{{ section.label }}</span>
         </button>
       </nav>
 
       <div class="flex min-w-0 max-w-3xl grow flex-col gap-8">
         <RetentionSettings v-if="active === 'retention'" />
         <AutocleanSettings v-if="active === 'autoclean'" />
-        <section v-show="active === 'general'" class="flex flex-col gap-4">
+        <section v-show="active === 'general'" class="folder-panel flex flex-col gap-4">
           <SectionTitle icon="lucide:settings-2" :title="t('settings.sectionGeneral')" />
-          <ul class="divide-y divide-default rounded-md border border-default">
-            <li class="flex h-14 items-center gap-3 px-3">
+          <ul class="divide-y divide-default">
+            <li class="flex h-14 items-center gap-3">
               <Icon name="lucide:languages" class="size-4 shrink-0 text-muted" />
               <span class="min-w-0 flex-1 truncate text-sm">{{ t("settings.language") }}</span>
               <LanguageSwitcher />
             </li>
-            <li class="flex h-14 items-center gap-3 px-3">
+            <li class="flex h-14 items-center gap-3">
               <Icon name="lucide:sun-moon" class="size-4 shrink-0 text-muted" />
               <span class="min-w-0 flex-1 truncate text-sm">{{ t("theme.label") }}</span>
               <ColorMode />

@@ -275,9 +275,9 @@ function status(item: Row) {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="folder-panel space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <SectionTitle icon="lucide:hard-drive" :title="t('settings.storages')">
+      <SectionTitle icon="lucide:hard-drive" :title="t('settings.storages')" :count="storages?.length">
         <InfoHint :label="t('operations.storageInfo')">{{ t("operations.storageHelp") }}</InfoHint>
       </SectionTitle>
       <UButton icon="lucide:plus" color="primary" variant="solid" @click="openForm()">{{ t("settings.addStorage") }}</UButton>
@@ -285,8 +285,8 @@ function status(item: Row) {
 
     <USkeleton v-if="pending && !storages" class="h-24 w-full rounded-md" />
     <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic"), t("errors.serverBusy")) }}</p>
-    <ul class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-2">
-      <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-md border border-default px-3 py-3">
+    <ul class="folder-item-grid">
+      <li v-for="item in storages || []" :key="item.id" class="min-w-0 rounded-2xl border border-default p-4 sm:p-6">
         <div class="flex min-h-11 min-w-0 items-center gap-2">
           <UTooltip :text="typeLabel(item)">
             <span class="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
@@ -343,7 +343,7 @@ function status(item: Row) {
             <Icon v-if="editing.type === type.value" name="lucide:check" class="size-5 shrink-0" aria-hidden="true" />
           </button>
         </fieldset>
-        <form v-else id="storage-form" class="grid gap-3" @submit.prevent="save">
+        <form v-else id="storage-form" class="folder-form grid gap-3" @submit.prevent="save">
           <p v-if="formError" class="text-sm text-error">{{ formError }}</p>
           <UFormField :label="t('operations.name')">
             <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />

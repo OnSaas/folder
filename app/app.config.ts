@@ -6,14 +6,14 @@ export default defineAppConfig({
     },
     button: {
       slots: {
-        base: "folder-button",
+        base: "folder-button rounded-full",
         label: "text-sm font-medium",
         leadingIcon: "*:stroke-[1.75px]",
         trailingIcon: "*:stroke-[1.75px]",
       },
       variants: {
         square: {
-          true: "justify-center",
+          true: "aspect-square justify-center rounded-lg",
         },
       },
       defaultVariants: {
@@ -21,6 +21,19 @@ export default defineAppConfig({
         variant: "outline",
         size: "md",
       },
+    },
+    badge: {
+      slots: { base: "min-h-5 rounded-full tabular-nums" },
+    },
+    tabs: {
+      slots: {
+        list: "rounded-full",
+        indicator: "rounded-full",
+        trigger: "rounded-full",
+      },
+    },
+    formField: {
+      slots: { root: "folder-form-field" },
     },
     input: {
       slots: {

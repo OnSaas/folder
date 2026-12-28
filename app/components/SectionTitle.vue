@@ -4,6 +4,7 @@ withDefaults(defineProps<{
   title: string;
   as?: "h2" | "h3";
   titleId?: string;
+  count?: number;
 }>(), { as: "h2" });
 </script>
 
@@ -18,6 +19,7 @@ withDefaults(defineProps<{
     >
       {{ title }}
     </component>
+    <UBadge v-if="typeof count === 'number'" size="sm" color="neutral" variant="subtle">{{ count }}</UBadge>
     <slot />
   </div>
 </template>
