@@ -24,10 +24,6 @@ const retentionLabel = computed(() => {
 });
 
 const when = computed(() => formatRelative(file.deletedAt || file.updatedAt, t, locale.value));
-const kindIcon = computed(() => {
-  const icons = fileIcons as Record<string, string>;
-  return icons[fileKindKey(file.type)] || icons.default;
-});
 const sizeLabel = computed(() =>
   folderSizeText(file, formatBytes, (count) => t("file.itemCount", { count }))
 );
@@ -129,11 +125,9 @@ const onDragStart = (event: DragEvent) => {
         </div>
       </div>
       <template v-if="dir === 'row'">
-        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block">{{ sizeLabel }}</span>
+        <span class="hidden min-w-0 truncate text-xs font-medium text-highlighted tabular-nums @min-[36rem]/content:block">{{ sizeLabel }}</span>
         <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block" :title="when">{{ when || "—" }}</span>
-        <span class="hidden min-w-0 items-center justify-center @min-[36rem]/content:flex" :title="typeLabel">
-          <Icon :name="kindIcon" class="size-4" />
-        </span>
+        <span class="hidden min-w-0 truncate text-xs text-muted @min-[36rem]/content:block" :title="typeLabel">{{ typeLabel }}</span>
         <FileMoreMenu :items="items" :busy="busy" :disabled="blocked" />
       </template>
     </div>

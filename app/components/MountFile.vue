@@ -32,10 +32,6 @@ const sizeLabel = computed(() =>
   folderSizeText(props.item, formatBytes, (count) => t("file.itemCount", { count }))
 );
 const typeLabel = computed(() => t(`kinds.${fileKindKey(props.item.type)}`));
-const kindIcon = computed(() => {
-  const icons = fileIcons as Record<string, string>;
-  return icons[fileKindKey(props.item.type)] || icons.default;
-});
 const when = computed(() => formatRelative(props.item.updatedAt, t, locale.value));
 const menuItems = computed<FileMenuItem[][]>(() => {
   const folder = props.item.type === "folder";
@@ -219,7 +215,7 @@ async function submitCopy() {
           ]"
         >
           <Icon
-            :name="item.type === 'folder' ? 'lucide:folder' : 'lucide:file'"
+            :name="fileKindIcon(item.type)"
             :class="[
               'pointer-events-none text-(--folder-accent)',
               dir === 'col' ? 'absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2' : 'absolute inset-0 m-auto size-6',
@@ -244,7 +240,7 @@ async function submitCopy() {
             :aria-pressed="dir === 'col' ? selected : undefined"
             @click.stop="onCardClick"
           >
-            <FileCaption :dir="dir" :name="displayName(item.name)" :kind="t(`kinds.${fileKindKey(item.type)}`)"
+            <FileCaption :dir="dir" :name="displayName(item.name)" :kind="typeLabel"
               :value="sizeLabel" :date="when || '—'" :status="readonly ? t('settings.readOnly') : undefined" />
           </button>
           <Icon v-if="readonly && dir === 'row'" name="lucide:lock" class="size-4 shrink-0 text-muted" :aria-label="t('settings.readOnly')" />
@@ -252,11 +248,9 @@ async function submitCopy() {
         </div>
       </div>
       <template v-if="dir === 'row'">
-        <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block">{{ sizeLabel }}</span>
+        <span class="hidden min-w-0 truncate text-xs font-medium text-highlighted tabular-nums @min-[36rem]/content:block">{{ sizeLabel }}</span>
         <span class="hidden min-w-0 truncate text-xs text-muted tabular-nums @min-[36rem]/content:block">{{ when || "—" }}</span>
-        <span class="hidden min-w-0 items-center justify-center @min-[36rem]/content:flex" :title="typeLabel">
-          <Icon :name="kindIcon" class="size-4" />
-        </span>
+        <span class="hidden min-w-0 truncate text-xs text-muted @min-[36rem]/content:block" :title="typeLabel">{{ typeLabel }}</span>
         <FileMoreMenu :items="busy ? [] : menuItems" />
       </template>
     </div>

@@ -62,6 +62,6 @@ const gridItems = computed(() => {
     v-else
     class="absolute inset-0 w-full h-full flex justify-center items-center"
   >
-    <Icon :name="fileIcon(file.type)" class="size-6 text-(--folder-accent)" />
+    <Icon :name="fileKindIcon(file.type)" class="size-6 text-(--folder-accent)" />
   </div>
 </template>

@@ -13,10 +13,7 @@ const dir = computed(() => viewModeDir(props.name));
       <span class="min-w-0 truncate pl-11 [@media(pointer:coarse)]:pl-14">{{ $t("sort.name") }}</span>
       <span class="min-w-0 truncate">{{ $t("file.size") }}</span>
       <span class="min-w-0 truncate">{{ $t("sort.modified") }}</span>
-      <span class="flex justify-center" :title="$t('file.type')">
-        <Icon name="lucide:shapes" class="size-3.5" aria-hidden="true" />
-        <span class="sr-only">{{ $t("file.type") }}</span>
-      </span>
+      <span class="min-w-0 truncate">{{ $t("file.type") }}</span>
       <span aria-hidden="true" class="w-8 [@media(pointer:coarse)]:w-11" />
     </div>
     <slot :dir="dir" />

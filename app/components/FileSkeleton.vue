@@ -30,7 +30,7 @@ defineProps<{ dir: "row" | "col" }>();
     <template v-if="dir === 'row'">
       <USkeleton class="hidden h-3 @min-[36rem]/content:block" />
       <USkeleton class="hidden h-3 @min-[36rem]/content:block" />
-      <USkeleton class="hidden size-4 justify-self-center @min-[36rem]/content:block" />
+      <USkeleton class="hidden h-3 @min-[36rem]/content:block" />
       <USkeleton class="size-11 sm:size-8 [@media(pointer:coarse)]:size-11" />
     </template>
   </div>
