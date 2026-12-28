@@ -16,7 +16,7 @@ export const useMountFiles = () => {
   const items = ref<MountItem[]>([]);
   const cursor = ref<string | undefined>();
   let request = 0;
-  const loading = ref(false);
+  const loading = ref(true);
   const error = ref("");
   const { data: storages } = useStorages();
   const cache = useState<Record<string, { items: MountItem[]; cursor?: string }>>("mount-list-cache", () => ({}));

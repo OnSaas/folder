@@ -36,11 +36,27 @@ export function parentFromMountPath(
   const parts = String(restPath || "").split("/").filter(Boolean);
   if (!parts.length) return null;
   const parentParts = parts.slice(0, -1);
-  if (!parentParts.length) {
-    return { label: displayName(rootLabel), to: `/mount/${mountPath}/` };
-  }
   return {
-    label: displayName(parentParts[parentParts.length - 1]),
-    to: `/mount/${mountPath}/${parentParts.join("/")}`,
+    label: displayName(parentParts.at(-1) ?? rootLabel),
+    to: mountFolderUrl(mountPath, parentParts),
   };
+}
+
+export function systemAncestors(path: string, rootLabel: string): NavTarget[] {
+  const parts = path.split("/");
+  return parts.map((_, index) =>
+    parentFromSystemPath(parts.slice(0, index + 1).join("/"), rootLabel)
+  );
+}
+
+export function mountFolderUrl(mountPath: string, parts: string[]): string {
+  return `/mount/${encodeURIComponent(mountPath)}/${parts.map(encodeURIComponent).join("/")}`;
+}
+
+export function mountAncestors(mountPath: string, restPath: string, rootLabel: string): NavTarget[] {
+  const parts = restPath.split("/").filter(Boolean);
+  return parts.flatMap((_, index) => {
+    const parent = parentFromMountPath(mountPath, parts.slice(0, index + 1).join("/"), rootLabel);
+    return parent ? [parent] : [];
+  });
 }

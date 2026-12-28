@@ -66,8 +66,8 @@ function ruleLabel(rule: RetentionRule) {
 </script>
 
 <template>
-  <section class="min-w-0 space-y-4">
-    <SectionTitle icon="lucide:history" :title="t('retention.title')">
+  <section class="folder-panel min-w-0 space-y-4">
+    <SectionTitle icon="lucide:history" :title="t('retention.title')" :count="loaded ? rules.length : undefined">
       <InfoHint :label="t('retention.title')">
         <p>{{ t("retention.scope") }}</p>
         <p>{{ t("retention.locations") }}</p>
@@ -76,7 +76,7 @@ function ruleLabel(rule: RetentionRule) {
     <p v-if="!loaded && !error" role="status" class="text-sm text-muted">{{ t("common.loading") }}</p>
     <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
     <EmptyState v-if="loaded && !rules.length" icon="lucide:history" :text="t('retention.empty')" />
-    <ul v-if="loaded && rules.length" class="divide-y divide-default rounded-md border border-default">
+    <ul v-if="loaded && rules.length" class="divide-y divide-default">
       <li v-for="rule in rules" :key="rule.folderId" class="flex min-h-14 min-w-0 items-center gap-2 px-3 py-1">
         <Icon name="lucide:folder" class="size-4 shrink-0 text-(--folder-accent)" />
         <StatusDot

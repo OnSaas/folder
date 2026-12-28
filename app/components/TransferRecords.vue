@@ -17,8 +17,8 @@ type RunRow = NonNullable<typeof runs.value>[number];
 const { data: activity, refresh: refreshActivity, error: activityError } = useFetch<ActivityRow[]>("/api/transfers/activity", { lazy: true });
 const tab = ref("transfers");
 const tabs = computed(() => [
-  { label: t("operations.transferTab"), value: "transfers" },
-  { label: t("operations.activity"), value: "activity" },
+  { label: t("operations.transferTab"), value: "transfers", icon: "lucide:arrow-left-right" },
+  { label: t("operations.activity"), value: "activity", icon: "lucide:activity" },
 ]);
 const busy = ref("");
 const formatWhen = (value: number) => formatRelative(value, t, locale.value) || "—";
@@ -226,9 +226,9 @@ function activityActions(item: ActivityRow) {
 </script>
 
 <template>
-  <section class="min-w-0 space-y-3" aria-labelledby="sync-records-heading">
+  <section class="folder-panel min-w-0 space-y-3" aria-labelledby="sync-records-heading">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <SectionTitle icon="lucide:list" title-id="sync-records-heading" :title="t('operations.recordSection')" />
+      <SectionTitle icon="lucide:list" title-id="sync-records-heading" :title="t('operations.recordSection')" :count="tab === 'transfers' ? runs?.length : activity?.length" />
       <UButton icon="lucide:rotate-cw" color="neutral" variant="ghost" :aria-label="t('operations.refresh')" :loading="refreshing" :disabled="!!busy" @click="refresh" />
     </div>
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -248,7 +248,7 @@ function activityActions(item: ActivityRow) {
     <div v-if="tab === 'transfers'" class="min-w-0">
       <p v-if="runError" role="alert" class="text-sm text-error">{{ actionErrorMessage(runError, t("errors.generic"), t("errors.serverBusy")) }}</p>
       <EmptyState v-else-if="!runs?.length" icon="lucide:arrow-left-right" :text="t('operations.noTransfers')" />
-      <ul v-else class="divide-y divide-default rounded-md border border-default">
+      <ul v-else class="divide-y divide-default">
         <li v-for="run in runs" :key="run.id" class="min-w-0 px-3 py-2">
           <div class="flex h-10 min-w-0 items-center gap-2">
             <StatusDot :label="recordLabel(run)" :tone="recordTone(run.status)" />
@@ -286,7 +286,7 @@ function activityActions(item: ActivityRow) {
     <div v-else class="min-w-0">
       <p v-if="activityError" role="alert" class="text-sm text-error">{{ actionErrorMessage(activityError, t("errors.generic"), t("errors.serverBusy")) }}</p>
       <EmptyState v-else-if="!activity?.length" icon="lucide:activity" :text="t('operations.noActivity')" />
-      <ul v-else class="divide-y divide-default rounded-md border border-default">
+      <ul v-else class="divide-y divide-default">
         <li v-for="item in activity" :key="item.id" class="flex h-12 min-w-0 items-center gap-2 px-3">
           <Icon :name="eventIcons[item.operation] || 'lucide:file'" class="size-4 shrink-0 text-muted" />
           <span class="min-w-0 flex-1 truncate text-sm" :title="item.path">{{ item.storageName ? `${item.storageName} · /` : "" }}{{ item.previousPath ? `${item.previousPath} → ` : "" }}{{ item.path }}</span>

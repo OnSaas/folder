@@ -30,6 +30,8 @@ describe("folderSizeText", () => {
 describe("fileKindKey", () => {
   it("keeps known kinds and falls back to other", () => {
     assert.equal(fileKindKey("pdf"), "pdf");
+    assert.equal(fileKindKey("text/plain"), "text");
+    assert.equal(fileKindKey("text/csv"), "excel");
     assert.equal(fileKindKey("weird"), "other");
   });
 });
@@ -52,17 +54,16 @@ describe("FILE_LIST_GRID", () => {
     assert.match(FILE_LIST_GRID, /grid-cols-\[minmax\(0,1fr\)_auto\]/);
     assert.match(
       FILE_LIST_GRID,
-      /@min-\[36rem\]\/content:grid-cols-\[minmax\(0,42fr\)_minmax\(0,18fr\)_minmax\(0,25fr\)_2rem_auto\]/
+      /@min-\[36rem\]\/content:grid-cols-\[minmax\(0,42fr\)_minmax\(0,18fr\)_minmax\(0,25fr\)_minmax\(0,15fr\)_auto\]/
     );
   });
 
   it("is reused by list headers and rows across system and mounted lists", () => {
     for (const path of [
-      "../components/App/Files.vue",
+      "../components/App/View.vue",
       "../components/File.vue",
       "../components/MountFile.vue",
       "../components/FileSkeleton.vue",
-      "../pages/mount/[...slug].vue",
     ]) {
       const source = readFileSync(new URL(path, import.meta.url), "utf8");
       assert.match(source, /import \{ FILE_LIST_GRID(?:, FILE_NAME_BUTTON)? \} from "~\/utils\/file-list"/);

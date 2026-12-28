@@ -108,7 +108,7 @@ async function maintain(mode: "rebuild" | "update") {
 </script>
 
 <template>
-  <details class="rounded-md border border-default px-4 py-3" @toggle="opened">
+  <details class="folder-panel" @toggle="opened">
     <summary class="cursor-pointer text-sm font-medium">{{ t("indexSettings.title") }}</summary>
     <div class="mt-4 flex flex-col gap-3 text-sm">
       <p v-if="loading && !index">{{ t("indexSettings.loading") }}</p>

@@ -219,7 +219,7 @@ const saveUsername = async () => {
 };
 </script>
 <template>
-  <section class="flex min-w-0 flex-col gap-4">
+  <section class="folder-panel flex min-w-0 flex-col gap-4">
     <div class="flex items-center gap-1 text-sm font-medium">
       <span>{{ t("settings.davExamples") }}</span>
       <InfoHint :label="t('settings.davExamples')">
@@ -234,30 +234,30 @@ const saveUsername = async () => {
     <CopyField :label="t('settings.davAlias')" :value="webdavUrl" :display-value="formatDavAddress(webdavUrl)" wrap />
     <p v-if="davLoadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(davLoadError, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <template v-if="dav">
-      <form class="flex min-w-0 flex-col gap-2" @submit.prevent="saveUsername">
-        <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
-          <UFormField :label="t('settings.davUsername')" class="min-w-0 flex-1" :ui="{ labelWrapper: 'justify-start gap-1' }">
-            <template #hint>
-              <InfoHint :label="t('settings.davUsername')">{{ t("settings.davUsernameHint") }}</InfoHint>
-            </template>
-            <UInput v-model="usernameDraft" maxlength="128" autocomplete="off" spellcheck="false" class="w-full" />
-          </UFormField>
-          <div class="flex gap-2">
-            <UButton type="button" icon="lucide:copy" color="neutral" variant="outline" :aria-label="t('settings.copy')" :disabled="!usernameDraft.trim()" :loading="copying" @click="copyText(usernameDraft.trim())" />
-            <UButton type="submit" color="primary" variant="solid" :loading="saving === 'username'" :disabled="!!saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
-              {{ t("settings.saveDav") }}
-            </UButton>
+      <form class="folder-form flex min-w-0 flex-col gap-2" @submit.prevent="saveUsername">
+        <UFormField :label="t('settings.davUsername')" class="min-w-0" :ui="{ labelWrapper: 'justify-start gap-1' }">
+          <template #hint>
+            <InfoHint :label="t('settings.davUsername')">{{ t("settings.davUsernameHint") }}</InfoHint>
+          </template>
+          <div class="flex min-w-0 flex-wrap items-center gap-2">
+            <UInput v-model="usernameDraft" maxlength="128" autocomplete="off" spellcheck="false" class="min-w-28 flex-1" />
+            <div class="flex gap-2">
+              <UButton type="button" icon="lucide:copy" color="neutral" variant="outline" :aria-label="t('settings.copy')" :disabled="!usernameDraft.trim()" :loading="copying" @click="copyText(usernameDraft.trim())" />
+              <UButton type="submit" color="primary" variant="solid" :loading="saving === 'username'" :disabled="!!saving || !usernameDraft.trim() || usernameDraft.trim() === dav.username">
+                {{ t("settings.saveDav") }}
+              </UButton>
+            </div>
           </div>
-        </div>
+        </UFormField>
       </form>
 
       <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <SectionTitle as="h3" icon="lucide:key-round" :title="t('settings.davPasswords')" />
+        <SectionTitle as="h3" icon="lucide:key-round" :title="t('settings.davPasswords')" :count="dav.credentials.length" />
         <UButton icon="lucide:plus" color="primary" variant="solid" @click="openCreate">
           {{ t("settings.davAdd") }}
         </UButton>
       </div>
-      <ul v-if="dav.credentials.length" class="divide-y divide-default rounded-md border border-default">
+      <ul v-if="dav.credentials.length" class="divide-y divide-default">
         <li v-for="credential in dav.credentials" :key="credential.id" class="flex min-h-16 min-w-0 flex-wrap items-center gap-2 px-3 py-2">
           <StatusDot
             :label="t(credential.enabled ? 'settings.davEnabled' : 'settings.davDisabled')"
@@ -293,7 +293,7 @@ const saveUsername = async () => {
 
       <UModal v-model:open="passwordFormOpen" :title="passwordFormMode === 'create' ? t('settings.davAdd') : t('settings.davEdit')">
         <template #body>
-          <form id="dav-create-form" v-if="passwordFormMode === 'create'" class="flex min-w-0 flex-col gap-3" @submit.prevent="createPassword(false)">
+          <form id="dav-create-form" v-if="passwordFormMode === 'create'" class="folder-form flex min-w-0 flex-col gap-3" @submit.prevent="createPassword(false)">
             <UFormField :label="t('settings.davNote')" class="min-w-0">
               <UInput v-model="note" :maxlength="120" required class="w-full" />
             </UFormField>
@@ -302,7 +302,7 @@ const saveUsername = async () => {
             </UFormField>
             <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
           </form>
-          <form v-else id="dav-edit-form" class="flex min-w-0 flex-col gap-3" @submit.prevent="saveEdit()">
+          <form v-else id="dav-edit-form" class="folder-form flex min-w-0 flex-col gap-3" @submit.prevent="saveEdit()">
             <UFormField :label="t('settings.davNote')" class="min-w-0">
               <UInput v-model="editNote" :maxlength="120" required class="w-full" />
             </UFormField>

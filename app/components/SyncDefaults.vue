@@ -72,13 +72,13 @@ async function save() {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="folder-panel space-y-4">
     <SectionTitle icon="lucide:sliders-horizontal" :title="t('settings.sectionSync')">
       <InfoHint :label="t('settings.syncDefaultsInfo')">{{ t("settings.syncDefaultsHelp") }}</InfoHint>
     </SectionTitle>
 
     <p v-if="loadError" role="alert" class="text-sm text-error">{{ actionErrorMessage(loadError, t("errors.generic"), t("errors.serverBusy")) }}</p>
-    <ul class="divide-y divide-default rounded-md border border-default">
+    <ul class="divide-y divide-default">
       <li class="grid h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3">
         <div class="min-w-0">
           <div class="flex min-w-0 items-center gap-2">
@@ -97,7 +97,7 @@ async function save() {
 
     <UModal v-model:open="formOpen" :title="t('settings.defaultPolicy')">
       <template #body>
-        <form id="sync-defaults-form" class="grid gap-3" @submit.prevent="save">
+        <form id="sync-defaults-form" class="folder-form grid gap-3" @submit.prevent="save">
           <UFormField :label="t('operations.mode')">
             <USelect
               v-model="editing.mode"

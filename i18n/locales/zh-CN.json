@@ -50,6 +50,11 @@
     "undo": "撤销"
   },
   "navigation": {
+    "operationsGroup": "存储工具",
+    "systemGroup": "系统",
+    "foldersGroup": "文件夹",
+    "breadcrumb": "路径导航",
+
     "home": "首页",
     "settings": "设置",
     "recent": "最近",

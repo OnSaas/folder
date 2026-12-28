@@ -28,3 +28,6 @@ wrangler.jsonc
 .wrangler
 .dev.vars
 .session_password
+
+# Local layout verification screenshots
+/shots-fintrack/

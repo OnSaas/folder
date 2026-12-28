@@ -3,7 +3,7 @@ import { filePreview } from "~~/shared/utils/file-preview";
 
 const props = defineProps<{ file: IFile }>();
 const { t } = useI18n();
-const parent = computed(() => parentFromSystemPath(props.file.path, t("navigation.home")));
+const ancestors = computed(() => systemAncestors(props.file.path, t("navigation.home")));
 const preview = computed(() => filePreview(props.file));
 const downloadUrl = computed(() => `/api/files/download/${encodeURIComponent(props.file.id)}`);
 const icon = computed(() => {
@@ -50,10 +50,10 @@ onMounted(async () => {
 
 <template>
   <Title>{{ file.name }}</Title>
-  <AppMain :title="file.name" :parent="parent" :hide-title="!canPreview">
+  <AppMain :title="file.name" :ancestors="ancestors" :hide-title="!canPreview">
     <div
       v-if="canPreview"
-      class="grid min-w-0 overflow-hidden rounded-xl border border-default bg-elevated @min-[48rem]/content:grid-cols-[minmax(0,1fr)_18rem]"
+      class="grid min-w-0 overflow-hidden rounded-2xl border border-default bg-elevated @min-[48rem]/content:grid-cols-[minmax(0,1fr)_18rem]"
     >
       <div class="flex min-h-48 min-w-0 flex-col items-center justify-center bg-muted p-3 sm:p-5 @min-[48rem]/content:min-h-[60dvh]">
         <img
@@ -105,7 +105,7 @@ onMounted(async () => {
     <div v-else class="grid min-w-0 justify-items-center py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:py-10">
       <section
         :aria-label="file.name"
-        class="w-full max-w-lg min-w-0 rounded-2xl border border-default bg-elevated p-5 shadow-sm sm:p-8"
+        class="w-full max-w-lg min-w-0 rounded-2xl border border-default bg-elevated p-5 sm:p-8"
       >
         <div class="mx-auto grid size-20 place-items-center rounded-2xl bg-folder-50 dark:bg-folder-950">
           <Icon :name="icon" class="size-12" />

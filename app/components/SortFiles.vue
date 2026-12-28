@@ -22,7 +22,7 @@ watch(
 </script>
 <template>
   <div
-    class="flex h-[50px] min-w-0 items-stretch overflow-hidden rounded-md border border-default bg-default focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
+    class="flex h-[50px] min-w-0 items-stretch overflow-hidden rounded-full border border-default bg-default focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
   >
     <UTooltip :text="$t('sort.changeOrder')" arrow :delay-duration="0">
       <UButton

@@ -122,10 +122,10 @@ function menu(row: WebhookView): DropdownMenuItem[][] {
 </script>
 
 <template>
-  <section class="flex min-w-0 flex-col gap-4">
+  <section class="folder-panel flex min-w-0 flex-col gap-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-1">
-        <SectionTitle icon="lucide:bell" :title="t('webhooks.title')" />
+        <SectionTitle icon="lucide:bell" :title="t('webhooks.title')" :count="data?.webhooks.length" />
         <InfoHint :label="t('webhooks.title')">{{ t("webhooks.hint") }}</InfoHint>
       </div>
       <UButton v-if="!draft" size="sm" icon="lucide:plus"
@@ -135,7 +135,7 @@ function menu(row: WebhookView): DropdownMenuItem[][] {
       </UButton>
     </div>
 
-    <form v-if="draft" class="grid min-w-0 gap-4 rounded-md border border-default bg-elevated/40 p-3" @submit.prevent="save">
+    <form v-if="draft" class="folder-form grid min-w-0 gap-4 border-t border-default pt-4" @submit.prevent="save">
       <UFormField :label="t('webhooks.name')" required>
         <UInput v-model="draft.name" maxlength="120" class="w-full" required />
       </UFormField>
@@ -210,7 +210,7 @@ function menu(row: WebhookView): DropdownMenuItem[][] {
     <p v-else-if="!data?.webhooks.length && !draft" class="rounded-md border border-dashed border-default px-3 py-5 text-sm text-muted">
       {{ t("webhooks.empty") }}
     </p>
-    <ul v-else-if="data?.webhooks.length" class="divide-y divide-default rounded-md border border-default">
+    <ul v-else-if="data?.webhooks.length" class="divide-y divide-default">
       <li v-for="row in data.webhooks" :key="row.id" class="flex items-start gap-3 p-3">
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">

@@ -322,16 +322,16 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
 </script>
 
 <template>
-  <section class="min-w-0 space-y-4" aria-labelledby="sync-tasks-heading">
+  <section class="folder-panel min-w-0 space-y-4" aria-labelledby="sync-tasks-heading">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="sync-tasks-heading" class="min-w-0 text-base font-medium text-highlighted">{{ t("operations.taskSection") }}</h2>
+      <SectionTitle icon="lucide:refresh-cw" title-id="sync-tasks-heading" :title="t('operations.taskSection')" :count="jobs?.length" />
       <UButton icon="lucide:plus" color="primary" variant="solid" :loading="openingForm" :disabled="busy || !!storagesError" @click="openForm()">{{ t("common.new") }}</UButton>
     </div>
 
     <p v-if="jobsError || storagesError" role="alert" class="text-sm text-error">{{ actionErrorMessage(jobsError || storagesError, t("errors.generic"), t("errors.serverBusy")) }}</p>
     <EmptyState v-if="!jobsError && !(jobs || []).length" icon="lucide:refresh-cw" :text="t('operations.noJobs')" />
-    <ul v-else class="flex flex-col gap-2">
-      <li v-for="job in jobs || []" :key="job.id" class="min-w-0 rounded-md border border-default p-3">
+    <ul v-else class="folder-item-grid">
+      <li v-for="job in jobs || []" :key="job.id" class="min-w-0 rounded-2xl border border-default p-4 sm:p-6">
         <div class="flex min-w-0 items-center gap-2">
           <StatusDot :label="status(job)" :tone="tone(job)" />
           <span class="min-w-0 flex-1 truncate text-sm font-medium" :title="job.name">{{ job.name }}</span>
@@ -406,7 +406,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
       :description="t('operations.syncDirection')"
       :ui="{ content: 'bg-(--ui-bg)! sm:max-w-2xl', description: 'sr-only', header: 'px-4 py-3 sm:px-5 sm:py-3', body: 'p-4 sm:p-5', footer: 'justify-end px-4 py-3 sm:px-5 sm:py-3' }">
       <template #body>
-        <form id="sync-job-form" class="grid gap-3" @submit.prevent="save">
+        <form id="sync-job-form" class="folder-form grid gap-3" @submit.prevent="save">
           <UFormField :label="t('operations.name')" :error="formError || undefined">
             <UInput v-model="editing.name" class="w-full" required @input="formTouched = true" />
           </UFormField>
