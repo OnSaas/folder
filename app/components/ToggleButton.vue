@@ -23,10 +23,11 @@ const items = computed<ToggleButtonItem[]>(() => [
       :variant="model === item.value ? 'soft' : 'ghost'"
       :aria-pressed="model === item.value"
       :aria-label="item.label"
-      class="h-full rounded-full justify-center gap-1.5 px-2 max-sm:min-w-11"
+      :title="item.label"
+      class="h-full rounded-full justify-center gap-1.5 px-2 max-md:min-w-11"
       @click="model = item.value"
     >
-      <span class="hidden sm:inline">{{ item.label }}</span>
+      <span class="hidden md:inline">{{ item.label }}</span>
     </UButton>
   </div>
 </template>
