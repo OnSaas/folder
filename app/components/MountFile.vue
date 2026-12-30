@@ -118,7 +118,8 @@ function downloadUrl() {
 async function remove() {
   if (busy.value || !await ask({
     title: t("settings.mountDeleteTitle"),
-    description: t("settings.confirmDelete"),
+    description: t("settings.confirmDelete", { name: props.item.name }),
+    confirmLabel: t("file.deleteForever"),
     danger: true,
   }) || busy.value) return;
   busy.value = true;

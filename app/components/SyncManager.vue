@@ -368,7 +368,7 @@ function runTone(status: string): "ok" | "run" | "error" | "off" {
       </li>
     </ul>
 
-    <UModal v-model:open="deleteOpen" :title="t('common.delete')" :description="deleting?.name">
+    <UModal v-model:open="deleteOpen" :title="t('operations.deleteSyncTask')" :description="t('operations.deleteSyncConfirm', { name: deleting?.name ?? '' })">
       <template #footer>
         <UButton color="neutral" variant="outline" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
         <UButton color="error" variant="solid" :loading="busy" @click="remove">{{ t("common.delete") }}</UButton>
