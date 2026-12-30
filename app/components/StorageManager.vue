@@ -36,6 +36,7 @@ const step = ref(1);
 const editingId = ref("");
 const rowBusy = ref("");
 const deleting = ref("");
+const deletingName = ref("");
 const deleteOpen = ref(false);
 const { data: bucket } = useFetch("/api/bucket", { lazy: true });
 type Row = NonNullable<typeof storages.value>[number];
@@ -262,7 +263,7 @@ function actions(item: Row) {
     { label: t("operations.edit"), onSelect: () => openForm(item) },
     { label: t("settings.showInSidebar"), checked: item.showInSidebar !== false, onSelect: () => toggleSidebar(item) },
     { label: t(item.enabled ? "operations.disable" : "operations.enable"), onSelect: () => toggle(item) },
-    { label: t("common.delete"), onSelect: () => { deleting.value = item.id; deleteOpen.value = true; } },
+    { label: t("common.delete"), onSelect: () => { deleting.value = item.id; deletingName.value = displayName(item.name); deleteOpen.value = true; } },
   );
   return entries;
 }
@@ -317,10 +318,10 @@ function status(item: Row) {
       </li>
     </ul>
 
-    <UModal v-model:open="deleteOpen" :title="t('settings.deleteStorage')" :description="t('operations.confirmStorage')">
+    <UModal v-model:open="deleteOpen" :title="t('settings.deleteStorage')" :description="t('operations.confirmStorage', { name: deletingName })">
       <template #footer>
         <UButton color="neutral" variant="outline" @click="deleteOpen = false">{{ t("common.cancel") }}</UButton>
-        <UButton color="error" variant="solid" :loading="rowBusy === deleting" @click="remove">{{ t("common.delete") }}</UButton>
+        <UButton color="error" variant="solid" :loading="rowBusy === deleting" @click="remove">{{ t("operations.remove") }}</UButton>
       </template>
     </UModal>
     <UModal v-model:open="formOpen" :title="t(editingId ? 'operations.edit' : 'settings.addStorage')">

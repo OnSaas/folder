@@ -76,7 +76,8 @@ async function createKey() {
 async function removeKey(id: string) {
   if (!await ask({
     title: t("settings.mcpDelete"),
-    description: t("settings.mcpDeleteHint"),
+    description: t("settings.mcpDeleteHint", { note: data.value?.keys.find(k => k.id === id)?.note ?? "" }),
+    confirmLabel: t("common.delete"),
     danger: true,
   })) return;
   if (await save("DELETE", id) && visible.value?.id === id) visible.value = undefined;

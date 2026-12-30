@@ -99,7 +99,12 @@ function test(row: WebhookView) {
 }
 
 async function remove(row: WebhookView) {
-  if (!await ask({ title: t("webhooks.delete"), description: t("webhooks.deleteHint", { name: row.name }), danger: true })) return;
+  if (!await ask({
+    title: t("webhooks.delete"),
+    description: t("webhooks.deleteHint", { name: row.name }),
+    confirmLabel: t("webhooks.delete"),
+    danger: true,
+  })) return;
   return action(async () => {
     data.value = await $fetch<{ webhooks: WebhookView[] }>(endpoint(row.id), { method: "DELETE" });
     if (draft.value?.id === row.id) draft.value = null;

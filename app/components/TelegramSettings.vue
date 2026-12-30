@@ -87,7 +87,12 @@ function change(action: string) {
 }
 
 async function confirm(action: "remove" | "unbind") {
-  if (await ask({ title: t("telegram." + action), description: t("telegram." + action + "Hint"), danger: action === "remove" })) {
+  if (await ask({
+    title: t("telegram." + action),
+    description: t("telegram." + action + "Hint"),
+    confirmLabel: t("telegram." + action),
+    danger: action === "remove",
+  })) {
     await change(action);
   }
 }

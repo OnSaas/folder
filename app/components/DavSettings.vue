@@ -89,7 +89,8 @@ const changePassword = async (id: string, enabled?: boolean) => {
   if (enabled === undefined) {
     const confirmed = await ask({
       title: t("settings.davDeleteTitle"),
-      description: t("settings.davDeleteConfirm"),
+      description: t("settings.davDeleteConfirm", { note: dav.value?.credentials.find(c => c.id === id)?.note ?? "" }),
+      confirmLabel: t("common.delete"),
       danger: true,
     });
     if (!confirmed || saving.value) return;
