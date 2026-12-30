@@ -119,11 +119,11 @@ const onUpload = async (event: Event) => {
         </template>
         <template v-if="!readonly" #create>
           <UButton
-            size="sm"
+            data-toolbar-control="new"
             color="neutral"
             variant="outline"
             icon="lucide:folder-plus"
-            class="h-[50px] w-full justify-center px-2.5 sm:h-8 sm:w-auto [@media(pointer:coarse)]:min-h-[50px]!"
+            class="folder-toolbar-control w-full justify-center sm:w-auto"
             @click="mkdirOpen = true"
           >
             {{ t("common.new") }}

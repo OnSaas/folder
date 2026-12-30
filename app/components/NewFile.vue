@@ -119,11 +119,12 @@ const onSubmit = async () => {
     }"
   >
     <UButton
+      data-toolbar-control="new"
       icon="lucide:plus"
       color="neutral"
       variant="outline"
       :label="$t('common.new')"
-      class="h-[50px] w-full justify-center sm:h-8 sm:w-auto [@media(pointer:coarse)]:min-h-[50px]!"
+      class="folder-toolbar-control w-full justify-center sm:w-auto"
     />
   </AppDropdownMenu>
 </template>

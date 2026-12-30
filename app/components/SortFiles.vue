@@ -22,7 +22,8 @@ watch(
 </script>
 <template>
   <div
-    class="flex h-[50px] min-w-0 items-stretch overflow-hidden rounded-full border border-default bg-default focus-within:ring-2 focus-within:ring-inset focus-within:ring-primary sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
+    data-toolbar-control="sort"
+    class="folder-toolbar-control flex min-w-0 flex-1 items-stretch overflow-hidden bg-default ring ring-inset ring-accented focus-within:ring-2 focus-within:ring-primary sm:flex-none"
   >
     <UTooltip :text="$t('sort.changeOrder')" arrow :delay-duration="0">
       <UButton
@@ -34,8 +35,7 @@ watch(
             : 'lucide:arrow-up-narrow-wide'
         "
         :aria-label="$t('sort.changeOrder')"
-        square
-        class="h-full w-11 shrink-0 rounded-none border-r border-default sm:w-8"
+        class="h-full w-11 shrink-0 justify-center rounded-none border-r border-default px-0 sm:w-8 [@media(pointer:coarse)]:w-11"
         @click="sort.order = sort.order === 'asc' ? 'desc' : 'asc'"
       />
     </UTooltip>
@@ -43,8 +43,9 @@ watch(
       v-model="sort.sortBy"
       :items="sortOptions"
       variant="none"
-      class="h-full w-28 min-w-0 rounded-none focus:ring-0 sm:w-32"
-      :ui="{ base: 'ps-1.5! pe-6! sm:ps-2!', trailing: 'pe-1.5' }"
+      :content="{ side: 'bottom', align: 'start', sideOffset: 4 }"
+      class="h-full min-w-0 flex-1 rounded-none focus:ring-0 sm:w-32 sm:flex-none"
+      :ui="{ base: 'h-full ps-2.5! pe-7! sm:ps-2! sm:pe-6!', trailing: 'pe-2.5 sm:pe-1.5' }"
     />
   </div>
 </template>
