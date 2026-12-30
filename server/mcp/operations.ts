@@ -1,5 +1,7 @@
 import type { BackgroundTask } from "../utils/background";
 import { readAutocleanSettings, saveAutocleanSettings } from "../autoclean/run";
+import { sendTestWebhook } from "../notifications/notify";
+import { editWebhooks, readWebhooks, saveWebhook, webhookView, type Webhook } from "../notifications/store";
 import { storageRepository } from "../repositories/storage";
 import { userRepository } from "../repositories/user";
 import { testStoredStorage } from "../services/storage-settings";
@@ -79,6 +81,11 @@ function indexStatus() {
 function maintainIndex({ bucket }: ToolContext, mode: IndexMode) {
   const binding = requireIndexBucket(getBlobBinding());
   return withFileMutationLock(bucket.name, () => reconcileFileIndex(binding, bucket, mode));
+}
+
+async function webhookSummary(hook: Webhook) {
+  const { id, name, enabled, events, autoDisabled, lastDelivery } = await webhookView(hook);
+  return { id, name, enabled, events, payloadFormat: hook.payloadFormat ?? "event", autoDisabled, lastDelivery };
 }
 
 export const operations: ToolHandlers = {
@@ -181,4 +188,20 @@ export const operations: ToolHandlers = {
   index_status: indexStatus,
   index_update: context => maintainIndex(context, "update"),
   index_rebuild: context => maintainIndex(context, "rebuild"),
+
+  async webhook_list(_, args) {
+    const result = page((await readWebhooks()).webhooks, args);
+    return { ...result, items: await Promise.all(result.items.map(webhookSummary)) };
+  },
+  async webhook_add(_, args) {
+    let created: Webhook | undefined;
+    await editWebhooks(async hooks => {
+      const next = await saveWebhook(hooks, undefined, args);
+      created = next[next.length - 1];
+      return next;
+    });
+    if (!created) throw new ToolError("Webhook not found");
+    return webhookSummary(created);
+  },
+  webhook_test: (_, { id }) => sendTestWebhook(id),
 };

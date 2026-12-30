@@ -79,7 +79,7 @@ export async function signBody(body: string, secret: string) {
   return "sha256=" + Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-type DeliveryOptions = {
+export type DeliveryOptions = {
   test?: boolean;
   fetcher?: typeof fetch;
   lookup?: SafeUrlOptions["lookup"];

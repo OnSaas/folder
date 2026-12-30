@@ -1,8 +1,8 @@
 import { dispatchTelegram, telegramRecipient } from "../telegram/notify";
 import type { SyncRun } from "../storage/types";
 import { sendSyncMessage } from "../sync/queue";
-import { deliver, notificationForRun, type Notification } from "./delivery";
-import { claimDelivery, decryptTarget, deliveryState, eligible, readWebhooks, recordDelivery } from "./store";
+import { deliver, notificationForRun, testNotification, type DeliveryOptions, type Notification } from "./delivery";
+import { claimDelivery, decryptTarget, deliveryState, eligible, readWebhooks, recordDelivery, requireWebhook } from "./store";
 
 type Waitable = {
   waitUntil?: (promise: Promise<unknown>) => void;
@@ -10,6 +10,15 @@ type Waitable = {
 };
 
 type Recipient = { id: string; revision: string };
+
+export async function sendTestWebhook(id: string, options?: Omit<DeliveryOptions, "test">) {
+  const { siteId, webhooks } = await readWebhooks();
+  const hook = requireWebhook(webhooks, id);
+  const target = await decryptTarget(hook);
+  const status = await deliver(target, testNotification(target.payloadFormat), siteId, { ...options, test: true });
+  await recordDelivery(hook, status, true);
+  return status;
+}
 
 export async function dispatchNotification(notification: Notification, recipients: Recipient[], telegram?: string) {
   if (telegram) await dispatchTelegram(notification, telegram);

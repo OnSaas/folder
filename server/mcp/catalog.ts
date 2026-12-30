@@ -1,3 +1,5 @@
+import { MAX_WEBHOOK_TEMPLATE_LENGTH, WEBHOOK_EVENTS, WEBHOOK_PAYLOAD_FORMATS } from "../../shared/webhooks";
+
 type Schema = {
   type: "object" | "string" | "integer" | "boolean" | "array";
   description?: string;
@@ -151,6 +153,24 @@ export const tools = [
   tool("index_status", "Get the current system file index status.", object(), true),
   tool("index_update", "Reconcile the system file index with storage.", object()),
   tool("index_rebuild", "Rebuild the system index from R2 and repair stale entries. Requires confirm: true.", object({ confirm }, ["confirm"])),
+  tool("webhook_list", "List configured webhooks and their delivery status without URLs or secrets.", object(paging), true),
+  tool("webhook_add", "Create a webhook notification endpoint. URLs must be public HTTPS and are stored encrypted.", object({
+    name: text("Webhook display name", 120),
+    url: text("Public HTTPS webhook URL", 2048),
+    enabled,
+    events: {
+      type: "array",
+      description: "Subscribed notification events",
+      items: choice("Notification event", ...WEBHOOK_EVENTS),
+      minItems: 1,
+      maxItems: WEBHOOK_EVENTS.length,
+    },
+    payloadFormat: choice("Webhook payload format", ...WEBHOOK_PAYLOAD_FORMATS),
+    titleTemplate: text("Optional title template for title-body format", MAX_WEBHOOK_TEMPLATE_LENGTH, 0),
+    bodyTemplate: text("Optional body template for title-body format", MAX_WEBHOOK_TEMPLATE_LENGTH, 0),
+    secret: text("Optional HMAC-SHA-256 signing secret", 512, 0),
+  }, ["name", "url", "enabled", "events", "payloadFormat"])),
+  tool("webhook_test", "Send a single test notification to a configured webhook without retries or auto-disable.", object({ id }, ["id"])),
 ] as const;
 
 export type ToolName = typeof tools[number]["name"];

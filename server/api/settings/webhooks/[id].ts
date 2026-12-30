@@ -1,19 +1,12 @@
-import { deliver, testNotification } from "../../../notifications/delivery";
-import { decryptTarget, editWebhooks, readWebhooks, recordDelivery, requireWebhook, saveWebhook, webhookDetails, webhookView } from "../../../notifications/store";
+import { sendTestWebhook } from "../../../notifications/notify";
+import { editWebhooks, readWebhooks, requireWebhook, saveWebhook, webhookDetails, webhookView } from "../../../notifications/store";
 
 export default defineEventHandler(async event => {
   setResponseHeader(event, "Cache-Control", "no-store");
   const id = getRouterParam(event, "id") || "";
   const method = getMethod(event);
   if (method === "GET") return webhookDetails(requireWebhook((await readWebhooks()).webhooks, id));
-  if (method === "POST") {
-    const { siteId, webhooks } = await readWebhooks();
-    const hook = requireWebhook(webhooks, id);
-    const target = await decryptTarget(hook);
-    const status = await deliver(target, testNotification(target.payloadFormat), siteId, { test: true });
-    await recordDelivery(hook, status, true);
-    return status;
-  }
+  if (method === "POST") return sendTestWebhook(id);
 
   const body = method === "PUT" || method === "PATCH" ? await readBody(event) : undefined;
   const { webhooks } = await editWebhooks(async hooks => {

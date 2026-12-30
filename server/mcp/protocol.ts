@@ -28,6 +28,8 @@ const safeReasons = new Set([
   "Wait for the current run to finish", "Invalid stored folder selection", "不能同步内部路径",
   "Owner storage is unavailable",
   "已阻止：同步任务形成环路",
+  "Webhook not found", "Webhook limit reached", "Invalid webhook settings",
+  "Use a public HTTPS webhook URL",
 ]);
 
 function errorMessage(error: unknown) {

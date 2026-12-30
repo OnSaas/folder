@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { deliveryState, readWebhooks } from "../notifications/store";
+import { FAILURE_THRESHOLD } from "../notifications/delivery";
+import { setKvOverride } from "../storage/kv";
+import { MemoryKv } from "../storage/memory";
+import { MemoryFolderBucket } from "../sync/r2-memory";
 import { shouldProtectApi } from "../utils/api-guard";
 import { decryptSecret } from "../utils/storage-secret";
-import { acceptsMcpKey, createMcpKey, MCP_KEY_PATTERN } from "./keys";
+import { acceptsMcpKey, allowsMcpTool, createMcpKey, MCP_KEY_PATTERN } from "./keys";
+import { operations } from "./operations";
 import { dispatchRpc, PROTOCOL_VERSIONS } from "./protocol";
-import { ToolError } from "./result";
+import { ToolError, type ToolContext } from "./result";
 
 const execute = (name: string, args: Record<string, unknown>) => ({ name, args });
 const rpc = (method: string, params?: unknown, id: string | number = 1) =>
@@ -75,7 +81,7 @@ test("RPC errors distinguish parse, invalid request, method and params", async (
 test("tool catalog has unique snake_case tools and closed input schemas", async () => {
   const response = await rpc("tools/list");
   const list = (rpcResult(response) as { tools: Array<{ name: string; inputSchema: { type: string; additionalProperties: boolean }; description: string }> }).tools;
-  assert.equal(list.length, 35);
+  assert.equal(list.length, 38);
   assert.equal(new Set(list.map(tool => tool.name)).size, list.length);
   for (const { name, inputSchema, description } of list) {
     assert.match(name, /^[a-z]+(?:_[a-z]+)+$/);
@@ -113,4 +119,190 @@ test("tool results preserve text compatibility and sanitize backend errors", asy
   });
   const known = await dispatchRpc(raw, () => { throw new ToolError("Storage not found"); });
   assert.match(JSON.stringify(known), /Storage not found/);
+});
+
+test("webhook MCP permissions match settings_get and settings_update tiers", () => {
+  assert.equal(allowsMcpTool("file-read", "webhook_list"), true);
+  assert.equal(allowsMcpTool("file-write", "webhook_list"), true);
+  assert.equal(allowsMcpTool("credential-admin", "webhook_list"), true);
+  for (const tool of ["webhook_add", "webhook_test"] as const) {
+    assert.equal(allowsMcpTool("file-read", tool), false);
+    assert.equal(allowsMcpTool("file-write", tool), allowsMcpTool("file-write", "settings_update"));
+    assert.equal(allowsMcpTool("credential-admin", tool), true);
+  }
+});
+
+test("webhook_add validates input, encrypts secrets, and webhook_list never leaks URL or secret", async context => {
+  const kv = new MemoryKv();
+  const env = globalThis as typeof globalThis & {
+    __env__?: Record<string, unknown>;
+    createError?: (options: { status: number; message: string }) => Error;
+  };
+  const oldEnv = env.__env__;
+  const oldCreateError = env.createError;
+  const oldSecret = process.env.NUXT_STORAGE_SECRET;
+  setKvOverride(kv);
+  env.__env__ = { BLOB: new MemoryFolderBucket() };
+  env.createError = options => Object.assign(new Error(options.message), { statusCode: options.status });
+  process.env.NUXT_STORAGE_SECRET = fakeSecret;
+  context.after(() => {
+    setKvOverride(null);
+    env.__env__ = oldEnv;
+    env.createError = oldCreateError;
+    if (oldSecret === undefined) delete process.env.NUXT_STORAGE_SECRET;
+    else process.env.NUXT_STORAGE_SECRET = oldSecret;
+  });
+
+  const ctx: ToolContext = {
+    user: { id: "owner", name: "Owner", schemaVersion: 1, createdAt: 1, updatedAt: 1 },
+    bucket: { id: "b1", name: "files", userId: "owner", size: 0, count: 0, schemaVersion: 1, createdAt: 1, updatedAt: 1 },
+    origin: "https://folder.example",
+  };
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    dispatchRpc(
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      (tool, input) => operations[tool](ctx, input),
+      PROTOCOL_VERSIONS[0],
+    );
+
+  // Schema-level rejections: invalid events, empty events, invalid payloadFormat, missing required fields
+  for (const bad of [
+    { name: "Hook", url: "https://8.8.8.8/hook", enabled: true, events: [], payloadFormat: "event" },
+    { name: "Hook", url: "https://8.8.8.8/hook", enabled: true, events: ["invalid.event"], payloadFormat: "event" },
+    { name: "Hook", url: "https://8.8.8.8/hook", enabled: true, events: ["sync.completed"], payloadFormat: "xml" },
+    { name: "Hook", url: "https://8.8.8.8/hook", enabled: true, events: ["sync.completed"] },
+  ]) {
+    assert.equal(errorCode(await call("webhook_add", bad)), -32602);
+  }
+
+  // Store-level URL validation rejections: non-HTTPS and private/loopback URLs
+  for (const badUrl of ["http://8.8.8.8/hook", "https://127.0.0.1/hook", "not-a-url"]) {
+    const res = rpcResult(await call("webhook_add", {
+      name: "Bad", url: badUrl, enabled: true, events: ["sync.completed"], payloadFormat: "event",
+    })) as { isError?: boolean; structuredContent?: { message?: string } };
+    assert.equal(res.isError, true);
+    assert.equal(res.structuredContent?.message, "Use a public HTTPS webhook URL");
+  }
+
+  // Valid creation: encrypted at rest, safe view returned
+  const secretUrl = "https://8.8.8.8/hooks/secret-token-path";
+  const signingSecret = "top-secret-hmac-key";
+  const addRes = rpcResult(await call("webhook_add", {
+    name: "Ops Hook",
+    url: secretUrl,
+    enabled: true,
+    events: ["sync.completed", "sync.failed"],
+    payloadFormat: "title-body",
+    titleTemplate: "{{taskName}}",
+    bodyTemplate: "{{status}}",
+    secret: signingSecret,
+  })) as { isError?: boolean; structuredContent: Record<string, unknown> };
+  assert.equal(addRes.isError, undefined);
+  const created = addRes.structuredContent;
+  assert.deepEqual(Object.keys(created).sort(), [
+    "autoDisabled", "enabled", "events", "id", "lastDelivery", "name", "payloadFormat",
+  ]);
+  assert.equal(created.name, "Ops Hook");
+  assert.equal(created.enabled, true);
+  assert.deepEqual(created.events, ["sync.completed", "sync.failed"]);
+  assert.equal(created.payloadFormat, "title-body");
+  assert.equal(created.autoDisabled, false);
+  assert.equal(created.lastDelivery, null);
+  assert.doesNotMatch(JSON.stringify(addRes), /secret-token-path|top-secret-hmac-key|8\.8\.8\.8|endpoint|signingSecret/);
+
+  // Stored record is encrypted in KV
+  const stored = await readWebhooks();
+  assert.equal(stored.webhooks.length, 1);
+  assert.doesNotMatch(JSON.stringify(stored), /secret-token-path|top-secret-hmac-key|8\.8\.8\.8/);
+  assert.equal(await decryptSecret(stored.webhooks[0]!.endpoint, fakeSecret), secretUrl);
+  assert.equal(await decryptSecret(stored.webhooks[0]!.signingSecret!, fakeSecret), signingSecret);
+
+  // webhook_list returns safe view without URL or secret
+  const listRes = rpcResult(await call("webhook_list")) as {
+    isError?: boolean;
+    structuredContent: { items: Array<Record<string, unknown>>; nextOffset: number | null };
+  };
+  assert.equal(listRes.isError, undefined);
+  assert.equal(listRes.structuredContent.nextOffset, null);
+  assert.equal(listRes.structuredContent.items.length, 1);
+  assert.deepEqual(listRes.structuredContent.items[0], created);
+  assert.doesNotMatch(JSON.stringify(listRes), /secret-token-path|top-secret-hmac-key|8\.8\.8\.8|endpoint|signingSecret/);
+});
+
+test("webhook_test sends once without retries and never increments failure streak or autoDisabled", async context => {
+  const kv = new MemoryKv();
+  const env = globalThis as typeof globalThis & {
+    __env__?: Record<string, unknown>;
+    createError?: (options: { status: number; message: string }) => Error;
+  };
+  const oldEnv = env.__env__;
+  const oldCreateError = env.createError;
+  const oldSecret = process.env.NUXT_STORAGE_SECRET;
+  setKvOverride(kv);
+  env.__env__ = { BLOB: new MemoryFolderBucket() };
+  env.createError = options => Object.assign(new Error(options.message), { statusCode: options.status });
+  process.env.NUXT_STORAGE_SECRET = fakeSecret;
+  context.after(() => {
+    setKvOverride(null);
+    env.__env__ = oldEnv;
+    env.createError = oldCreateError;
+    if (oldSecret === undefined) delete process.env.NUXT_STORAGE_SECRET;
+    else process.env.NUXT_STORAGE_SECRET = oldSecret;
+  });
+
+  const ctx: ToolContext = {
+    user: { id: "owner", name: "Owner", schemaVersion: 1, createdAt: 1, updatedAt: 1 },
+    bucket: { id: "b1", name: "files", userId: "owner", size: 0, count: 0, schemaVersion: 1, createdAt: 1, updatedAt: 1 },
+    origin: "https://folder.example",
+  };
+  const created = await operations.webhook_add(ctx, {
+    name: "Test Target",
+    url: "https://8.8.8.8/test-hook",
+    enabled: true,
+    events: ["sync.completed"],
+    payloadFormat: "event",
+  }) as { id: string };
+
+  let fetchCount = 0;
+  let statusCode = 503;
+  context.mock.method(globalThis, "fetch", async (_url: string | URL | Request, init?: RequestInit) => {
+    fetchCount++;
+    assert.equal(JSON.parse(String(init?.body)).event, "webhook.test");
+    return new Response(null, { status: statusCode });
+  });
+
+  // Failing test sends exactly once (no retries) and does not affect failure streak or autoDisabled
+  for (let i = 1; i <= FAILURE_THRESHOLD + 1; i++) {
+    const result = await operations.webhook_test(ctx, { id: created.id }) as { ok: boolean; httpStatus: number | null; time: string };
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 503);
+    assert.equal(typeof result.time, "string");
+    assert.equal(fetchCount, i);
+  }
+
+  const storedHook = (await readWebhooks()).webhooks[0]!;
+  const state = await deliveryState(storedHook);
+  assert.equal(state?.failures, 0);
+  assert.equal(state?.lastDelivery.ok, false);
+  assert.equal(state?.lastDelivery.httpStatus, 503);
+
+  const listed = await operations.webhook_list(ctx, {}) as { items: Array<{ autoDisabled: boolean; lastDelivery: { ok: boolean; httpStatus: number | null } | null }> };
+  assert.equal(listed.items[0]!.autoDisabled, false);
+  assert.equal(listed.items[0]!.lastDelivery?.httpStatus, 503);
+
+  // Successful test sends once and returns ok: true
+  statusCode = 204;
+  const okResult = await operations.webhook_test(ctx, { id: created.id }) as { ok: boolean; httpStatus: number | null };
+  assert.equal(okResult.ok, true);
+  assert.equal(okResult.httpStatus, 204);
+  assert.equal(fetchCount, FAILURE_THRESHOLD + 2);
+
+  // Missing webhook ID returns clean MCP tool error
+  const missing = rpcResult(await dispatchRpc(
+    JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "webhook_test", arguments: { id: "nonexistent" } } }),
+    (tool, input) => operations[tool](ctx, input),
+    PROTOCOL_VERSIONS[0],
+  )) as { isError?: boolean; structuredContent?: { message?: string } };
+  assert.equal(missing.isError, true);
+  assert.equal(missing.structuredContent?.message, "Webhook not found");
 });
