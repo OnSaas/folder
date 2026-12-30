@@ -49,7 +49,7 @@ test("external WebDAV refuses empty, failing and mixed private DNS answers befor
     const driver = new WebDavDriver("dav", {
       endpoint: "https://storage.example", username: "test", password: "test", lookup,
     }, async () => assert.fail("request reached the transport"));
-    await assert.rejects(driver.head("file.txt"), /DNS addresses|private or reserved/);
+    await assert.rejects(driver.head("file.txt"), /DNS (?:addresses|lookup failed)|private or reserved/);
   }
   let requests = 0;
   await assert.rejects(safeFetch(async () => {
@@ -65,9 +65,10 @@ test("external WebDAV refuses empty, failing and mixed private DNS answers befor
 test("Workers DNS checks both address families and fails closed on a resolver error", async t => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocketPair");
   Object.defineProperty(globalThis, "WebSocketPair", { value: class {}, configurable: true });
+  const origins: string[] = [];
   const types = new Set<string>();
   t.mock.method(globalThis, "fetch", async (input: URL) => {
-    assert.equal(input.origin, "https://cloudflare-dns.com");
+    origins.push(input.origin);
     const type = input.searchParams.get("type")!;
     types.add(type);
     return Response.json(type === "1"
@@ -76,8 +77,13 @@ test("Workers DNS checks both address families and fails closed on a resolver er
   });
   try {
     await assert.rejects(safeFetch(async () => assert.fail("request reached the transport"),
-      "https://storage.example/file"), /No DNS addresses/);
+      "https://storage.example/file"), /DNS lookup failed/);
     assert.deepEqual(types, new Set(["1", "28"]));
+    assert.deepEqual([...new Set(origins)], [
+      "https://cloudflare-dns.com",
+      "https://dns.google",
+      "https://dns.adguard-dns.com",
+    ]);
   } finally {
     if (descriptor) Object.defineProperty(globalThis, "WebSocketPair", descriptor);
     else Reflect.deleteProperty(globalThis, "WebSocketPair");

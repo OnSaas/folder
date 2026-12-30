@@ -176,12 +176,16 @@ test("webhook_add validates input, encrypts secrets, and webhook_list never leak
   }
 
   // Store-level URL validation rejections: non-HTTPS and private/loopback URLs
-  for (const badUrl of ["http://8.8.8.8/hook", "https://127.0.0.1/hook", "not-a-url"]) {
+  for (const [badUrl, expectedMessage] of [
+    ["http://8.8.8.8/hook", "Use a public HTTPS webhook URL: Endpoint must use https"],
+    ["https://127.0.0.1/hook", "Use a public HTTPS webhook URL: Endpoint resolves to a private or metadata address: 127.0.0.1"],
+    ["not-a-url", "Use a public HTTPS webhook URL: Invalid endpoint URL"],
+  ] as const) {
     const res = rpcResult(await call("webhook_add", {
       name: "Bad", url: badUrl, enabled: true, events: ["sync.completed"], payloadFormat: "event",
     })) as { isError?: boolean; structuredContent?: { message?: string } };
     assert.equal(res.isError, true);
-    assert.equal(res.structuredContent?.message, "Use a public HTTPS webhook URL");
+    assert.equal(res.structuredContent?.message, expectedMessage);
   }
 
   // Valid creation: encrypted at rest, safe view returned

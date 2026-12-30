@@ -37,6 +37,7 @@ function errorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   if (safeReasons.has(message)) return message;
   if (/^Target directory overlaps job [0-9A-HJKMNP-TV-Z]{26}$/.test(message)) return message;
+  if (/^Use a public HTTPS webhook URL: [^\s/?#@]+(?: [^\s/?#@]+)*$/.test(message)) return message;
 
   const status = (error as { statusCode?: number } | null)?.statusCode;
   switch (status) {

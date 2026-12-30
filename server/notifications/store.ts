@@ -7,6 +7,7 @@ import { getJson, setJson } from "../storage/kv";
 import { mutateJson, putJson, readJson } from "../sync/r2-bucket";
 import { MemoryFolderBucket } from "../sync/r2-memory";
 import { getBlobBinding } from "../sync/runtime";
+import { UnsafeUrlError } from "../utils/ssrf";
 import { decryptSecret, encryptSecret } from "../utils/storage-secret";
 import { FAILURE_THRESHOLD, validateWebhookUrl } from "./delivery";
 
@@ -128,8 +129,9 @@ export async function saveWebhook(hooks: Webhook[], id: string | undefined, inpu
   let endpoint: string;
   try {
     endpoint = (await validateWebhookUrl(url)).href;
-  } catch {
-    throw createError({ status: 400, message: "Use a public HTTPS webhook URL" });
+  } catch (error) {
+    const detail = error instanceof UnsafeUrlError && error.message ? `: ${error.message}` : "";
+    throw createError({ status: 400, message: `Use a public HTTPS webhook URL${detail}` });
   }
   const oldTarget = previous ? await decryptTarget(previous) : undefined;
   const sameTarget = oldTarget?.url === endpoint && oldTarget.secret === secret;

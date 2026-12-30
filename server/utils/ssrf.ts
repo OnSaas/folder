@@ -75,22 +75,40 @@ function isBlockedHostname(hostname: string) {
   return BLOCKED_NAME_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
-async function workerLookup(host: string): Promise<string[]> {
-  const answers = await Promise.all([1, 28].map(async type => {
-    const url = new URL("https://cloudflare-dns.com/dns-query");
-    url.search = new URLSearchParams({ name: host, type: String(type) }).toString();
-    const response = await fetch(url, {
-      headers: { Accept: "application/dns-json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) throw new Error("DNS lookup failed");
-    const result = await response.json() as { Status: number; Answer?: { type: number; data: string }[] };
-    if (result.Status === 3) return [];
-    if (result.Status !== 0) throw new Error("DNS lookup failed");
-    return (result.Answer ?? []).filter(answer => answer.type === type).map(answer => answer.data);
-  }));
-  return answers.flat();
+const DOH_ENDPOINTS = [
+  "https://cloudflare-dns.com/dns-query",
+  "https://dns.google/resolve",
+  "https://dns.adguard-dns.com/resolve",
+] as const;
+
+export async function workerLookup(host: string, fetchImpl: typeof fetch = fetch): Promise<string[]> {
+  let lastError: unknown;
+  for (const endpoint of DOH_ENDPOINTS) {
+    try {
+      const answers = await Promise.all([1, 28].map(async (type) => {
+        const url = new URL(endpoint);
+        url.search = new URLSearchParams({ name: host, type: String(type) }).toString();
+        const response = await fetchImpl(url, {
+          headers: { Accept: "application/dns-json" },
+          redirect: "manual",
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.status !== 200) {
+          void response.body?.cancel().catch(() => {});
+          throw new Error(`DNS lookup failed with HTTP ${response.status}`);
+        }
+        const result = await response.json() as { Status?: number; Answer?: { type?: number; data?: string }[] } | null;
+        if (!result || result.Status !== 0) throw new Error("DNS lookup failed");
+        return (Array.isArray(result.Answer) ? result.Answer : [])
+          .filter((answer): answer is { type: number; data: string } => answer?.type === type && typeof answer.data === "string")
+          .map(answer => answer.data);
+      }));
+      return answers.flat();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("DNS lookup failed");
 }
 
 async function defaultLookup(host: string): Promise<string[]> {
@@ -154,11 +172,11 @@ export async function assertSafeUrl(raw: string, opts: SafeUrlOptions = {}): Pro
   const hostname = url.hostname;
   if (isIpv4Literal(hostname) || isIpv6Literal(hostname)) return url;
   const lookup = opts.lookup ?? defaultLookup;
-  let addresses: string[] = [];
+  let addresses: string[];
   try {
     addresses = await lookup(hostname);
   } catch {
-    addresses = [];
+    throw new UnsafeUrlError(`DNS lookup failed for endpoint host ${hostname}`);
   }
   if (!addresses.length) throw new UnsafeUrlError(`No DNS addresses found for endpoint host ${hostname}`);
   for (const addr of addresses) {
