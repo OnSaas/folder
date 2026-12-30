@@ -115,7 +115,7 @@ async function check(browser, width, height, mobile) {
     const active = await measure(home);
     const radius = await home.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius));
     await shot("sidebar");
-    if (mobile) await page.locator("header [data-aside-toggle]").click();
+    if (mobile) await page.locator("#app-aside [data-aside-toggle]").click();
     await page.getByRole("button", { name: /grid/i }).click();
     await expect(page.getByRole("button", { name: /grid/i })).toHaveAttribute("aria-pressed", "true");
     await shot("files-grid");

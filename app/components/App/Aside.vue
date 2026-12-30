@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { buildAsideGroups, isAsideItemActive, selectAsideMounts } from "~/utils/aside";
+import { useMediaQuery } from "@vueuse/core";
+import { buildAsideGroups, DESKTOP_ASIDE_QUERY, isAsideItemActive, selectAsideMounts } from "~/utils/aside";
 import type { AsideMount } from "~/utils/aside";
 
 const route = useRoute();
-const { aside, close } = useAside();
+const { aside, toggle } = useAside();
 const { t } = useI18n();
+const isDesktop = useMediaQuery(DESKTOP_ASIDE_QUERY);
+const toggleLabel = computed(() =>
+  aside.value ? t("header.closeSidebar") : t("header.openSidebar")
+);
 
 const { data: storages } = useStorages({ poll: true });
 
@@ -39,20 +44,33 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
 <template>
   <div
     id="app-aside"
-    :inert="!aside"
+    :inert="!aside && !isDesktop"
     :class="[
-      'fixed top-14 bottom-0 left-0 z-[8] flex w-(--folder-sidebar) flex-col overflow-y-auto border-r border-default bg-elevated px-6 pt-6 pb-6 transition-transform duration-150 ease-out max-sm:top-[calc(3.5rem_+_env(safe-area-inset-top))] max-md:max-w-[calc(100vw-3rem)] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]',
-      aside ? 'translate-x-0' : '-translate-x-full',
+      'fixed top-0 bottom-0 left-0 z-20 flex w-(--folder-sidebar) flex-col overflow-y-auto border-r border-default bg-elevated px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-6 transition-[width,transform] duration-150 ease-out max-md:max-w-[calc(100vw-3rem)] max-sm:pb-[max(1rem,env(safe-area-inset-bottom))]',
+      aside ? 'translate-x-0' : '-translate-x-full md:w-16 md:translate-x-0 md:px-2',
     ]"
   >
-    <div class="mb-6 flex shrink-0 items-center gap-2">
-      <NuxtLink to="/" class="flex min-w-0 flex-1 items-center gap-2 font-semibold text-highlighted">
+    <div :class="['mb-6 flex shrink-0 items-center gap-2', !aside && 'md:flex-col']">
+      <NuxtLink
+        to="/"
+        :class="['flex min-w-0 flex-1 items-center gap-2 font-semibold text-highlighted', !aside && 'md:flex-none md:justify-center']"
+        title="Folder"
+      >
         <Logo />
-        Folder
+        <span :class="!aside && 'md:hidden'">Folder</span>
       </NuxtLink>
-      <UButton icon="lucide:panel-left-close" variant="ghost" color="neutral" square
-        class="size-11 md:size-10" :aria-label="t('header.closeSidebar')" aria-controls="app-aside"
-        data-aside-toggle @click="close" />
+      <UButton
+        :icon="aside ? 'lucide:panel-left-close' : 'lucide:panel-left'"
+        variant="ghost"
+        color="neutral"
+        square
+        class="size-11 md:size-10"
+        :aria-label="toggleLabel"
+        :aria-expanded="aside"
+        aria-controls="app-aside"
+        data-aside-toggle
+        @click="toggle"
+      />
     </div>
     <nav class="flex flex-1 flex-col gap-2">
       <div
@@ -69,22 +87,22 @@ const isActive = (to: string) => isAsideItemActive(to, route.path, route.hash);
           :key="item.to"
           :to="item.to"
           :aria-current="isActive(item.to) ? (group.key === 'storage' && route.path.replace(/\/$/, '') !== item.to.replace(/\/$/, '') ? 'location' : 'page') : undefined"
-          class="folder-aside-link"
+          :class="['folder-aside-link', !aside && 'md:justify-center md:px-0']"
           :title="item.label"
         >
           <Icon :name="item.icon" class="size-4 shrink-0" />
-          <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+          <span :class="['min-w-0 flex-1 truncate', !aside && 'md:hidden']">{{ item.label }}</span>
           <span
             v-if="item.status"
-            :class="['size-1.5 shrink-0 rounded-full', statusColor(item.status)]"
+            :class="['size-1.5 shrink-0 rounded-full', statusColor(item.status), !aside && 'md:hidden']"
             aria-hidden="true"
           />
-          <span v-if="item.readOnly" class="shrink-0 text-xs text-muted">{{ item.readOnlyLabel }}</span>
+          <span v-if="item.readOnly" :class="['shrink-0 text-xs text-muted', !aside && 'md:hidden']">{{ item.readOnlyLabel }}</span>
         </NuxtLink>
       </div>
     </nav>
 
-    <div class="mt-3 shrink-0 border-t border-default pt-3">
+    <div :class="['mt-3 shrink-0 border-t border-default pt-3', !aside && 'md:hidden']">
       <Usage />
     </div>
   </div>

@@ -48,9 +48,8 @@ defineShortcuts({
     <button
       v-if="aside && !isDesktop"
       type="button"
-      class="fixed inset-0 z-[7] bg-black/40"
+      class="fixed inset-0 z-[15] bg-black/40"
       :aria-label="t('header.closeSidebar')"
-      data-aside-toggle
       @click="close"
     />
     <div class="flex h-dvh min-w-0 overflow-hidden pt-14 max-sm:pt-[calc(3.5rem_+_env(safe-area-inset-top))]">
@@ -58,7 +57,7 @@ defineShortcuts({
       <div
         :class="[
           '@container/content min-w-0 grow overflow-auto px-4 py-6 pb-28 transition-[margin] duration-150 ease-out md:px-8 md:pt-8 xl:pr-10 max-sm:pb-[calc(7rem_+_env(safe-area-inset-bottom))]',
-          aside ? 'md:ml-(--folder-sidebar)' : 'ml-0',
+          aside ? 'md:ml-(--folder-sidebar)' : 'md:ml-16',
         ]"
       >
         <slot />

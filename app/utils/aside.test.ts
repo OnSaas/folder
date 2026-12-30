@@ -105,13 +105,56 @@ const mount = (mountPath: string, name = mountPath): AsideMount => ({
 
 describe("aside layout", () => {
   const source = readFileSync(new URL("../components/App/Aside.vue", import.meta.url), "utf8");
+  const headerSource = readFileSync(new URL("../components/App/Header.vue", import.meta.url), "utf8");
+  const layoutSource = readFileSync(new URL("../layouts/default.vue", import.meta.url), "utf8");
+  const toggleButtonSource = readFileSync(new URL("../components/ToggleButton.vue", import.meta.url), "utf8");
 
   it("scrolls the aside instead of compressing groups under usage", () => {
     assert.match(source, /id="app-aside"[\s\S]*?overflow-y-auto/);
     assert.doesNotMatch(source, /\bmin-h-0\s+flex-1\s+flex-col\b/);
     assert.match(source, /<nav class="flex flex-1 flex-col gap-2">/);
     assert.match(source, /group.key === 'system' && 'mt-auto'/);
-    assert.match(source, /class="mt-3 shrink-0 border-t border-default pt-3"/);
+    assert.match(source, /mt-3 shrink-0 border-t border-default pt-3/);
+    assert.match(source, /mt-3 shrink-0 border-t border-default pt-3', !aside && 'md:hidden'/);
+  });
+
+  it("renders a full-height aside with a desktop collapsed rail", () => {
+    assert.match(source, /\btop-0\b/);
+    assert.doesNotMatch(source, /\btop-14\b/);
+    assert.doesNotMatch(source, /max-sm:top-\[calc\(3\.5rem/);
+    assert.match(source, /\bz-20\b/);
+    assert.match(source, /pt-\[max\(1\.5rem,env\(safe-area-inset-top\)\)\]/);
+    assert.match(source, /transition-\[width,transform\]/);
+    assert.match(source, /md:w-16/);
+    assert.match(source, /md:px-2/);
+    assert.match(source, /md:translate-x-0/);
+    assert.match(source, /:inert="!aside && !isDesktop"/);
+    assert.match(source, /useMediaQuery\(DESKTOP_ASIDE_QUERY\)/);
+    assert.match(source, /@click="toggle"/);
+    assert.match(source, /:aria-expanded="aside"/);
+    assert.match(source, /lucide:panel-left-close/);
+    assert.match(source, /lucide:panel-left/);
+    assert.match(source, /md:flex-col/);
+    assert.match(source, /md:justify-center md:px-0/);
+  });
+
+  it("offsets the header and content beside the aside and hides the desktop header toggle", () => {
+    assert.match(headerSource, /aside \? 'md:left-\(--folder-sidebar\)' : 'md:left-16'/);
+    assert.match(headerSource, /transition-\[left\]/);
+    assert.match(headerSource, /v-if="!aside"[^>]*\bmd:hidden\b/);
+    assert.doesNotMatch(headerSource, /<Logo\s*\/>/);
+    assert.match(layoutSource, /aside \? 'md:ml-\(--folder-sidebar\)' : 'md:ml-16'/);
+    assert.match(layoutSource, /\bz-\[15\](?=[\s'"])/);
+    assert.match(layoutSource, /\bpt-14\b/);
+  });
+
+  it("shows icon-only view toggle buttons below the md breakpoint", () => {
+    assert.match(toggleButtonSource, /class="hidden md:inline"/);
+    assert.doesNotMatch(toggleButtonSource, /hidden sm:inline/);
+    assert.match(toggleButtonSource, /:title="item\.label"/);
+    assert.match(toggleButtonSource, /:aria-label="item\.label"/);
+    assert.match(toggleButtonSource, /max-md:min-w-11/);
+    assert.match(toggleButtonSource, /h-\[50px\]/);
   });
 });
 
