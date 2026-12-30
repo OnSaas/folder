@@ -2,7 +2,6 @@
 const { t } = useI18n();
 const { fetch: fetchSession } = useUserSession();
 const toast = useAppToast();
-const colorMode = useColorMode();
 const password = ref("");
 const error = ref("");
 const touched = ref(false);
@@ -10,8 +9,6 @@ const loading = ref(false);
 const localError = computed(() =>
   touched.value && !password.value ? t("auth.passwordRequired") : ""
 );
-const isDark = computed(() => colorMode.value === "dark");
-
 const submit = async () => {
   if (loading.value) return;
   touched.value = true;
@@ -36,7 +33,10 @@ const submit = async () => {
 </script>
 <template>
   <div class="mx-auto flex w-full max-w-sm flex-col items-center gap-6">
-    <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="Folder" class="h-10 w-auto" />
+    <div class="flex items-center gap-2.5">
+      <Logo size="lg" />
+      <span class="text-3xl font-semibold tracking-tight text-highlighted">Folder</span>
+    </div>
     <UCard class="w-full rounded-2xl shadow-none ring-default">
       <form class="flex flex-col gap-4" @submit.prevent="submit">
         <UFormField :label="$t('auth.password')" :error="error || localError || undefined">
