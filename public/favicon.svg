@@ -1,15 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
+<!-- Folder mark: "folder" icon from mizorewww/aniterial (MIT, Copyright (c) 2026 mizorewww; Material Symbols outline, Apache-2.0). See LICENSE-aniterial.txt. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.4 0 23.2 23.2" class="folder" role="img" aria-label="Folder">
   <style>
-    .bg { fill: #C43D10; }
-    @media (prefers-color-scheme: dark) {
-      .bg { fill: #FF7847; }
+    .folder .body, .folder .flap, .folder .paper {
+      transform-origin: 12px 21px;
+      animation-duration: 0.8s;
+      animation-timing-function: ease-in-out;
+    }
+    .folder .body { animation-name: folderBounce }
+    .folder .flap { animation-name: folderOpen }
+    .folder .paper { animation-name: folderPeek; transform-origin: 12px 13px }
+    @keyframes folderBounce {
+      0%, 58%, 100% { transform: none }
+      13% { transform: scale(1.035,.93) }
+      33% { transform: scale(.98,1.04) }
+      78% { transform: scale(1.015,.975) }
+    }
+    @keyframes folderOpen {
+      0%, 10%, 100% { transform: none }
+      38% { transform: scale(1.07,.63) }
+      55% { transform: scale(1.055,.68) }
+      80% { transform: scale(.995,1.05) }
+    }
+    @keyframes folderPeek {
+      0%, 19%, 100% { transform: none }
+      48% { transform: translateY(-3.2px) rotate(-5deg) }
+      75% { transform: translateY(.45px) rotate(1deg) }
+      89% { transform: translateY(-.14px) }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .folder g { animation: none !important }
     }
   </style>
-  <rect class="bg" width="36" height="36" rx="6"/>
-  <g transform="translate(8 8) scale(0.15151515)">
-    <path d="M11.88 36.96C11.88 31.1256 15.9558 26.4 20.988 26.4H46.035L52.866 34.32H93.852C98.8842 34.32 102.96 39.0456 102.96 44.88V95.04C102.96 100.874 98.8842 105.6 93.852 105.6H20.988C15.9558 105.6 11.88 100.874 11.88 95.04V36.96Z" fill="white"/>
-    <path d="M11.88 36.96C11.88 31.1256 15.9558 26.4 20.988 26.4H46.035L52.866 34.32H93.852C98.8842 34.32 102.96 39.0456 102.96 44.88V95.04C102.96 100.874 98.8842 105.6 93.852 105.6H20.988C15.9558 105.6 11.88 100.874 11.88 95.04V36.96Z" fill="black" fill-opacity="0.1"/>
-    <path d="M11.88 36.96C11.88 31.1256 15.9558 26.4 20.988 26.4H46.035L52.866 34.32H93.852C98.8842 34.32 102.96 39.0456 102.96 44.88V95.04C102.96 100.874 98.8842 105.6 93.852 105.6H20.988C15.9558 105.6 11.88 100.874 11.88 95.04V36.96Z" stroke="black" stroke-width="6"/>
-    <path d="M26.1307 54.853C27.6846 50.4582 31.8399 47.52 36.5014 47.52H110.22C115.052 47.52 118.43 52.2985 116.82 56.8535L103.277 95.156C100.98 100.98 99.1865 105.6 94.1369 105.6H21.0197C15.97 105.6 11.88 100.926 11.88 95.156L26.1307 54.853Z" fill="white" stroke="black" stroke-width="6"/>
+  <defs>
+    <clipPath id="rounded"><rect x="0.4" y="0" width="23.2" height="23.2" rx="5.1"/></clipPath>
+  </defs>
+  <g clip-path="url(#rounded)">
+    <g class="body">
+      <path fill="#F57C00" d="M1.75 6a3 3 0 0 1 3-3H8.4q1 0 1.7.7L12 5.6h7.25a3 3 0 0 1 3 3V17a3 3 0 0 1-3 3H4.75a3 3 0 0 1-3-3Z"/>
+      <g class="paper">
+        <rect x="3.5" y="7.25" width="17" height="11.5" rx="2" fill="#FFF"/>
+      </g>
+      <g class="flap">
+        <path fill="#FFC107" d="M1.5 12a2.5 2.5 0 0 1 2.5-2.5h16a2.5 2.5 0 0 1 2.5 2.5v6a3 3 0 0 1-3 3h-15a3 3 0 0 1-3-3Z"/>
+      </g>
+    </g>
   </g>
 </svg>
