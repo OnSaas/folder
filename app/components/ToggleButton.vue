@@ -12,8 +12,9 @@ const items = computed<ToggleButtonItem[]>(() => [
 <template>
   <div
     role="group"
+    data-toolbar-control="view-toggle"
     :aria-label="$t('view.switch')"
-    class="inline-flex h-[50px] shrink-0 items-stretch gap-0.5 rounded-full border border-default bg-elevated p-0.5 sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
+    class="folder-toolbar-control folder-toolbar-toggle inline-flex shrink-0 items-stretch bg-elevated ring ring-inset ring-accented"
   >
     <UButton
       v-for="item in items"
@@ -24,7 +25,7 @@ const items = computed<ToggleButtonItem[]>(() => [
       :aria-pressed="model === item.value"
       :aria-label="item.label"
       :title="item.label"
-      class="h-full rounded-full justify-center gap-1.5 px-2 max-md:min-w-11"
+      class="h-full justify-center gap-1.5 rounded-full px-2 max-md:min-w-11 max-md:px-0"
       @click="model = item.value"
     >
       <span class="hidden md:inline">{{ item.label }}</span>

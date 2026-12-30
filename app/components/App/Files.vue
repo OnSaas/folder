@@ -135,7 +135,7 @@ watch(filesTick, () => refresh());
     <template #actions>
       <AppFilesToolbar>
         <template #leading>
-          <SortFiles v-if="!endpoint" class="max-[359px]:grow" @update="onSort" />
+          <SortFiles v-if="!endpoint" @update="onSort" />
         </template>
         <template #view>
           <Filter v-if="!endpoint" @update="onFilter" />
@@ -143,10 +143,11 @@ watch(filesTick, () => refresh());
         </template>
         <UButton
           v-if="endpoint === 'trash' && selected.length"
+          data-toolbar-control="delete-forever"
           color="error"
           variant="solid"
           icon="lucide:trash-2"
-          class="h-[50px] justify-center sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
+          class="folder-toolbar-control justify-center"
           :disabled="purging"
           :loading="purging"
           @click="purgeFiles(selected)"
@@ -155,10 +156,11 @@ watch(filesTick, () => refresh());
         </UButton>
         <UButton
           v-if="endpoint === 'trash'"
+          data-toolbar-control="empty-trash"
           color="error"
           variant="outline"
           icon="lucide:trash"
-          class="h-[50px] justify-center sm:h-8 [@media(pointer:coarse)]:min-h-[50px]!"
+          class="folder-toolbar-control justify-center"
           :disabled="!files.length || purging"
           :loading="purging && !selected.length"
           @click="emptyTrash"

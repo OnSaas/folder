@@ -154,7 +154,7 @@ describe("aside layout", () => {
     assert.match(toggleButtonSource, /:title="item\.label"/);
     assert.match(toggleButtonSource, /:aria-label="item\.label"/);
     assert.match(toggleButtonSource, /max-md:min-w-11/);
-    assert.match(toggleButtonSource, /h-\[50px\]/);
+    assert.match(toggleButtonSource, /folder-toolbar-control/);
   });
 });
 

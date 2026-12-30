@@ -46,7 +46,7 @@ const items = computed(() => [[
 ]]);
 </script>
 <template>
-  <div class="w-full sm:w-auto">
+  <div class="flex w-full min-w-0 sm:w-auto">
     <AppDropdownMenu :items="items">
       <UploadButton :label="t('upload.files')" />
     </AppDropdownMenu>

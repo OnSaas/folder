@@ -54,6 +54,7 @@
   --folder-primary-text: #ffffff;
   --folder-sidebar: 240px;
   --folder-header: 56px;
+  --folder-toolbar-height: 2rem;
 }
 
 .dark {
@@ -118,6 +119,10 @@ body {
 }
 
 @media (width < 640px), (pointer: coarse) {
+  :root {
+    --folder-toolbar-height: 2.75rem;
+  }
+
   button:not([role="switch"]):not([role="radio"]):not([role="checkbox"]),
   .folder-button,
   [role="button"],
@@ -309,6 +314,32 @@ body:has(.folder-modal-sheet[data-state="open"]) .folder-select-panel {
 .folder-file-grid {
   grid-template-columns: repeat(auto-fill, min(12.5rem, calc((100% - 1rem) / 2)));
   gap: 1rem;
+}
+
+.folder-toolbar-control {
+  height: var(--folder-toolbar-height);
+  min-height: var(--folder-toolbar-height);
+  border-radius: 9999px;
+}
+
+.folder-toolbar-icon-control {
+  width: var(--folder-toolbar-height);
+  min-width: var(--folder-toolbar-height);
+  height: var(--folder-toolbar-height);
+  min-height: var(--folder-toolbar-height);
+  border-radius: 9999px;
+}
+
+.folder-toolbar-toggle {
+  padding: 0.125rem;
+  gap: 0.125rem;
+}
+
+@media (width < 640px), (pointer: coarse) {
+  .folder-toolbar-toggle {
+    padding: 0;
+    gap: 0;
+  }
 }
 
 .folder-form {
