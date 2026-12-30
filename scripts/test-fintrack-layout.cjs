@@ -159,13 +159,9 @@ async function check(browser, width, height, mobile) {
       await page.goto(origin.href);
       await cards.nth(3).waitFor();
       if (mobile) await page.locator("header [data-aside-toggle]").click();
-      const group = page.locator('[aria-controls="aside-group-storage"]');
-      await group.click();
-      await expect(group).toHaveAttribute("aria-expanded", "false");
-      await page.reload();
-      await expect(group).toHaveAttribute("aria-expanded", "false");
-      await group.click();
-      await expect(page.locator("#aside-group-storage").getByRole("link", { name: "Archive" })).toBeVisible();
+      // Sidebar is flat: no collapsible group headers, mounts always visible.
+      await expect(page.locator('[aria-controls^="aside-group-"]')).toHaveCount(0);
+      await expect(page.locator("#app-aside").getByRole("link", { name: "Archive" })).toBeVisible();
       await page.getByRole("link", { name: "Archive", exact: true }).click();
       await expect(cards.first()).toContainText("Backups");
 
