@@ -50,7 +50,6 @@ defineShortcuts({
       type="button"
       class="fixed inset-0 z-[15] bg-black/40"
       :aria-label="t('header.closeSidebar')"
-      data-aside-toggle
       @click="close"
     />
     <div class="flex h-dvh min-w-0 overflow-hidden pt-14 max-sm:pt-[calc(3.5rem_+_env(safe-area-inset-top))]">
