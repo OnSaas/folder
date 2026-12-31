@@ -1,29 +1,33 @@
 <template>
   <div
     data-files-toolbar
-    class="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:flex-wrap sm:items-center"
+    class="grid w-full min-w-0 grid-cols-[minmax(0,76fr)_minmax(0,99fr)] items-center gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-row sm:flex-wrap"
   >
     <div
-      v-if="$slots.leading || $slots.view"
-      data-toolbar-row="controls"
-      class="flex min-w-0 items-center gap-2 max-[359px]:gap-1.5 sm:contents"
+      v-if="$slots.leading"
+      data-toolbar-slot="leading"
+      class="col-start-1 flex min-w-0 empty:hidden sm:contents"
     >
       <slot name="leading" />
-      <div class="ml-auto flex shrink-0 items-center gap-2 max-[359px]:gap-1.5 sm:contents">
-        <slot name="view" />
-      </div>
+    </div>
+    <div
+      v-if="$slots.view"
+      data-toolbar-row="controls"
+      class="col-start-2 flex min-w-0 items-center gap-2 empty:hidden sm:contents"
+    >
+      <slot name="view" />
     </div>
     <div
       v-if="$slots.default"
       data-toolbar-row="extra"
-      class="flex min-w-0 gap-2 empty:hidden *:flex-1 sm:contents"
+      class="col-span-2 flex min-w-0 gap-2 empty:hidden *:flex-1 sm:contents"
     >
       <slot />
     </div>
     <div
       v-if="$slots.create"
       data-toolbar-row="create"
-      class="grid grid-cols-2 gap-2 sm:contents"
+      class="col-span-2 grid grid-cols-[minmax(0,76fr)_minmax(0,99fr)] gap-2 sm:contents"
     >
       <slot name="create" />
     </div>

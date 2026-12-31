@@ -126,7 +126,7 @@ function navigateQuickActions(event) {
                 :aria-label="get(item, labelKey)"
                 :title="get(item, labelKey)"
                 :class="[
-                  'flex min-h-8 min-w-8 flex-1 items-center justify-center rounded-md outline-none',
+                  'flex min-h-9 min-w-9 flex-1 items-center justify-center rounded-md outline-none',
                   'data-highlighted:bg-elevated hover:bg-elevated data-disabled:pointer-events-none data-disabled:opacity-50',
                   item.color === 'error'
                     ? 'text-error data-highlighted:bg-error/10 hover:bg-error/10'

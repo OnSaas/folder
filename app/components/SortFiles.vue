@@ -35,7 +35,7 @@ watch(
             : 'lucide:arrow-up-narrow-wide'
         "
         :aria-label="$t('sort.changeOrder')"
-        class="h-full w-11 shrink-0 justify-center rounded-none border-r border-default px-0 sm:w-8 [@media(pointer:coarse)]:w-11"
+        class="h-full w-10 max-sm:min-w-10! shrink-0 justify-center rounded-none border-r border-default px-0 sm:w-8 sm:[@media(pointer:coarse)]:w-11"
         @click="sort.order = sort.order === 'asc' ? 'desc' : 'asc'"
       />
     </UTooltip>
@@ -45,7 +45,7 @@ watch(
       variant="none"
       :content="{ side: 'bottom', align: 'start', sideOffset: 4 }"
       class="h-full min-w-0 flex-1 rounded-none focus:ring-0 sm:w-32 sm:flex-none"
-      :ui="{ base: 'h-full ps-2.5! pe-7! sm:ps-2! sm:pe-6!', trailing: 'pe-2.5 sm:pe-1.5' }"
+      :ui="{ base: 'h-full ps-2! pe-6! sm:ps-2! sm:pe-6!', trailing: 'pe-2 sm:pe-1.5', trailingIcon: 'size-4 sm:size-5' }"
     />
   </div>
 </template>

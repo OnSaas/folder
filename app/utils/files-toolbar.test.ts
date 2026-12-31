@@ -13,15 +13,22 @@ test("system and mount routes share the toolbar and upload button", () => {
   }
   assert.match(read("../components/Upload.vue"), /<UploadButton\b/);
   assert.match(read("../pages/mount/[...slug].vue"), /<UploadButton\b[\s\S]*@click="fileInput\?\.click\(\)"/);
-  assert.match(read("../components/App/FilesToolbar.vue"), /grid grid-cols-2 gap-2 sm:contents/);
+  const toolbarSource = read("../components/App/FilesToolbar.vue");
+  assert.match(toolbarSource, /grid w-full min-w-0 grid-cols-\[minmax\(0,76fr\)_minmax\(0,99fr\)\]/);
+  assert.match(toolbarSource, /data-toolbar-slot="leading"[\s\S]*?col-start-1[\s\S]*?empty:hidden sm:contents/);
+  assert.match(toolbarSource, /data-toolbar-row="controls"[\s\S]*?col-start-2 flex min-w-0 items-center gap-2 empty:hidden sm:contents/);
+  assert.match(toolbarSource, /data-toolbar-row="extra"[\s\S]*?col-span-2 flex min-w-0 gap-2 empty:hidden \*:flex-1 sm:contents/);
+  assert.match(toolbarSource, /data-toolbar-row="create"[\s\S]*?col-span-2 grid grid-cols-\[minmax\(0,76fr\)_minmax\(0,99fr\)\] gap-2 sm:contents/);
 });
 
-test("toolbar controls share unified height, capsule radius, and mobile layout primitives", () => {
+test("toolbar controls share unified height, capsule radius, and mobile two-column proportions", () => {
   const css = read("../assets/css/main.css");
   assert.match(css, /--folder-toolbar-height:\s*2rem;/);
   assert.match(css, /--folder-toolbar-height:\s*2\.75rem;/);
   assert.match(css, /\.folder-toolbar-control\s*\{[\s\S]*border-radius:\s*9999px;/);
   assert.match(css, /\.folder-toolbar-icon-control\s*\{[\s\S]*border-radius:\s*9999px;/);
+  assert.match(css, /\[data-files-toolbar\]\s*\.folder-toolbar-filter\s*\{\s*flex:\s*33 1 0%;\s*width:\s*auto;\s*\}/);
+  assert.match(css, /\[data-files-toolbar\]\s*\.folder-toolbar-toggle\s*\{\s*flex:\s*62 1 0%;\s*min-width:\s*0;\s*\}/);
 
   const toolbarFiles = [
     "../components/SortFiles.vue",
@@ -40,11 +47,15 @@ test("toolbar controls share unified height, capsule radius, and mobile layout p
 
   const filterSource = read("../components/Filter.vue");
   assert.doesNotMatch(filterSource, /\bsquare\b/, "Filter button must stay full capsule, not rounded-lg square");
-  assert.match(filterSource, /folder-toolbar-icon-control/);
+  assert.match(filterSource, /folder-toolbar-icon-control folder-toolbar-filter/);
+
+  const toggleSource = read("../components/ToggleButton.vue");
+  assert.match(toggleSource, /\bflex-1\b[\s\S]*\bsm:flex-none\b/);
 
   const sortSource = read("../components/SortFiles.vue");
   assert.match(sortSource, /side:\s*'bottom'/);
   assert.match(sortSource, /\bflex-1\b/);
+  assert.match(sortSource, /max-sm:min-w-10!/);
   assert.doesNotMatch(sortSource, /\bsquare\b/);
 
   const mountSource = read("../pages/mount/[...slug].vue");
