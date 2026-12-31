@@ -148,10 +148,10 @@ const menu = computed<DropdownMenuItem[][]>(() => [[
           </p>
           <p v-else class="text-xs text-muted">{{ t("webhooks.noDelivery") }}</p>
         </div>
-        <UDropdownMenu :items="menu" :content="{ side: 'bottom', align: 'end', avoidCollisions: false }">
+        <AppDropdownMenu :items="menu" :content="{ side: 'bottom', align: 'end', avoidCollisions: false }">
           <UButton size="sm" color="neutral" variant="outline" icon="lucide:ellipsis"
             :disabled="busy || Boolean(draft)" :aria-label="t('webhooks.actions', { name: 'Telegram' })" />
-        </UDropdownMenu>
+        </AppDropdownMenu>
       </div>
       <div v-if="data.enabled" class="flex flex-wrap gap-2">
         <UButton size="sm" color="neutral" variant="outline" icon="lucide:link" :disabled="busy || Boolean(draft)" @click="change('bind')">

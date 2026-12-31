@@ -114,9 +114,6 @@ const onSubmit = async () => {
   <AppDropdownMenu
     :items="items"
     :content="{ align: 'start' }"
-    :ui="{
-      content: 'w-48',
-    }"
   >
     <UButton
       data-toolbar-control="new"

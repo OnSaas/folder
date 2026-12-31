@@ -54,7 +54,7 @@ const hasFilters = computed(() => {
           @click.stop="open = false"
         />
       </Teleport>
-      <div class="flex w-max max-w-full flex-col gap-4 p-4">
+      <div class="flex w-max max-w-full flex-col gap-2.5 p-3">
         <USwitch v-model="filters.drive" :label="$t('filter.entireDrive')" />
         <USelect
           v-model="filters.contentType"

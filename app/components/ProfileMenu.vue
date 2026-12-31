@@ -20,11 +20,12 @@ const languageItems = computed(() =>
 );
 
 const themeItems = computed(() => [
-  { label: t("theme.light"), value: "light" },
-  { label: t("theme.dark"), value: "dark" },
-  { label: t("theme.system"), value: "system" },
+  { label: t("theme.light"), value: "light", icon: "i-lucide-sun" },
+  { label: t("theme.dark"), value: "dark", icon: "i-lucide-moon" },
+  { label: t("theme.system"), value: "system", icon: "i-lucide-monitor" },
 ].map((item) => ({
   label: item.label,
+  icon: item.icon,
   checked: colorMode.preference === item.value,
   onSelect: () => {
     colorMode.preference = item.value;
@@ -52,12 +53,12 @@ const items = computed(() => [
   [
     {
       label: t("navigation.settings"),
-      icon: "i-lucide-settings",
+      icon: "i-lucide-sliders-horizontal",
       onSelect: () => navigateTo(settingsTo()),
     },
     {
       label: t("language.label"),
-      icon: "i-lucide-languages",
+      icon: "i-lucide-globe",
       children: languageItems.value,
     },
     {
@@ -78,14 +79,9 @@ const items = computed(() => [
 
 <template>
   <div class="relative">
-    <AppDropdownMenu
-      :items="items"
-      :ui="{
-        content: 'w-52',
-      }"
-    >
+    <AppDropdownMenu :items="items">
       <UButton
-        icon="lucide:user"
+        icon="lucide:settings"
         variant="ghost"
         color="neutral"
         class="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9"

@@ -74,7 +74,7 @@ const ui = computed(() => tv({ extend: tv(theme), ...appConfig.ui?.contextMenu |
     </component>
 
     <AppContextMenuContent
-      :class="ui.content({ class: ['max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width) z-50 w-64 origin-(--reka-popper-transform-origin)', !slots.default && props.class, props.ui?.content] })"
+      :class="ui.content({ class: ['max-h-(--reka-popper-available-height) max-w-(--reka-popper-available-width) z-50 origin-(--reka-popper-transform-origin)', !slots.default && props.class, props.ui?.content] })"
       :menu="menu"
       :ui="ui"
       :ui-override="props.ui"
