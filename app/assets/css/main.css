@@ -136,8 +136,8 @@ body {
   [role="menuitemcheckbox"],
   [role="menuitemradio"],
   [role="option"] {
-    min-width: 2.5rem;
-    min-height: 2.5rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
   }
 
   [role="switch"],
@@ -343,6 +343,22 @@ body:has(.folder-modal-sheet[data-state="open"]) .folder-select-panel {
   .folder-toolbar-toggle {
     padding: 0;
     gap: 0;
+  }
+}
+
+@media (width < 640px) {
+  [data-files-toolbar] .folder-toolbar-filter {
+    flex: 33 1 0%;
+    width: auto;
+  }
+
+  [data-files-toolbar] .folder-toolbar-filter > .folder-toolbar-icon-control {
+    width: 100%;
+  }
+
+  [data-files-toolbar] .folder-toolbar-toggle {
+    flex: 62 1 0%;
+    min-width: 0;
   }
 }
 

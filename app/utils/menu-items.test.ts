@@ -103,20 +103,23 @@ describe("normalizeMenuItems", () => {
 describe("compact menu styling and header gear menu", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-  it("defines shared content-width and compact row rules in app.config.ts and main.css", () => {
+  it("defines shared content-width and balanced row-spacing rules in app.config.ts and main.css", () => {
     const appConfig = read("../app.config.ts");
     assert.match(appConfig, /select:\s*\{[\s\S]*?content:\s*"folder-select-panel w-max min-w-0"/);
     assert.match(appConfig, /dropdownMenu:\s*\{[\s\S]*?content:\s*"w-max min-w-0"/);
     assert.match(appConfig, /contextMenu:\s*\{[\s\S]*?content:\s*"w-max min-w-0"/);
     assert.match(appConfig, /itemTrailing:\s*"ms-auto inline-flex gap-1\.5 items-center empty:hidden"/);
-    assert.match(appConfig, /item:\s*"px-2 py-1\.5 text-sm gap-2"/);
+    assert.equal((appConfig.match(/group:\s*"px-1 py-1\.5 isolate"/g) ?? []).length, 3);
+    assert.equal((appConfig.match(/item:\s*"px-2 py-2 text-sm gap-2"/g) ?? []).length, 3);
+    assert.equal((appConfig.match(/item:\s*"px-2 py-1\.5 text-xs gap-1\.5"/g) ?? []).length, 3);
 
     const css = read("../assets/css/main.css");
     assert.match(
       css,
-      /\[role="menuitem"\],\s*\[role="menuitemcheckbox"\],\s*\[role="menuitemradio"\],\s*\[role="option"\]\s*\{\s*min-width:\s*2\.5rem;\s*min-height:\s*2\.5rem;\s*\}/
+      /\[role="menuitem"\],\s*\[role="menuitemcheckbox"\],\s*\[role="menuitemradio"\],\s*\[role="option"\]\s*\{\s*min-width:\s*2\.75rem;\s*min-height:\s*2\.75rem;\s*\}/
     );
     assert.match(css, /button:not\(\[role="switch"\]\)[^\{]*:not\(\[role="menuitem"\]\)/);
+    assert.match(read("../components/AppContextMenuContent.vue"), /\bmin-h-9 min-w-9\b/);
   });
 
   it("removes hardcoded wide menu widths and unifies dropdown wrappers", () => {

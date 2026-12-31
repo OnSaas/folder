@@ -53,17 +53,18 @@ export default defineAppConfig({
         itemTrailing: "ms-auto inline-flex gap-1.5 items-center empty:hidden",
         itemTrailingIcon: "shrink-0 *:stroke-[1.75px]",
         content: "folder-select-panel w-max min-w-0",
-        group: "p-1 isolate",
+        group: "px-1 py-1.5 isolate",
+        separator: "-mx-1 my-1.5 h-px bg-border",
       },
       variants: {
         size: {
           sm: {
-            item: "px-2 py-1 text-xs gap-1.5",
+            item: "px-2 py-1.5 text-xs gap-1.5",
             itemLeadingIcon: "size-4",
             itemTrailingIcon: "size-4",
           },
           md: {
-            item: "px-2 py-1.5 text-sm gap-2",
+            item: "px-2 py-2 text-sm gap-2",
             itemLeadingIcon: "size-4",
             itemTrailingIcon: "size-4",
           },
@@ -78,7 +79,8 @@ export default defineAppConfig({
     dropdownMenu: {
       slots: {
         content: "w-max min-w-0",
-        group: "p-1 isolate",
+        group: "px-1 py-1.5 isolate",
+        separator: "-mx-1 my-1.5 h-px bg-border",
         itemLeadingIcon: "*:stroke-[1.75px]",
         itemLabel: "truncate flex-1 text-left",
         itemTrailing: "ms-auto inline-flex gap-1.5 items-center empty:hidden",
@@ -87,12 +89,12 @@ export default defineAppConfig({
       variants: {
         size: {
           sm: {
-            item: "px-2 py-1 text-xs gap-1.5",
+            item: "px-2 py-1.5 text-xs gap-1.5",
             itemLeadingIcon: "size-4",
             itemTrailingIcon: "size-4",
           },
           md: {
-            item: "px-2 py-1.5 text-sm gap-2",
+            item: "px-2 py-2 text-sm gap-2",
             itemLeadingIcon: "size-4",
             itemTrailingIcon: "size-4",
           },
@@ -102,7 +104,8 @@ export default defineAppConfig({
     contextMenu: {
       slots: {
         content: "w-max min-w-0",
-        group: "p-1 isolate",
+        group: "px-1 py-1.5 isolate",
+        separator: "-mx-1 my-1.5 h-px bg-border",
         itemLeadingIcon: "*:stroke-[1.75px]",
         itemLabel: "truncate flex-1 text-left",
         itemTrailing: "ms-auto inline-flex gap-1.5 items-center empty:hidden",
@@ -111,12 +114,12 @@ export default defineAppConfig({
       variants: {
         size: {
           sm: {
-            item: "px-2 py-1 text-xs gap-1.5",
+            item: "px-2 py-1.5 text-xs gap-1.5",
             itemLeadingIcon: "size-4",
             itemTrailingIcon: "size-4",
           },
           md: {
-            item: "px-2 py-1.5 text-sm gap-2",
+            item: "px-2 py-2 text-sm gap-2",
             itemLeadingIcon: "size-4",
             itemTrailingIcon: "size-4",
           },
