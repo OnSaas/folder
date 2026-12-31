@@ -126,7 +126,7 @@ function navigateQuickActions(event) {
                 :aria-label="get(item, labelKey)"
                 :title="get(item, labelKey)"
                 :class="[
-                  'flex min-h-10 min-w-0 flex-1 items-center justify-center rounded-md outline-none',
+                  'flex min-h-8 min-w-8 flex-1 items-center justify-center rounded-md outline-none',
                   'data-highlighted:bg-elevated hover:bg-elevated data-disabled:pointer-events-none data-disabled:opacity-50',
                   item.color === 'error'
                     ? 'text-error data-highlighted:bg-error/10 hover:bg-error/10'
@@ -135,7 +135,7 @@ function navigateQuickActions(event) {
               >
                 <UIcon
                   :name="item.loading ? loadingIcon || appConfig.ui.icons.loading : item.icon"
-                  :class="['size-5 shrink-0', item.loading && 'animate-spin']"
+                  :class="['size-4 shrink-0 *:stroke-[1.75px]', item.loading && 'animate-spin']"
                   aria-hidden="true"
                 />
               </ULinkBase>

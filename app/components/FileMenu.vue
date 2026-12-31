@@ -10,13 +10,6 @@ const open = useActiveMenu(useId());
   <AppContextMenu
     v-model:open="open"
     :items="items"
-    size="xl"
-    :ui="{
-      itemLabel: 'text-sm font-light',
-      itemLeadingIcon: '*:stroke-[1px]',
-      itemTrailingIcon: '*:stroke-[1px]',
-      itemTrailingKbdsSize: 'sm',
-    }"
   >
     <slot :items="items" :busy="busy" :blocked="blocked" />
   </AppContextMenu>

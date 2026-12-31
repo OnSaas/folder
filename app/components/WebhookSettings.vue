@@ -233,10 +233,10 @@ function menu(row: WebhookView): DropdownMenuItem[][] {
           </p>
           <p v-else class="text-xs text-muted">{{ t("webhooks.noDelivery") }}</p>
         </div>
-        <UDropdownMenu :items="menu(row)" :content="{ side: 'bottom', align: 'end', avoidCollisions: false }">
+        <AppDropdownMenu :items="menu(row)" :content="{ side: 'bottom', align: 'end', avoidCollisions: false }">
           <UButton size="sm" color="neutral" variant="outline" icon="lucide:ellipsis"
             :disabled="busy || Boolean(draft)" :aria-label="t('webhooks.actions', { name: row.name })" />
-        </UDropdownMenu>
+        </AppDropdownMenu>
       </li>
     </ul>
   </section>
