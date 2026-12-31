@@ -1,11 +1,47 @@
 #!/usr/bin/env node
-import { pbkdf2Sync, randomBytes } from "node:crypto";
+import { createHash, pbkdf2Sync, randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ITERATIONS = 100_000;
+export const ITERATIONS = 100_000;
+export const KEY_LENGTH = 32;
+export const SALT_LENGTH = 16;
+export const MIN_PASSWORD_LENGTH = 8;
+
+// Domain separator for deterministic salt derivation in --from-env mode.
+// Same ADMIN_PASSWORD across repeated deployments must yield the exact same
+// NUXT_ADMIN_PASSWORD_HASH so the session password fingerprint stays stable
+// and active users are not logged out on every deploy. Changing ADMIN_PASSWORD
+// changes both salt and hash, invalidating all old sessions.
+const ENV_SALT_DOMAIN = "folder-admin-password:v1:";
+
+function assertValidPassword(password) {
+  if (typeof password !== "string" || password.length === 0) {
+    throw new Error("Password is required and must not be empty");
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+  }
+}
+
+function formatHash(password, salt) {
+  const hash = pbkdf2Sync(password, salt, ITERATIONS, KEY_LENGTH, "sha256");
+  return `pbkdf2$sha256$${ITERATIONS}$${salt.toString("hex")}$${hash.toString("hex")}`;
+}
+
+export function derivePasswordHash(password) {
+  assertValidPassword(password);
+  const salt = createHash("sha256")
+    .update(ENV_SALT_DOMAIN + password, "utf8")
+    .digest()
+    .subarray(0, SALT_LENGTH);
+  return formatHash(password, salt);
+}
 
 function promptHidden(question) {
-  return new Promise((resolve) => {
+  return new Promise((resolvePrompt) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     const stdin = process.stdin;
     const mute = () => {
@@ -19,7 +55,7 @@ function promptHidden(question) {
           if (stdin.isTTY) stdin.setRawMode(!!raw);
           rl.close();
           process.stdout.write("\n");
-          resolve(value);
+          resolvePrompt(value);
           return;
         }
         if (s === "\u0003") process.exit(1);
@@ -38,24 +74,59 @@ function promptHidden(question) {
       stdin.on("data", (chunk) => {
         data += chunk;
       });
-      stdin.on("end", () => resolve(String(data).replace(/\r?\n$/, "")));
+      stdin.on("end", () => {
+        rl.close();
+        resolvePrompt(String(data).replace(/\r?\n$/, ""));
+      });
       return;
     }
     mute();
   });
 }
 
-const password = await promptHidden("Password: ");
-if (!password) {
-  console.error("Empty password");
-  process.exit(1);
+function isDirectRun() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(entry));
+  } catch {
+    return pathToFileURL(resolve(entry)).href === import.meta.url;
+  }
 }
-if (password.length < 8) {
-  console.error("密码至少需要 8 位");
-  process.exit(1);
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--from-env") {
+    try {
+      const hash = derivePasswordHash(process.env.ADMIN_PASSWORD);
+      process.stdout.write(`${hash}\n`);
+    } catch {
+      console.error(
+        `Invalid ADMIN_PASSWORD: must be set and at least ${MIN_PASSWORD_LENGTH} characters`
+      );
+      process.exit(1);
+    }
+    return;
+  }
+
+  if (args.length > 0) {
+    console.error("Usage: node scripts/hash-password.mjs [--from-env]");
+    process.exit(1);
+  }
+
+  const password = await promptHidden("Password: ");
+  if (!password) {
+    console.error("Empty password");
+    process.exit(1);
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    console.error("密码至少需要 8 位");
+    process.exit(1);
+  }
+  const salt = randomBytes(SALT_LENGTH);
+  process.stdout.write(`${formatHash(password, salt)}\n`);
 }
-const salt = randomBytes(16);
-const hash = pbkdf2Sync(password, salt, ITERATIONS, 32, "sha256");
-process.stdout.write(
-  `pbkdf2$sha256$${ITERATIONS}$${salt.toString("hex")}$${hash.toString("hex")}\n`
-);
+
+if (isDirectRun()) {
+  await main();
+}

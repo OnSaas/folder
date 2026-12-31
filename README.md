@@ -74,7 +74,8 @@
 1. `pnpm install --frozen-lockfile --ignore-scripts`
 2. `nuxt prepare`，然后跑测试
 3. 用仓库机密和变量生成 `wrangler.jsonc`（不进 git）
-4. `pnpm run deploy`：`nuxt build`，补上 Nitro 的 `EventEmitter` 补丁，再从 `dist/server` 执行 `wrangler deploy --keep-vars`
+4. 若配置了 `ADMIN_PASSWORD`，派生 PBKDF2 哈希注入 `NUXT_ADMIN_PASSWORD_HASH`；留空则跳过，保留线上已有哈希
+5. `pnpm run deploy`：`nuxt build`，补上 Nitro 的 `EventEmitter` 补丁，再从 `dist/server` 执行 `wrangler deploy --keep-vars`
 
 `--keep-vars` 不会清掉线上已有的 Worker secret。
 
@@ -90,8 +91,11 @@
 | `CLOUDFLARE_ACCOUNT_ID` | 账号 ID，写入生成的 wrangler 配置 |
 | `CLOUDFLARE_KV_NAMESPACE_ID` | KV 命名空间 ID，绑定名 `KV` |
 | `CLOUDFLARE_R2_BUCKET_NAME` | R2 桶名，绑定名 `BLOB` |
+| `ADMIN_PASSWORD` | 可选：登录密码明文（至少 8 位），部署时派生哈希注入 `NUXT_ADMIN_PASSWORD_HASH` |
 
-前三项缺失时工作流会直接失败。
+前四项为部署必需项，缺失时工作流会直接失败。`ADMIN_PASSWORD` 在仓库 **Settings → Secrets and variables → Actions → New repository secret** 中添加；添加后下次部署生效，也可以在 Actions 里手动触发 **Deploy Worker**（`workflow_dispatch`）立即生效。
+
+未添加 `ADMIN_PASSWORD` 时，部署会跳过注入并保留线上现有的 `NUXT_ADMIN_PASSWORD_HASH`。添加后每次部署自动派生哈希并注入 `NUXT_ADMIN_PASSWORD_HASH`：改密码只需更新该机密并重新部署，旧会话随之失效；同一密码重复部署派生结果不变，已有会话保持有效。
 
 ### 仓库变量
 
@@ -106,18 +110,20 @@
 
 | 名称 | 用途 |
 |---|---|
-| `NUXT_ADMIN_PASSWORD_HASH` | 登录密码哈希，由 `pnpm run hash-password` 生成（PBKDF2-SHA256） |
+| `NUXT_ADMIN_PASSWORD_HASH` | 登录密码哈希（PBKDF2-SHA256）。配置了仓库机密 `ADMIN_PASSWORD` 时由部署自动注入，否则用 `pnpm run hash-password` 手动生成 |
 | `NUXT_SESSION_PASSWORD` | 会话加密密钥，至少 32 位 |
 | `NUXT_STORAGE_SECRET` | 外部凭据加密密钥，至少 32 位。不设会回退用会话密钥，换会话密钥会让已存凭据失效 |
 | `NUXT_BUCKET_NAME` | 可选，桶名，默认 `files` |
 | `NUXT_PUBLIC_STORAGE_LIMIT_GB` | 可选，用量条上限，默认 10 |
 
-忘了密码就重新生成哈希并覆盖，旧会话随之失效：
+未配置 `ADMIN_PASSWORD` 时，仍可手动生成哈希并覆盖作为兜底，旧会话随之失效：
 
 ```sh
 pnpm run hash-password
 npx wrangler secret put NUXT_ADMIN_PASSWORD_HASH
 ```
+
+改登录密码时不要动 `NUXT_SESSION_PASSWORD`（它只负责会话加密，未单独设 `NUXT_STORAGE_SECRET` 时还用于加密已存外部凭据）。
 
 ## 本地开发
 

@@ -74,6 +74,22 @@ jobs:
           writeFileSync("wrangler.jsonc", JSON.stringify(config, null, 2) + "\n");
           JS
 
+      - name: Sync admin password secret
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ADMIN_PASSWORD:-}" ]; then
+            echo "ADMIN_PASSWORD is not set; skipping NUXT_ADMIN_PASSWORD_HASH injection and keeping existing secret."
+            exit 0
+          fi
+          HASH="$(node scripts/hash-password.mjs --from-env)"
+          echo "::add-mask::$HASH"
+          printf %s "$HASH" | pnpm exec wrangler secret put NUXT_ADMIN_PASSWORD_HASH
+          echo "Injected NUXT_ADMIN_PASSWORD_HASH from ADMIN_PASSWORD."
+
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
