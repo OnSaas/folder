@@ -1,0 +1,1039 @@
+{
+ "home-390-light": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 358,
+   "h": 96
+  },
+  "controls": {
+   "sort": {
+    "x": 16,
+    "y": 144,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 152,
+    "y": 144,
+    "w": 74.34,
+    "h": 44,
+    "right": 226.34,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 234.34,
+    "y": 144,
+    "w": 139.66,
+    "h": 44,
+    "right": 374,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 16,
+    "y": 196,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 240,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 152,
+    "y": 196,
+    "w": 222,
+    "h": 44,
+    "right": 374,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "排序",
+    "w": 36,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "修改时间",
+    "w": 92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "筛选",
+    "w": 74.34,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "列表",
+    "w": 69.83,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "网格",
+    "w": 69.83,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "新建",
+    "w": 128,
+    "h": 44,
+    "y": 196
+   },
+   {
+    "label": "上传",
+    "w": 222,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": {
+   "sortW": 128,
+   "dirW": 36,
+   "selW": 92,
+   "textW": 56,
+   "textRight": 114,
+   "iconLeft": 122,
+   "gap": 8,
+   "scrollW": 56,
+   "clientW": 56,
+   "truncated": false,
+   "text": "修改时间",
+   "sortH": 44
+  }
+ },
+ "home-390-dark": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 358,
+   "h": 96
+  },
+  "controls": {
+   "sort": {
+    "x": 16,
+    "y": 144,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 152,
+    "y": 144,
+    "w": 74.34,
+    "h": 44,
+    "right": 226.34,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 234.34,
+    "y": 144,
+    "w": 139.66,
+    "h": 44,
+    "right": 374,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 16,
+    "y": 196,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 240,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 152,
+    "y": 196,
+    "w": 222,
+    "h": 44,
+    "right": 374,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "排序",
+    "w": 36,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "修改时间",
+    "w": 92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "筛选",
+    "w": 74.34,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "列表",
+    "w": 69.83,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "网格",
+    "w": 69.83,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "新建",
+    "w": 128,
+    "h": 44,
+    "y": 196
+   },
+   {
+    "label": "上传",
+    "w": 222,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": {
+   "sortW": 128,
+   "dirW": 36,
+   "selW": 92,
+   "textW": 56,
+   "textRight": 114,
+   "iconLeft": 122,
+   "gap": 8,
+   "scrollW": 56,
+   "clientW": 56,
+   "truncated": false,
+   "text": "修改时间",
+   "sortH": 44
+  }
+ },
+ "home-360-dark": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 328,
+   "h": 96
+  },
+  "controls": {
+   "sort": {
+    "x": 16,
+    "y": 144,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 152,
+    "y": 144,
+    "w": 63.92,
+    "h": 44,
+    "right": 215.92,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 223.92,
+    "y": 144,
+    "w": 120.08,
+    "h": 44,
+    "right": 344,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 16,
+    "y": 196,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 240,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 152,
+    "y": 196,
+    "w": 192,
+    "h": 44,
+    "right": 344,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "排序",
+    "w": 36,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "修改时间",
+    "w": 92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "筛选",
+    "w": 63.92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "列表",
+    "w": 60.03,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "网格",
+    "w": 60.05,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "新建",
+    "w": 128,
+    "h": 44,
+    "y": 196
+   },
+   {
+    "label": "上传",
+    "w": 192,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": {
+   "sortW": 128,
+   "dirW": 36,
+   "selW": 92,
+   "textW": 56,
+   "textRight": 114,
+   "iconLeft": 122,
+   "gap": 8,
+   "scrollW": 56,
+   "clientW": 56,
+   "truncated": false,
+   "text": "修改时间",
+   "sortH": 44
+  }
+ },
+ "home-1280-light": {
+  "overflow": false,
+  "toolbar": {
+   "x": 722,
+   "y": 88,
+   "w": 518,
+   "h": 32
+  },
+  "controls": {
+   "sort": {
+    "x": 722,
+    "y": 88,
+    "w": 160,
+    "h": 32,
+    "right": 882,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 890,
+    "y": 88,
+    "w": 32,
+    "h": 32,
+    "right": 922,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 930,
+    "y": 88,
+    "w": 146,
+    "h": 32,
+    "right": 1076,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 1084,
+    "y": 88,
+    "w": 74,
+    "h": 32,
+    "right": 1158,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 1166,
+    "y": 88,
+    "w": 74,
+    "h": 32,
+    "right": 1240,
+    "bottom": 120,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "排序",
+    "w": 32,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "修改时间",
+    "w": 128,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "筛选",
+    "w": 32,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "列表",
+    "w": 70,
+    "h": 28,
+    "y": 90
+   },
+   {
+    "label": "网格",
+    "w": 70,
+    "h": 28,
+    "y": 90
+   },
+   {
+    "label": "新建",
+    "w": 74,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "上传",
+    "w": 74,
+    "h": 32,
+    "y": 88
+   }
+  ],
+  "toggleLabelsVisible": true,
+  "sort": {
+   "sortW": 160,
+   "dirW": 32,
+   "selW": 128,
+   "textW": 56,
+   "textRight": 818,
+   "iconLeft": 856,
+   "gap": 38,
+   "scrollW": 56,
+   "clientW": 56,
+   "truncated": false,
+   "text": "修改时间",
+   "sortH": 32
+  }
+ },
+ "mount-390-dark": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 358,
+   "h": 96
+  },
+  "controls": {
+   "view-toggle": {
+    "x": 152,
+    "y": 144,
+    "w": 222,
+    "h": 44,
+    "right": 374,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 16,
+    "y": 196,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 240,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 152,
+    "y": 196,
+    "w": 222,
+    "h": 44,
+    "right": 374,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "列表",
+    "w": 111,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "网格",
+    "w": 111,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "新建",
+    "w": 128,
+    "h": 44,
+    "y": 196
+   },
+   {
+    "label": "上传",
+    "w": 222,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": null
+ },
+ "trash-390-dark": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 358,
+   "h": 96
+  },
+  "controls": {
+   "view-toggle": {
+    "x": 152,
+    "y": 144,
+    "w": 222,
+    "h": 44,
+    "right": 374,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "empty-trash": {
+    "x": 16,
+    "y": 196,
+    "w": 358,
+    "h": 44,
+    "right": 374,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "列表",
+    "w": 111,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "网格",
+    "w": 111,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "清空",
+    "w": 358,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": null
+ },
+ "home-390-en-dark": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 358,
+   "h": 96
+  },
+  "controls": {
+   "sort": {
+    "x": 16,
+    "y": 144,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 152,
+    "y": 144,
+    "w": 74.34,
+    "h": 44,
+    "right": 226.34,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 234.34,
+    "y": 144,
+    "w": 139.66,
+    "h": 44,
+    "right": 374,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 16,
+    "y": 196,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 240,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 152,
+    "y": 196,
+    "w": 222,
+    "h": 44,
+    "right": 374,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "Sort",
+    "w": 36,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "Modified",
+    "w": 92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "Filter",
+    "w": 74.34,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "List",
+    "w": 69.83,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "Grid",
+    "w": 69.83,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "New",
+    "w": 128,
+    "h": 44,
+    "y": 196
+   },
+   {
+    "label": "Upload",
+    "w": 222,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": {
+   "sortW": 128,
+   "dirW": 36,
+   "selW": 92,
+   "textW": 59.75,
+   "textRight": 117.75,
+   "iconLeft": 122,
+   "gap": 4.25,
+   "scrollW": 60,
+   "clientW": 60,
+   "truncated": false,
+   "text": "Modified",
+   "sortH": 44
+  }
+ },
+ "home-360-en-dark": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 328,
+   "h": 96
+  },
+  "controls": {
+   "sort": {
+    "x": 16,
+    "y": 144,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 152,
+    "y": 144,
+    "w": 63.92,
+    "h": 44,
+    "right": 215.92,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 223.92,
+    "y": 144,
+    "w": 120.08,
+    "h": 44,
+    "right": 344,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 16,
+    "y": 196,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 240,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 152,
+    "y": 196,
+    "w": 192,
+    "h": 44,
+    "right": 344,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "Sort",
+    "w": 36,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "Modified",
+    "w": 92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "Filter",
+    "w": 63.92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "List",
+    "w": 60.03,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "Grid",
+    "w": 60.05,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "New",
+    "w": 128,
+    "h": 44,
+    "y": 196
+   },
+   {
+    "label": "Upload",
+    "w": 192,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": {
+   "sortW": 128,
+   "dirW": 36,
+   "selW": 92,
+   "textW": 59.75,
+   "textRight": 117.75,
+   "iconLeft": 122,
+   "gap": 4.25,
+   "scrollW": 60,
+   "clientW": 60,
+   "truncated": false,
+   "text": "Modified",
+   "sortH": 44
+  }
+ },
+ "home-1280-dark": {
+  "overflow": false,
+  "toolbar": {
+   "x": 722,
+   "y": 88,
+   "w": 518,
+   "h": 32
+  },
+  "controls": {
+   "sort": {
+    "x": 722,
+    "y": 88,
+    "w": 160,
+    "h": 32,
+    "right": 882,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 890,
+    "y": 88,
+    "w": 32,
+    "h": 32,
+    "right": 922,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 930,
+    "y": 88,
+    "w": 146,
+    "h": 32,
+    "right": 1076,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 1084,
+    "y": 88,
+    "w": 74,
+    "h": 32,
+    "right": 1158,
+    "bottom": 120,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 1166,
+    "y": 88,
+    "w": 74,
+    "h": 32,
+    "right": 1240,
+    "bottom": 120,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "排序",
+    "w": 32,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "修改时间",
+    "w": 128,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "筛选",
+    "w": 32,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "列表",
+    "w": 70,
+    "h": 28,
+    "y": 90
+   },
+   {
+    "label": "网格",
+    "w": 70,
+    "h": 28,
+    "y": 90
+   },
+   {
+    "label": "新建",
+    "w": 74,
+    "h": 32,
+    "y": 88
+   },
+   {
+    "label": "上传",
+    "w": 74,
+    "h": 32,
+    "y": 88
+   }
+  ],
+  "toggleLabelsVisible": true,
+  "sort": {
+   "sortW": 160,
+   "dirW": 32,
+   "selW": 128,
+   "textW": 56,
+   "textRight": 818,
+   "iconLeft": 856,
+   "gap": 38,
+   "scrollW": 56,
+   "clientW": 56,
+   "truncated": false,
+   "text": "修改时间",
+   "sortH": 32
+  }
+ },
+ "home-360-light": {
+  "overflow": false,
+  "toolbar": {
+   "x": 16,
+   "y": 144,
+   "w": 328,
+   "h": 96
+  },
+  "controls": {
+   "sort": {
+    "x": 16,
+    "y": 144,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "filter": {
+    "x": 152,
+    "y": 144,
+    "w": 63.92,
+    "h": 44,
+    "right": 215.92,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "view-toggle": {
+    "x": 223.92,
+    "y": 144,
+    "w": 120.08,
+    "h": 44,
+    "right": 344,
+    "bottom": 188,
+    "minRadius": 9999
+   },
+   "new": {
+    "x": 16,
+    "y": 196,
+    "w": 128,
+    "h": 44,
+    "right": 144,
+    "bottom": 240,
+    "minRadius": 9999
+   },
+   "upload": {
+    "x": 152,
+    "y": 196,
+    "w": 192,
+    "h": 44,
+    "right": 344,
+    "bottom": 240,
+    "minRadius": 9999
+   }
+  },
+  "targets": [
+   {
+    "label": "排序",
+    "w": 36,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "修改时间",
+    "w": 92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "筛选",
+    "w": 63.92,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "列表",
+    "w": 60.03,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "网格",
+    "w": 60.05,
+    "h": 44,
+    "y": 144
+   },
+   {
+    "label": "新建",
+    "w": 128,
+    "h": 44,
+    "y": 196
+   },
+   {
+    "label": "上传",
+    "w": 192,
+    "h": 44,
+    "y": 196
+   }
+  ],
+  "toggleLabelsVisible": false,
+  "sort": {
+   "sortW": 128,
+   "dirW": 36,
+   "selW": 92,
+   "textW": 56,
+   "textRight": 114,
+   "iconLeft": 122,
+   "gap": 8,
+   "scrollW": 56,
+   "clientW": 56,
+   "truncated": false,
+   "text": "修改时间",
+   "sortH": 44
+  }
+ }
+}

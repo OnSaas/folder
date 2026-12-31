@@ -1,7 +1,7 @@
 <template>
   <div
     data-files-toolbar
-    class="grid w-full min-w-0 grid-cols-[minmax(0,76fr)_minmax(0,99fr)] items-center gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-row sm:flex-wrap"
+    class="grid w-full min-w-0 grid-cols-[8rem_minmax(0,1fr)] items-center gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-row sm:flex-wrap"
   >
     <div
       v-if="$slots.leading"
@@ -27,7 +27,7 @@
     <div
       v-if="$slots.create"
       data-toolbar-row="create"
-      class="col-span-2 grid grid-cols-[minmax(0,76fr)_minmax(0,99fr)] gap-2 sm:contents"
+      class="col-span-2 grid grid-cols-[8rem_minmax(0,1fr)] gap-2 sm:contents"
     >
       <slot name="create" />
     </div>

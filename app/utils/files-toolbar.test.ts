@@ -14,11 +14,11 @@ test("system and mount routes share the toolbar and upload button", () => {
   assert.match(read("../components/Upload.vue"), /<UploadButton\b/);
   assert.match(read("../pages/mount/[...slug].vue"), /<UploadButton\b[\s\S]*@click="fileInput\?\.click\(\)"/);
   const toolbarSource = read("../components/App/FilesToolbar.vue");
-  assert.match(toolbarSource, /grid w-full min-w-0 grid-cols-\[minmax\(0,76fr\)_minmax\(0,99fr\)\]/);
+  assert.match(toolbarSource, /grid w-full min-w-0 grid-cols-\[8rem_minmax\(0,1fr\)\]/);
   assert.match(toolbarSource, /data-toolbar-slot="leading"[\s\S]*?col-start-1[\s\S]*?empty:hidden sm:contents/);
   assert.match(toolbarSource, /data-toolbar-row="controls"[\s\S]*?col-start-2 flex min-w-0 items-center gap-2 empty:hidden sm:contents/);
   assert.match(toolbarSource, /data-toolbar-row="extra"[\s\S]*?col-span-2 flex min-w-0 gap-2 empty:hidden \*:flex-1 sm:contents/);
-  assert.match(toolbarSource, /data-toolbar-row="create"[\s\S]*?col-span-2 grid grid-cols-\[minmax\(0,76fr\)_minmax\(0,99fr\)\] gap-2 sm:contents/);
+  assert.match(toolbarSource, /data-toolbar-row="create"[\s\S]*?col-span-2 grid grid-cols-\[8rem_minmax\(0,1fr\)\] gap-2 sm:contents/);
 });
 
 test("toolbar controls share unified height, capsule radius, and mobile two-column proportions", () => {
@@ -55,7 +55,13 @@ test("toolbar controls share unified height, capsule radius, and mobile two-colu
   const sortSource = read("../components/SortFiles.vue");
   assert.match(sortSource, /side:\s*'bottom'/);
   assert.match(sortSource, /\bflex-1\b/);
-  assert.match(sortSource, /max-sm:min-w-10!/);
+  assert.match(sortSource, /h-full w-9 max-sm:min-w-9!/);
+  assert.match(sortSource, /sm:w-8 sm:\[@media\(pointer:coarse\)\]:w-11/);
+  assert.match(sortSource, /base: 'h-full ps-1\.5! pe-5! sm:ps-2! sm:pe-6!'/);
+  assert.match(sortSource, /trailing: 'pe-1\.5 sm:pe-1\.5'/);
+  assert.match(sortSource, /trailingIcon: 'size-4 sm:size-5'/);
+  assert.match(sortSource, /sm:w-32/);
+  assert.doesNotMatch(read("../components/App/FilesToolbar.vue"), /76fr|99fr/);
   assert.doesNotMatch(sortSource, /\bsquare\b/);
 
   const mountSource = read("../pages/mount/[...slug].vue");
