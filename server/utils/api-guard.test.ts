@@ -32,6 +32,14 @@ describe("api guard", () => {
     assert.equal(isRetiredPublicPath("/publicity"), false);
   });
 
+  it("leaves only the exact health path open", () => {
+    assert.equal(isOpenApiPath("/api/health"), true);
+    assert.equal(shouldProtectApi("/api/health"), false);
+    assert.equal(shouldProtectApi("/api/health/"), true);
+    assert.equal(shouldProtectApi("/api/health/details"), true);
+    assert.equal(shouldProtectApi("/api/healthcheck"), true);
+  });
+
   it("rejects missing or stale session fingerprints", () => {
     assert.equal(sessionFingerprintValid(undefined, "abc"), false);
     assert.equal(sessionFingerprintValid("abc", ""), false);

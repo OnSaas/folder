@@ -9,6 +9,9 @@ concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -17,6 +20,8 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -49,7 +54,7 @@ jobs:
           const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || "";
           const kvId = process.env.CLOUDFLARE_KV_NAMESPACE_ID || "";
           const bucket = process.env.CLOUDFLARE_R2_BUCKET_NAME || "";
-          const domain = process.env.CLOUDFLARE_CUSTOM_DOMAIN || "";
+          const domain = process.env.CLOUDFLARE_CUSTOM_DOMAIN || "box.oonn.me";
           const cron = process.env.CLOUDFLARE_CRON || "";
           if (!accountId || !kvId || !bucket) {
             console.error("缺少 CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_KV_NAMESPACE_ID / CLOUDFLARE_R2_BUCKET_NAME");

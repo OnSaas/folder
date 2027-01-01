@@ -7,7 +7,12 @@ export function isRetiredPublicPath(path: string) {
 }
 
 export function isOpenApiPath(path: string) {
-  return path === TELEGRAM_WEBHOOK_PATH || path === "/api/auth/login" || path.startsWith("/api/auth/login/");
+  return (
+    path === "/api/health" ||
+    path === TELEGRAM_WEBHOOK_PATH ||
+    path === "/api/auth/login" ||
+    path.startsWith("/api/auth/login/")
+  );
 }
 
 export function shouldProtectApi(path: string) {

@@ -36,6 +36,9 @@ export default defineNuxtConfig({
     },
     public: {
       storageLimitGb: 10,
+      appVersion: process.env.NUXT_PUBLIC_APP_VERSION || "dev",
+      appCommit: process.env.NUXT_PUBLIC_APP_COMMIT || "dev",
+      appDeployedAt: process.env.NUXT_PUBLIC_APP_DEPLOYED_AT || "",
     },
   },
   routeRules: {
