@@ -1,6 +1,12 @@
 <script setup lang="ts">
+import { normalizeRelease } from "#shared/release";
+
 const { t } = useI18n();
 const route = useRoute();
+const release = normalizeRelease(useRuntimeConfig().public);
+const versionLabel = release.version === "dev"
+  ? release.version
+  : `${release.version} · ${release.commit.slice(0, 8)}`;
 
 const sections = computed(() => [
   { key: "general", label: t("settings.sectionGeneral"), icon: "lucide:settings-2" },
@@ -81,6 +87,11 @@ useSeoMeta({ title: t("settings.title") });
               <Icon name="lucide:sun-moon" class="size-4 shrink-0 text-muted" />
               <span class="min-w-0 flex-1 truncate text-sm">{{ t("theme.label") }}</span>
               <ColorMode />
+            </li>
+            <li class="flex h-14 items-center gap-3">
+              <Icon name="lucide:tag" class="size-4 shrink-0 text-muted" />
+              <span class="min-w-0 flex-1 truncate text-sm">{{ t("settings.version") }}</span>
+              <span class="text-sm text-muted">{{ versionLabel }}</span>
             </li>
           </ul>
         </section>

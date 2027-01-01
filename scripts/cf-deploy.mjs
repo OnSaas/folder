@@ -4,10 +4,11 @@
  * Nitro 2.11 emits `_EventEmitter` after `_Readable extends _EventEmitter`.
  * Patch to `node:events` then wrangler --no-bundle from dist/server.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { nextReleaseVersion, tagRelease } from "./release-version.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -20,6 +21,23 @@ function bin(name) {
   const local = join(root, "node_modules", ".bin", name);
   return existsSync(local) ? local : name;
 }
+
+const preview = process.env.DEPLOY_PREVIEW === "1" || process.argv.includes("--preview");
+const gitOptions = { cwd: root, encoding: "utf8" };
+if (!preview && execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], gitOptions).trim()) {
+  console.error("Production deployment requires a clean tracked working tree.");
+  process.exit(1);
+}
+
+const now = new Date();
+const version = preview ? "dev-preview" : nextReleaseVersion(now);
+const commit = execFileSync("git", ["rev-parse", "HEAD"], gitOptions).trim();
+const releaseVars = {
+  NUXT_PUBLIC_APP_VERSION: version,
+  NUXT_PUBLIC_APP_COMMIT: commit,
+  NUXT_PUBLIC_APP_DEPLOYED_AT: now.toISOString(),
+};
+Object.assign(process.env, releaseVars);
 
 run(bin("nuxt"), ["build"]);
 
@@ -62,7 +80,7 @@ const out = {
 const SYNC_QUEUE = "folder-sync";
 const SYNC_QUEUE_DLQ = "folder-sync-dlq";
 
-out.vars = { ...out.vars, SYNC_QUEUE_DLQ_NAME: SYNC_QUEUE_DLQ };
+out.vars = { ...src.vars, SYNC_QUEUE_DLQ_NAME: SYNC_QUEUE_DLQ, ...releaseVars };
 out.queues = {
   producers: [{ binding: "SYNC_QUEUE", queue: SYNC_QUEUE }],
   consumers: [
@@ -82,4 +100,15 @@ if (src.triggers) out.triggers = src.triggers;
 writeFileSync(wranglerDst, JSON.stringify(out, null, 2) + "\n");
 
 if (src.account_id) process.env.CLOUDFLARE_ACCOUNT_ID = src.account_id;
-run(bin("wrangler"), ["deploy", "--keep-vars"], join(root, "dist/server"));
+const deployArgs = ["deploy", "--keep-vars"];
+if (!preview) deployArgs.push("--tag", `v${version}`);
+run(bin("wrangler"), deployArgs, join(root, "dist/server"));
+
+if (!preview) {
+  try {
+    console.log(`Published release tag ${tagRelease(version, commit)}`);
+  } catch (error) {
+    console.error(`Deployment of ${version} succeeded, but release tag v${version} could not be published. Publish the tag manually for commit ${commit}.\n${error.message}`);
+    process.exitCode = 1;
+  }
+}

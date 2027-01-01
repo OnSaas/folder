@@ -269,6 +269,7 @@
     "mcpGenerate": "生成",
     "title": "设置",
     "language": "语言",
+    "version": "版本",
     "dav": "WebDAV",
     "davHint": "用任一地址连接，密码正确即可",
     "davLegacyUsername": "已有客户端可继续使用 {username}",

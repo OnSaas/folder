@@ -269,6 +269,7 @@
     "mcpGenerate": "Generate",
     "title": "Settings",
     "language": "Language",
+    "version": "Version",
     "dav": "WebDAV",
     "davHint": "Use either address. A valid password is enough",
     "davLegacyUsername": "Existing clients can still use {username}",
