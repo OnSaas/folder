@@ -41,8 +41,8 @@ const subtitle = computed(() => !loading.value && !error.value && !cursor.value
   : ""
 );
 
-const ancestors = computed(() =>
-  mountAncestors(
+const parent = computed(() =>
+  parentFromMountPath(
     mountPath.value,
     restPath.value,
     storage.value?.name || mountPath.value
@@ -109,8 +109,8 @@ const onUpload = async (event: Event) => {
 </script>
 <template>
   <AppMain
-    :title="heading" :subtitle="subtitle" :ancestors="ancestors"
-    path-icon="lucide:hard-drive" :badge="readonly ? t('settings.readOnly') : undefined"
+    :title="heading" :subtitle="subtitle" :parent="parent"
+    :badge="readonly ? t('settings.readOnly') : undefined"
   >
     <template #actions>
       <AppFilesToolbar>

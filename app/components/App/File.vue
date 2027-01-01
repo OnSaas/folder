@@ -3,7 +3,7 @@ import { filePreview } from "~~/shared/utils/file-preview";
 
 const props = defineProps<{ file: IFile }>();
 const { t } = useI18n();
-const ancestors = computed(() => systemAncestors(props.file.path, t("navigation.home")));
+const parent = computed(() => parentFromSystemPath(props.file.path, t("navigation.home")));
 const preview = computed(() => filePreview(props.file));
 const downloadUrl = computed(() => `/api/files/download/${encodeURIComponent(props.file.id)}`);
 const icon = computed(() => {
@@ -50,7 +50,7 @@ onMounted(async () => {
 
 <template>
   <Title>{{ file.name }}</Title>
-  <AppMain :title="file.name" :ancestors="ancestors" :hide-title="!canPreview">
+  <AppMain :title="file.name" :parent="parent" :hide-title="!canPreview">
     <div
       v-if="canPreview"
       class="grid min-w-0 overflow-hidden rounded-2xl border border-default bg-elevated @min-[48rem]/content:grid-cols-[minmax(0,1fr)_18rem]"

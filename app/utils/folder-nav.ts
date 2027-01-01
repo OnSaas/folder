@@ -42,21 +42,6 @@ export function parentFromMountPath(
   };
 }
 
-export function systemAncestors(path: string, rootLabel: string): NavTarget[] {
-  const parts = path.split("/");
-  return parts.map((_, index) =>
-    parentFromSystemPath(parts.slice(0, index + 1).join("/"), rootLabel)
-  );
-}
-
 export function mountFolderUrl(mountPath: string, parts: string[]): string {
   return `/mount/${encodeURIComponent(mountPath)}/${parts.map(encodeURIComponent).join("/")}`;
-}
-
-export function mountAncestors(mountPath: string, restPath: string, rootLabel: string): NavTarget[] {
-  const parts = restPath.split("/").filter(Boolean);
-  return parts.flatMap((_, index) => {
-    const parent = parentFromMountPath(mountPath, parts.slice(0, index + 1).join("/"), rootLabel);
-    return parent ? [parent] : [];
-  });
 }

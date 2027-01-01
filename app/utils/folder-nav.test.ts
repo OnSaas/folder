@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mountSegments, parentFromSystemPath, parentFromMountPath, systemAncestors, mountAncestors } from "./folder-nav";
+import { mountSegments, parentFromSystemPath, parentFromMountPath } from "./folder-nav";
 
 describe("parentFromSystemPath", () => {
   it("returns home from a root item", () => {
@@ -43,16 +43,11 @@ describe("parentFromMountPath", () => {
       { label: "photos", to: "/mount/archive/photos" }
     );
   });
-});
 
-it("builds linked ancestor paths in root-to-parent order", () => {
-  assert.deepEqual(systemAncestors("docs/备份 +#/note.txt", "Home"), [
-    { label: "Home", to: "/" },
-    { label: "docs", to: "/file/docs" },
-    { label: "备份 +#", to: "/file/docs/%E5%A4%87%E4%BB%BD%20%2B%23" },
-  ]);
-  assert.deepEqual(mountAncestors("archive", "Photos +#/2026", "Archive"), [
-    { label: "Archive", to: "/mount/archive/" },
-    { label: "Photos +#", to: "/mount/archive/Photos%20%2B%23" },
-  ]);
+  it("encodes the parent path segments", () => {
+    assert.deepEqual(parentFromMountPath("archive", "Photos +#/2026", "Archive"), {
+      label: "Photos +#",
+      to: "/mount/archive/Photos%20%2B%23",
+    });
+  });
 });

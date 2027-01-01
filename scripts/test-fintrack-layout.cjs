@@ -141,9 +141,15 @@ async function check(browser, width, height, mobile) {
       await expect(page.getByRole("menuitem", { name: /rename/i })).toBeVisible();
       await page.goto(origin.href);
       await cards.nth(3).waitFor();
+      const parentLink = page.locator("[data-parent-link]");
+      await expect(parentLink).toHaveCount(0);
       await cards.first().locator("[data-file-name]").click();
-      await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(/Home\s*Projects/);
       await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
+      await expect(parentLink).toHaveCount(1);
+      await expect(parentLink).toBeVisible();
+      await expect(parentLink).toHaveAccessibleName("Back to Home");
+      await expect(parentLink).toHaveAttribute("href", "/");
 
       await page.goto(origin.href);
       await cards.nth(3).waitFor();
@@ -164,6 +170,7 @@ async function check(browser, width, height, mobile) {
       await expect(page.locator("#app-aside").getByRole("link", { name: "Archive" })).toBeVisible();
       await page.getByRole("link", { name: "Archive", exact: true }).click();
       await expect(cards.first()).toContainText("Backups");
+      await expect(parentLink).toHaveCount(0);
 
       await page.goto(new URL("/webdav-settings", origin).href);
       await expect(page.getByRole("heading", { level: 1 })).toContainText("WebDAV");

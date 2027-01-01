@@ -54,9 +54,9 @@ const groups = computed(() => {
     .filter((group) => group.files.length);
 });
 
-const ancestors = computed(() => props.folder
-  ? systemAncestors(props.folder.path, t("navigation.home"))
-  : undefined
+const parentLink = computed(() => props.folder
+  ? parentFromSystemPath(props.folder.path, t("navigation.home"))
+  : null
 );
 
 const subtitle = computed(() => {
@@ -131,7 +131,7 @@ watch(filesTick, () => refresh());
   <Title v-if="title">{{ title }}</Title>
   <Title v-else-if="folder">{{ folder.name }}</Title>
   <Title v-else>{{ folder?.name || "/" }}</Title>
-  <AppMain :title="heading" :ancestors="ancestors" :subtitle="subtitle ?? ''">
+  <AppMain :title="heading" :parent="parentLink" :subtitle="subtitle ?? ''">
     <template #actions>
       <AppFilesToolbar>
         <template #leading>
